@@ -2995,6 +2995,275 @@ def cmd_describe(args):
     return 0
 
 
+# --------------------------------------------------------------------------
+# M5.1: `patch` -- apply an RFC 6902 JSON Patch document to a document.
+#
+# The patched document goes to stdout exactly like any other document
+# (dump_json, indent=2), exit 0. Ops apply in order; the FIRST failure
+# stops the run and prints a stage-"patch" report, exit 1 -- nothing is
+# ever written back (v1 has no --in-place). The diagnostic `path` points
+# INTO THE PATCH DOCUMENT (the op index and field at fault), not into the
+# asset: an asset may be any JSON, and the failing op is what an agent
+# needs. A missing/unreadable file is the usual traceback shape (exit 1,
+# empty stdout); a patch file that exists but is not valid JSON is a
+# structured E_PATCH_PARSE instead, because that is what an agent can act
+# on. Semantics pinned here (both tools): numbers compare by
+# mathematical value (1 == 1.0), booleans never equal numbers, everything
+# else is type-strict; "-" appends only for add and only on arrays; the
+# root may be replaced (add/replace/copy/test "") but not removed or
+# moved; move = remove-then-add, evaluated on the document as it stands
+# after the remove.
+PATCH_OPS = ["add", "remove", "replace", "move", "copy", "test"]  # RFC 6902 section order
+_PARSE_FAILED = object()   # load_json() raised JSONDecodeError: not valid JSON
+
+
+class PatchFail(Exception):
+    def __init__(self, diag):
+        self.diag = diag
+
+
+def _p_lit(v):
+    return dump_json(v, indent=None)
+
+
+def _p_scalar(v):
+    return v if isinstance(v, (str, int, float, bool)) else None
+
+
+def _p_type(path, v, shape):
+    return D("E_PATCH_PARSE", path, f"expected {shape}, got {_typename(v)}",
+             observed=_p_scalar(v), expected=shape)
+
+
+def _p_required(path, k):
+    return D("E_PATCH_PARSE", path, f"'{k}' is a required property", expected=k)
+
+
+def _p_target(path, p, msg):
+    return D("E_PATCH_TARGET", path, msg, observed=p)
+
+
+def _p_ptr_syntax(path, p):
+    return D("E_PATCH_PARSE", path, f"invalid JSON pointer {_p_lit(p)}", observed=p)
+
+
+def _ptr_tokens(p):
+    """RFC 6901 -> token list; [] for the root; None for bad syntax."""
+    if p == "":
+        return []
+    if not p.startswith("/"):
+        return None
+    toks, cur, i = [], "", 1
+    while i <= len(p):
+        c = p[i] if i < len(p) else None
+        if c is None or c == "/":
+            toks.append(cur)
+            cur = ""
+        elif c == "~":
+            n = p[i + 1] if i + 1 < len(p) else None
+            if n == "0":
+                cur += "~"
+            elif n == "1":
+                cur += "/"
+            else:
+                return None
+            i += 1
+        else:
+            cur += c
+        i += 1
+    return toks
+
+
+def _idx_token(tok):
+    """RFC 6902 array index: 0 or [1-9][0-9]* (ASCII only -- unicode Nd
+    digits are rejected exactly like the C tool rejects them), or "-"
+    for append. Returns the index, "append", or None."""
+    if tok == "-":
+        return "append"
+    if tok == "0":
+        return 0
+    if tok and tok[0] in "123456789" and all("0" <= c <= "9" for c in tok):
+        return int(tok)
+    return None
+
+
+def _resolve(doc, toks, p, create, append_ok, dpath):
+    """Walk `toks` from `doc`. Returns (parent, key, node): parent is the
+    container of the final step (None = root), key the member name / array
+    index / "-", node the final value (None with create = created here).
+    `dpath` is where an E_PATCH_TARGET diagnostic points: the patch field
+    the pointer came from (/{i}/path or /{i}/from). Raises PatchFail when
+    the pointer does not resolve under this op's rules."""
+    cur = doc
+    for n, tok in enumerate(toks):
+        last = n == len(toks) - 1
+        if isinstance(cur, dict):
+            if tok in cur:
+                if last:
+                    return cur, tok, cur[tok]
+                cur = cur[tok]
+            elif last and create:
+                return cur, tok, None
+            else:
+                raise PatchFail(_p_target(dpath, p, f"pointer {_p_lit(p)} does not resolve"))
+        elif isinstance(cur, list):
+            idx = _idx_token(tok)
+            if idx is None or (idx == "append" and not (last and append_ok)):
+                raise PatchFail(_p_target(dpath, p, f"invalid array index {_p_lit(tok)}"))
+            if idx == "append":
+                return cur, "-", None
+            if last:
+                if create:
+                    if idx > len(cur):
+                        raise PatchFail(_p_target(dpath, p, f"array index {_p_lit(tok)} is out of range (length {len(cur)})"))
+                    return cur, idx, None
+                if idx >= len(cur):
+                    raise PatchFail(_p_target(dpath, p, f"array index {_p_lit(tok)} is out of range (length {len(cur)})"))
+                return cur, idx, cur[idx]
+            if idx >= len(cur):
+                raise PatchFail(_p_target(dpath, p, f"array index {_p_lit(tok)} is out of range (length {len(cur)})"))
+            cur = cur[idx]
+        else:
+            raise PatchFail(_p_target(dpath, p, f"pointer {_p_lit(p)} does not resolve"))
+    return None, None, doc
+
+
+def _p_insert(parent, key, value, replace=False):
+    if isinstance(parent, dict):
+        parent[key] = value
+    elif key == "-":
+        parent.append(value)
+    elif replace:
+        parent[key] = value          # replace: overwrite the slot
+    else:
+        parent.insert(key, value)    # add: shift the tail (RFC 6902)
+
+
+def _p_drop(parent, key):
+    if isinstance(parent, dict):
+        del parent[key]
+    else:
+        parent.pop(key)
+
+
+def _j_eq(a, b):
+    """RFC 6902 test equality: numbers compare by mathematical value
+    across int/float (1 == 1.0), booleans are their own type (True never
+    equals 1), containers compare deeply and objects ignore key order."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return isinstance(a, bool) and isinstance(b, bool) and a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_j_eq(a[k], b[k]) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_j_eq(x, y) for x, y in zip(a, b))
+    return type(a) is type(b) and a == b
+
+
+def _p_clone(v):
+    if isinstance(v, dict):
+        return {k: _p_clone(x) for k, x in v.items()}
+    if isinstance(v, list):
+        return [_p_clone(x) for x in v]
+    return v
+
+
+def _patch_apply(doc, pdoc):
+    """Apply every op of the (validated) array `pdoc` to `doc`; returns
+    the document (a root-replacing op swaps it), raising PatchFail at the
+    first failure."""
+    for i, raw in enumerate(pdoc):
+        ip = f"/{i}"
+        if not isinstance(raw, dict):
+            raise PatchFail(_p_type(ip, raw, "object"))
+        if "op" not in raw:
+            raise PatchFail(_p_required(ip, "op"))
+        opv = raw["op"]
+        if not isinstance(opv, str):
+            raise PatchFail(_p_type(ip + "/op", opv, "string"))
+        if opv not in PATCH_OPS:
+            raise PatchFail(D("E_PATCH_OP", ip + "/op",
+                              f"expected one of {_p_lit(PATCH_OPS)}, got {_p_lit(opv)}",
+                              observed=_p_scalar(opv), expected=PATCH_OPS))
+        if "path" not in raw:
+            raise PatchFail(_p_required(ip, "path"))
+        pv = raw["path"]
+        if not isinstance(pv, str):
+            raise PatchFail(_p_type(ip + "/path", pv, "string"))
+        fv = None
+        if opv in ("copy", "move"):
+            if "from" not in raw:
+                raise PatchFail(_p_required(ip, "from"))
+            fv = raw["from"]
+            if not isinstance(fv, str):
+                raise PatchFail(_p_type(ip + "/from", fv, "string"))
+        if opv in ("add", "replace", "test") and "value" not in raw:
+            raise PatchFail(_p_required(ip, "value"))
+        ptoks = _ptr_tokens(pv)
+        if ptoks is None:
+            raise PatchFail(_p_ptr_syntax(ip + "/path", pv))
+        ftoks = None
+        if opv in ("copy", "move"):
+            ftoks = _ptr_tokens(fv)
+            if ftoks is None:
+                raise PatchFail(_p_ptr_syntax(ip + "/from", fv))
+
+        if opv == "test":
+            _, _, node = _resolve(doc, ptoks, pv, False, False, ip + "/path")
+            if not _j_eq(node, raw["value"]):
+                raise PatchFail(D("E_PATCH_TEST", ip,
+                                  f"value at {_p_lit(pv)} does not match",
+                                  observed=_p_scalar(node),
+                                  expected=_p_scalar(raw["value"])))
+            continue
+
+        if opv in ("copy", "move"):
+            if opv == "move" and not ftoks:
+                raise PatchFail(_p_target(ip + "/from", fv, "cannot move the root document"))
+            fparent, fkey, vnode = _resolve(doc, ftoks, fv, False, False, ip + "/from")
+            if opv == "copy":
+                value = _p_clone(vnode)
+            else:
+                value = _p_clone(vnode)   # clone first: dropping frees it
+                _p_drop(fparent, fkey)
+        elif opv != "remove":
+            value = raw["value"]
+
+        if opv == "remove":
+            if not ptoks:
+                raise PatchFail(_p_target(ip + "/path", pv, "cannot remove the root document"))
+            parent, key, _ = _resolve(doc, ptoks, pv, False, False, ip + "/path")
+            _p_drop(parent, key)
+        elif not ptoks:
+            doc = value     # add/replace/copy/move to the root: replace it (RFC)
+        else:
+            create = opv != "replace"   # add/copy/move create; replace must exist
+            parent, key, _ = _resolve(doc, ptoks, pv, create, opv == "add",
+                                      ip + "/path")
+            _p_insert(parent, key, value, replace=(opv == "replace"))
+    return doc
+
+
+def cmd_patch(args):
+    doc, _ = load_asset(args.asset)
+    try:
+        pdoc = load_json(Path(args.patchfile))
+    except json.JSONDecodeError:
+        pdoc = _PARSE_FAILED
+    try:
+        if pdoc is _PARSE_FAILED:
+            raise PatchFail(D("E_PATCH_PARSE", "", "patch file is not valid JSON"))
+        if not isinstance(pdoc, list):
+            raise PatchFail(_p_type("", pdoc, "array"))
+        doc = _patch_apply(doc, pdoc)
+    except PatchFail as f:
+        print(dump_json(report("patch", asset_id(doc), [f.diag]), indent=2))
+        return 1
+    print(dump_json(doc, indent=2))
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(prog="arcforge_ref")
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -3011,6 +3280,10 @@ def main():
     p.add_argument("asset")
     p.add_argument("--update", action="store_true")
     p.set_defaults(fn=cmd_golden)
+    p = sp.add_parser("patch")
+    p.add_argument("asset")
+    p.add_argument("patchfile")
+    p.set_defaults(fn=cmd_patch)
     p = sp.add_parser("lint")
     p.set_defaults(fn=cmd_lint)
     p = sp.add_parser("sweep")

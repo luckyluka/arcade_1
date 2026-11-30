@@ -75,6 +75,9 @@ af_json *af_json_strn(const char *utf8, size_t n);
 af_json *af_json_arr(void);
 af_json *af_json_obj(void);
 int af_json_arr_push(af_json *a, af_json *v);      /* 0 ok, -1 OOM */
+int af_json_arr_insert(af_json *a, size_t at, af_json *v); /* insert BEFORE at */
+int af_json_arr_set(af_json *a, size_t at, af_json *v);    /* replace slot at */
+int af_json_arr_del(af_json *a, size_t at);        /* remove slot at, frees it */
 int af_json_obj_put(af_json *o, const char *key, af_json *v);
 
 /* first value for key, or NULL (objects never hold duplicates) */

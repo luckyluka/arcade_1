@@ -1,0 +1,9 @@
+[
+  {"op": "test", "path": "/num", "value": 1},
+  {"op": "test", "path": "/flag", "value": true},
+  {"op": "add", "path": "/list/-", "value": 4},
+  {"op": "replace", "path": "/num", "value": 2.5},
+  {"op": "copy", "from": "/nested", "path": "/nested2"},
+  {"op": "move", "from": "/nested2", "path": "/moved"},
+  {"op": "remove", "path": "/list/0"}
+]

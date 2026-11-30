@@ -1,0 +1,8 @@
+{
+  "arcforge": "2.0",
+  "asset": { "id": "patch_fixture", "type": "character" },
+  "list": [1, 2, 3],
+  "nested": { "a/b": 1, "c~d": 2, "keep": true },
+  "flag": true,
+  "num": 1.0
+}

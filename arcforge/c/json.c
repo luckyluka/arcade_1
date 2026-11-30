@@ -105,6 +105,33 @@ int af_json_arr_push(af_json *a, af_json *v) {
     return 0;
 }
 
+/* M5.1 (patch): the three array mutations RFC 6902 needs. Every one
+ * takes `v` only on success, like af_json_arr_push; af_json_arr_del
+ * frees the node it removes. */
+int af_json_arr_insert(af_json *a, size_t at, af_json *v) {
+    if (!a || !v || a->type != AF_JSON_ARRAY || at > a->n) return -1;
+    if (grow_items(a)) return -1;
+    memmove(a->items + at + 1, a->items + at, (a->n - at) * sizeof *a->items);
+    a->items[at] = v;
+    a->n++;
+    return 0;
+}
+
+int af_json_arr_set(af_json *a, size_t at, af_json *v) {
+    if (!a || !v || a->type != AF_JSON_ARRAY || at >= a->n) return -1;
+    af_json_free(a->items[at]);
+    a->items[at] = v;
+    return 0;
+}
+
+int af_json_arr_del(af_json *a, size_t at) {
+    if (!a || a->type != AF_JSON_ARRAY || at >= a->n) return -1;
+    af_json_free(a->items[at]);
+    for (size_t i = at + 1; i < a->n; i++) a->items[i - 1] = a->items[i];
+    a->n--;
+    return 0;
+}
+
 int af_json_obj_put(af_json *o, const char *key, af_json *v) {
     if (!o || !key || !v || o->type != AF_JSON_OBJECT) return -1;
     af_json *k = af_json_str(key);

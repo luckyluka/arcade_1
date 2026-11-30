@@ -22,6 +22,11 @@ int af_cmd_describe(const char *kind, const char *name, const char *argv0);
 /* arcforge golden ASSET.json [--update] */
 int af_cmd_golden(const char *asset, int update, const char *argv0);
 
+/* arcforge patch ASSET.json PATCHFILE -- M5.1: apply an RFC 6902 JSON
+ * Patch document; the patched document on stdout, exit 0, the first
+ * failing op as a stage-"patch" report, exit 1. */
+int af_cmd_patch(const char *asset, const char *patchfile, const char *argv0);
+
 /* arcforge test ASSET.json */
 int af_cmd_test(const char *asset, const char *argv0);
 

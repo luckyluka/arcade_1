@@ -11,7 +11,7 @@ The AI drives ArcForge through a small tool surface (CLI now, MCP server in M5).
 | render | `render ASSET --out D` | frames, spritesheet, atlas, preview PNG for visual review |
 | test | `test ASSET` | validate + render + assertions |
 | golden | `golden ASSET [--update]` | regression hashes |
-| patch (M5) | RFC 6902 against the asset | apply a `fix` from a diagnostic |
+| patch | `patch ASSET PATCHFILE` | apply an RFC 6902 JSON Patch to the asset; the patched document on stdout (first failing op = stage-`patch` report, exit 1) — apply a `fix` from a diagnostic, or any edit an agent composes |
 | gen (M5) | `gen [--n N] [--seed S] [--archetype NAME] [--out DIR]` | sample valid assets from the registry + contact sheet (replaces `tools/gen_assets.py`) |
 | import_px (M2) | PNG → `.px` | produce fragments |
 
@@ -24,7 +24,13 @@ The AI drives ArcForge through a small tool surface (CLI now, MCP server in M5).
   "fix": [ { "op": "replace", "path": "/features/2/recipe", "value": "energy_sword" } ] }
 ```
 - `path` is an RFC 6901 JSON Pointer into the asset.
-- `fix` is an RFC 6902 patch, present only when unambiguous.
+  Exception: diagnostics from `patch` point `path` into the **patch
+  document** (`/0`, `/0/op`, `/0/path`, `/0/from`): the asset may be any
+  JSON, and the failing op is what an agent needs to fix.
+- `fix` is an RFC 6902 patch, present only when unambiguous. `patch`
+  applies one: `arcforge patch ASSET PATCHFILE` writes the patched
+  document to stdout (exit 0); the first failing op prints a
+  stage-`patch` report (exit 1) and nothing is written back.
 - `suggestions` come from one fixed algorithm, reproduced exactly by the C
   compiler (M4): `close(name, options)` is
   `difflib.get_close_matches(str(name), list(options), n=3, cutoff=0.6)` —
@@ -74,6 +80,10 @@ The AI drives ArcForge through a small tool surface (CLI now, MCP server in M5).
 | E_RECIPE_EXPR / E_ARCHETYPE_EXPR | registry content bug (fix the registry, not the asset) |
 | E_INT_RANGE | integer written in the document or in an expression literal is outside `-2147483648..2147483647` (P0.3) |
 | E_PALETTE_BUDGET / E_TEST_FAILED / E_GOLDEN_MISMATCH | output checks |
+| E_PATCH_PARSE | `patch`: the patch document is malformed — not an array, an element that is not an object, a missing/wrongly-typed field, an invalid JSON pointer, a file that is not valid JSON |
+| E_PATCH_OP | `patch`: unknown op — `expected one of ["add","remove","replace","move","copy","test"], got ...` |
+| E_PATCH_TARGET | `patch`: the pointer does not resolve — missing member, invalid or out-of-range array index, remove/move of the root |
+| E_PATCH_TEST | `patch`: a `test` op found a different value (numbers compare by mathematical value, `1 == 1.0`; booleans never equal numbers) |
 | W_CLIPPED | pixels fell outside the canvas |
 
 ## Recommended agent loop

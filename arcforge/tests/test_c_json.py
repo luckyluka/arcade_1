@@ -74,6 +74,10 @@ for d in CORPUS_DIRS:
 check("corpus found", len(files) >= 50, f"{len(files)} files")
 
 ascii_ok = accept_parity = rewrite_parity = compact_parity = deterministic = 0
+n_parsed = 0            # files BOTH sides accept: the rewrite set (an
+                        # unparseable corpus file -- e.g. a patch fixture
+                        # that is deliberately not JSON -- is covered by
+                        # acceptance parity alone, like section 4 below)
 bad = {"accept": [], "rewrite": [], "compact": [], "ascii": [], "det": []}
 
 for f in files:
@@ -96,6 +100,7 @@ for f in files:
         bad["accept"].append(f"{rel} python={py_ok} c={c_ok}")
     if not (py_ok and c_ok):
         continue
+    n_parsed += 1
 
     # byte parity: pretty and compact
     want_pretty = A.dump_json(obj).encode("ascii")
@@ -127,13 +132,14 @@ for f in files:
 n = len(files)
 check(f"parse acceptance parity ({n} files)", accept_parity == n,
       str(bad["accept"][:4]))
-check(f"pretty rewrite byte parity ({rewrite_parity}/{n})",
-      rewrite_parity == n, str(bad["rewrite"][:4]))
-check(f"compact rewrite byte parity ({compact_parity}/{n})",
-      compact_parity == n, str(bad["compact"][:4]))
-check("rewrite output is 7-bit ASCII", ascii_ok == n, str(bad["ascii"][:4]))
+check(f"pretty rewrite byte parity ({rewrite_parity}/{n_parsed})",
+      rewrite_parity == n_parsed, str(bad["rewrite"][:4]))
+check(f"compact rewrite byte parity ({compact_parity}/{n_parsed})",
+      compact_parity == n_parsed, str(bad["compact"][:4]))
+check("rewrite output is 7-bit ASCII", ascii_ok == n_parsed,
+      str(bad["ascii"][:4]))
 check("C rewrite is byte-deterministic across runs",
-      deterministic == n, str(bad["det"][:4]))
+      deterministic == n_parsed, str(bad["det"][:4]))
 
 # --- 4. sanitized binary over the corpus (UB/leaks on real data) ----------
 san_bad = []

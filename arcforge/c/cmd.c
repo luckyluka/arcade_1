@@ -2931,3 +2931,592 @@ traceback:
     af_json_free(doc);
     return 1;
 }
+
+/* ---- patch (M5.1: RFC 6902 JSON Patch) ------------------------------- *
+ *
+ * arcforge patch ASSET PATCHFILE: apply every op of an RFC 6902 document
+ * to ASSET and print the result -- the oracle's cmd_patch. The first
+ * failing op prints a stage-"patch" report and exits 1; nothing is ever
+ * written back (v1 has no --in-place). The diagnostic `path` points INTO
+ * THE PATCH DOCUMENT (the op index and the field at fault), not into the
+ * asset: an asset may be any JSON, and the failing op is what an agent
+ * needs. An unreadable file is the oracle's traceback (exit 1, empty
+ * stdout, a stderr note); a patch file that exists but is not valid JSON
+ * is a structured E_PATCH_PARSE instead, because that is what an agent
+ * can act on. */
+
+/* The six ops in RFC 6902 section order (the oracle's PATCH_OPS). */
+static const char *const PATCH_OPS[6] =
+    {"add", "remove", "replace", "move", "copy", "test"};
+enum { OP_ADD, OP_REMOVE, OP_REPLACE, OP_MOVE, OP_COPY, OP_TEST };
+
+/* type(x).__name__ the way the oracle's _typename() spells it. */
+static const char *p_typename(const af_json *v) {
+    if (!v) return "null";
+    switch (v->type) {
+    case AF_JSON_NULL: return "null";
+    case AF_JSON_BOOL: return "boolean";
+    case AF_JSON_INT: return "integer";
+    case AF_JSON_FLOAT: return "number";
+    case AF_JSON_STRING: return "string";
+    case AF_JSON_ARRAY: return "array";
+    case AF_JSON_OBJECT: return "object";
+    }
+    return "null";
+}
+
+/* observed/expected carry scalars only (the oracle's _p_scalar): NULL
+ * drops the field the way D() drops a JSON null. */
+static af_json *p_scalar(const af_json *v) {
+    if (!v) return NULL;
+    switch (v->type) {
+    case AF_JSON_BOOL: return af_json_bool(v->b);
+    case AF_JSON_INT: return af_json_int(v->i);
+    case AF_JSON_FLOAT: return af_json_float(v->d);
+    case AF_JSON_STRING: return af_json_str(v->s);
+    default: return NULL;
+    }
+}
+
+/* _lit(): the compact JSON encoding of a string (dump_json(v, None) --
+ * af_json_write(v, -1)). Caller frees. */
+static char *p_lit(const char *s) {
+    af_json *n = af_json_str(s);
+    if (!n) return NULL;
+    char *t = af_json_write(n, -1);
+    af_json_free(n);
+    return t;
+}
+
+/* snprintf(msg, n, fmt, _lit(s)) -- the oracle's f"...{_p_lit(x)}...".
+ * fmt's ONLY conversion is %s (the encoded form). */
+static void p_fmt(char *msg, size_t n, const char *fmt, const char *s) {
+    char *lit = p_lit(s);
+    snprintf(msg, n, fmt, lit ? lit : "null");
+    free(lit);
+}
+
+/* E_PATCH_PARSE: expected {shape}, got {typename}. */
+static af_json *pp_type(const char *path, const af_json *v, const char *shape) {
+    char msg[256];
+    snprintf(msg, sizeof msg, "expected %s, got %s", shape, p_typename(v));
+    return af_diag("E_PATCH_PARSE", path, msg, p_scalar(v),
+                   af_json_str(shape), NULL, NULL);
+}
+
+/* E_PATCH_PARSE: '{k}' is a required property. */
+static af_json *pp_required(const char *path, const char *k) {
+    char msg[256];
+    snprintf(msg, sizeof msg, "'%s' is a required property", k);
+    return af_diag("E_PATCH_PARSE", path, msg, NULL, af_json_str(k), NULL, NULL);
+}
+
+/* E_PATCH_PARSE: invalid JSON pointer {lit}. */
+static af_json *pp_ptr(const char *path, const char *p) {
+    char msg[512];
+    p_fmt(msg, sizeof msg, "invalid JSON pointer %s", p);
+    return af_diag("E_PATCH_PARSE", path, msg, af_json_str(p), NULL, NULL, NULL);
+}
+
+/* E_PATCH_OP: expected one of [RFC order], got {lit}. The ops array is
+ * written first (af_diag takes ownership of it as `expected`). */
+static af_json *pp_op(const char *path, const char *op) {
+    af_json *ops = af_json_arr();
+    for (int k = 0; k < 6 && ops; k++)
+        if (af_json_arr_push(ops, af_json_str(PATCH_OPS[k]))) {
+            af_json_free(ops);
+            ops = NULL;
+        }
+    if (!ops) return NULL;
+    char *lexp = af_json_write(ops, -1);
+    char *lgot = p_lit(op);
+    char msg[512];
+    snprintf(msg, sizeof msg, "expected one of %s, got %s",
+             lexp ? lexp : "null", lgot ? lgot : "null");
+    free(lexp);
+    free(lgot);
+    return af_diag("E_PATCH_OP", path, msg, af_json_str(op), ops, NULL, NULL);
+}
+
+/* E_PATCH_TARGET: observed = the pointer string. */
+static af_json *pp_target(const char *path, const char *p, const char *msg) {
+    return af_diag("E_PATCH_TARGET", path, msg, af_json_str(p), NULL, NULL, NULL);
+}
+
+/* RFC 6901 -> token list. Returns 0 with heap tokens (*toks, *ntok,
+ * free with p_toks_free), or -1 for bad syntax (a ~ that is not ~0/~1,
+ * no leading '/'; OOM is conflated with a syntax error the way
+ * af_json_parse conflates it). "" is the root: zero tokens. */
+static int p_ptr_tokens(const char *p, char ***toks, size_t *ntok) {
+    *toks = NULL;
+    *ntok = 0;
+    if (!*p) return 0;
+    if (*p != '/') return -1;
+    size_t n = 0, cap = 0, cn = 0, cc = 0;
+    char **out = NULL;
+    char *cur = NULL;
+    int bad = 0;
+    for (size_t i = 1; ; i++) {
+        char c = p[i];
+        if (c == '\0' || c == '/') {          /* flush the token */
+            if (cn + 1 > cc) {
+                size_t nc = cc ? cc * 2 : 64;
+                char *nb = (char *)realloc(cur, nc);
+                if (!nb) { bad = 1; break; }
+                cur = nb;
+                cc = nc;
+            }
+            cur[cn] = '\0';
+            char *t = (char *)malloc(cn + 1);
+            if (!t) { bad = 1; break; }
+            memcpy(t, cur, cn + 1);
+            if (n == cap) {
+                size_t nc = cap ? cap * 2 : 4;
+                char **no = (char **)realloc(out, nc * sizeof *no);
+                if (!no) { free(t); bad = 1; break; }
+                out = no;
+                cap = nc;
+            }
+            out[n++] = t;
+            cn = 0;
+            if (c == '\0') break;
+            continue;
+        }
+        if (c == '~') {                      /* ~0 -> ~, ~1 -> / */
+            char d = p[i + 1];
+            if (d == '0') c = '~';
+            else if (d == '1') c = '/';
+            else { bad = 1; break; }
+            i++;
+        }
+        if (cn + 1 > cc) {
+            size_t nc = cc ? cc * 2 : 64;
+            char *nb = (char *)realloc(cur, nc);
+            if (!nb) { bad = 1; break; }
+            cur = nb;
+            cc = nc;
+        }
+        cur[cn++] = c;
+    }
+    free(cur);
+    if (bad) {
+        for (size_t k = 0; k < n; k++) free(out[k]);
+        free(out);
+        return -1;
+    }
+    *toks = out;
+    *ntok = n;
+    return 0;
+}
+
+static void p_toks_free(char **toks, size_t n) {
+    if (!toks) return;
+    for (size_t k = 0; k < n; k++) free(toks[k]);
+    free(toks);
+}
+
+/* RFC 6902 array index: "0" or [1-9][0-9]* (ASCII only -- unicode Nd
+ * digits are rejected exactly like the oracle's `tok[0] in "123456789"`),
+ * or "-" for append. Returns 0 with *append / *idx set (an overlong
+ * digit string saturates to INT64_MAX, which is out of range either
+ * way, and the message quotes the TOKEN, not the number), or -1 when
+ * the token is not an index. */
+static int p_idx_token(const char *t, int *append, int64_t *idx) {
+    *append = 0;
+    *idx = 0;
+    if (!strcmp(t, "-")) { *append = 1; return 0; }
+    if (t[0] == '0' && t[1] == '\0') return 0;
+    if (t[0] >= '1' && t[0] <= '9') {
+        for (const char *q = t; *q; q++)
+            if (*q < '0' || *q > '9') return -1;
+        errno = 0;
+        long long v = strtoll(t, NULL, 10);
+        *idx = (errno == ERANGE || v < 0) ? INT64_MAX : (int64_t)v;
+        return 0;
+    }
+    return -1;
+}
+
+/* Where a pointer landed: the container + slot to mutate (parent NULL
+ * only for the root) and the node it names (NULL = absent/created). */
+typedef struct {
+    af_json *parent;
+    int is_arr;
+    int append;        /* the slot was "-" */
+    size_t idx;        /* array slot */
+    const char *key;   /* object member (lives in the token list) */
+    af_json *node;     /* the named value */
+} ploc;
+
+/* The oracle's _resolve(): walk toks from d under this op's rules.
+ * Returns 0 with *out set, or -1 with *err = an E_PATCH_TARGET (NULL
+ * only if af_diag itself ran out of memory). */
+static int p_resolve(af_json *d, char **toks, size_t ntok, const char *p,
+                     int create, int append_ok, const char *dpath,
+                     ploc *out, af_json **err) {
+    af_json *cur = d;
+    for (size_t k = 0; k < ntok; k++) {
+        int last = k + 1 == ntok;
+        char *tok = toks[k];
+        if (cur->type == AF_JSON_OBJECT) {
+            const af_json *v = af_json_get(cur, tok);
+            if (v) {
+                if (last) {
+                    out->parent = cur;
+                    out->is_arr = 0;
+                    out->append = 0;
+                    out->key = tok;
+                    out->node = (af_json *)v;
+                    return 0;
+                }
+                cur = (af_json *)v;
+            } else if (last && create) {
+                out->parent = cur;
+                out->is_arr = 0;
+                out->append = 0;
+                out->key = tok;
+                out->node = NULL;
+                return 0;
+            } else {
+                char msg[512];
+                p_fmt(msg, sizeof msg, "pointer %s does not resolve", p);
+                *err = pp_target(dpath, p, msg);
+                return -1;
+            }
+        } else if (cur->type == AF_JSON_ARRAY) {
+            int append;
+            int64_t idx;
+            if (p_idx_token(tok, &append, &idx) ||
+                (append && !(last && append_ok))) {
+                char msg[512];
+                p_fmt(msg, sizeof msg, "invalid array index %s", tok);
+                *err = pp_target(dpath, p, msg);
+                return -1;
+            }
+            if (append) {
+                out->parent = cur;
+                out->is_arr = 1;
+                out->append = 1;
+                out->key = NULL;
+                out->node = NULL;
+                return 0;
+            }
+            int over = (last && create) ? (idx > (int64_t)cur->n)
+                                        : (idx >= (int64_t)cur->n);
+            if (over) {
+                char msg[512];
+                char *lit = p_lit(tok);
+                snprintf(msg, sizeof msg,
+                         "array index %s is out of range (length %zu)",
+                         lit ? lit : "null", cur->n);
+                free(lit);
+                *err = pp_target(dpath, p, msg);
+                return -1;
+            }
+            if (last) {
+                out->parent = cur;
+                out->is_arr = 1;
+                out->append = 0;
+                out->idx = (size_t)idx;
+                out->key = NULL;
+                out->node = create ? NULL : cur->items[idx];
+                return 0;
+            }
+            cur = cur->items[idx];
+        } else {
+            char msg[512];
+            p_fmt(msg, sizeof msg, "pointer %s does not resolve", p);
+            *err = pp_target(dpath, p, msg);
+            return -1;
+        }
+    }
+    out->parent = NULL;                     /* the root */
+    out->is_arr = 0;
+    out->append = 0;
+    out->key = NULL;
+    out->node = d;
+    return 0;
+}
+
+/* RFC 6902 test equality (the oracle's _j_eq): numbers compare by
+ * mathematical value across int/float (1 == 1.0), booleans never equal
+ * numbers, containers compare deeply with object key order ignored,
+ * everything else is type-strict. */
+static int p_eq(const af_json *a, const af_json *b) {
+    if (!a || !b) return a == b;
+    if (a->type == AF_JSON_BOOL || b->type == AF_JSON_BOOL)
+        return a->type == AF_JSON_BOOL && b->type == AF_JSON_BOOL &&
+               a->b == b->b;
+    if ((a->type == AF_JSON_INT || a->type == AF_JSON_FLOAT) &&
+        (b->type == AF_JSON_INT || b->type == AF_JSON_FLOAT)) {
+        if (a->type == AF_JSON_INT && b->type == AF_JSON_INT)
+            return a->i == b->i;
+        if (a->type == AF_JSON_FLOAT && b->type == AF_JSON_FLOAT)
+            return a->d == b->d;
+        int64_t i = a->type == AF_JSON_INT ? a->i : b->i;
+        double d = a->type == AF_JSON_INT ? b->d : a->d;
+        if (d < -9223372036854775808.0 || d >= 9223372036854775808.0)
+            return 0;                       /* no int64 equals it */
+        int64_t t = (int64_t)d;
+        return (double)t == d && t == i;    /* integral, then exact */
+    }
+    if (a->type != b->type) return 0;
+    switch (a->type) {
+    case AF_JSON_NULL:
+        return 1;
+    case AF_JSON_STRING:
+        return a->slen == b->slen && !memcmp(a->s, b->s, a->slen);
+    case AF_JSON_ARRAY:
+        if (a->n != b->n) return 0;
+        for (size_t k = 0; k < a->n; k++)
+            if (!p_eq(a->items[k], b->items[k])) return 0;
+        return 1;
+    case AF_JSON_OBJECT: {
+        if (a->n != b->n) return 0;
+        for (size_t k = 0; k < a->n; k += 2) {
+            const af_json *bv = af_json_get(b, a->items[k]->s);
+            if (!bv || !p_eq(a->items[k + 1], bv)) return 0;
+        }
+        return 1;
+    }
+    default:
+        return 0;
+    }
+}
+
+/* _p_drop: remove the slot `loc` names. */
+static int p_drop(const ploc *loc) {
+    if (!loc->parent || loc->append) return -1;
+    if (!loc->is_arr) return af_json_obj_del(loc->parent, loc->key);
+    return af_json_arr_del(loc->parent, loc->idx);
+}
+
+/* _p_insert: add shifts the tail (RFC 6902), replace overwrites. */
+static int p_insert(const ploc *loc, af_json *value, int replace) {
+    if (!loc->parent) return -1;
+    if (!loc->is_arr) return af_json_obj_set(loc->parent, loc->key, value);
+    if (loc->append) return af_json_arr_push(loc->parent, value);
+    if (replace) return af_json_arr_set(loc->parent, loc->idx, value);
+    return af_json_arr_insert(loc->parent, loc->idx, value);
+}
+
+/* One op (the oracle's _patch_apply body): mutates *dio in place, or
+ * swaps it for a root-target op. Returns 0, or -1 with *err_out = the
+ * first diagnostic (NULL = OOM). */
+static int p_one(af_json **dio, const af_json *raw, const char *ip,
+                 af_json **err_out) {
+    af_json *d = *dio;
+    af_json *err = NULL;
+    af_json *value = NULL;                 /* an owned clone, or NULL */
+    int owned = 0;
+    char **ptoks = NULL, **ftoks = NULL;
+    size_t npt = 0, nft = 0;
+    char fop[64], fpath[64], ffrom[64];
+    snprintf(fop, sizeof fop, "%s/op", ip);
+    snprintf(fpath, sizeof fpath, "%s/path", ip);
+    snprintf(ffrom, sizeof ffrom, "%s/from", ip);
+
+    const af_json *opn = af_json_get(raw, "op");
+    if (!opn) { err = pp_required(ip, "op"); goto fail; }
+    if (opn->type != AF_JSON_STRING) { err = pp_type(fop, opn, "string"); goto fail; }
+    int opi = -1;
+    for (int k = 0; k < 6; k++)
+        if (!strcmp(opn->s, PATCH_OPS[k])) { opi = k; break; }
+    if (opi < 0) { err = pp_op(fop, opn->s); goto fail; }
+    const af_json *pn = af_json_get(raw, "path");
+    if (!pn) { err = pp_required(ip, "path"); goto fail; }
+    if (pn->type != AF_JSON_STRING) { err = pp_type(fpath, pn, "string"); goto fail; }
+    const af_json *fn = NULL;
+    if (opi == OP_MOVE || opi == OP_COPY) {
+        fn = af_json_get(raw, "from");
+        if (!fn) { err = pp_required(ip, "from"); goto fail; }
+        if (fn->type != AF_JSON_STRING) { err = pp_type(ffrom, fn, "string"); goto fail; }
+    }
+    const af_json *vn = NULL;
+    if (opi == OP_ADD || opi == OP_REPLACE || opi == OP_TEST) {
+        vn = af_json_get(raw, "value");
+        if (!vn) { err = pp_required(ip, "value"); goto fail; }
+    }
+    if (p_ptr_tokens(pn->s, &ptoks, &npt)) { err = pp_ptr(fpath, pn->s); goto fail; }
+    if ((opi == OP_MOVE || opi == OP_COPY) &&
+        p_ptr_tokens(fn->s, &ftoks, &nft)) {
+        err = pp_ptr(ffrom, fn->s);
+        goto fail;
+    }
+
+    ploc loc;
+    if (opi == OP_TEST) {
+        if (p_resolve(d, ptoks, npt, pn->s, 0, 0, fpath, &loc, &err)) goto fail;
+        if (!p_eq(loc.node, vn)) {
+            char msg[512];
+            p_fmt(msg, sizeof msg, "value at %s does not match", pn->s);
+            err = af_diag("E_PATCH_TEST", ip, msg, p_scalar(loc.node),
+                          p_scalar(vn), NULL, NULL);
+            goto fail;
+        }
+        goto ok;
+    }
+
+    if (opi == OP_COPY || opi == OP_MOVE) {
+        ploc floc;
+        if (opi == OP_MOVE && nft == 0) {
+            err = pp_target(ffrom, fn->s, "cannot move the root document");
+            goto fail;
+        }
+        if (p_resolve(d, ftoks, nft, fn->s, 0, 0, ffrom, &floc, &err))
+            goto fail;
+        value = af_json_clone(floc.node);
+        if (!value) goto oom;
+        owned = 1;
+        if (opi == OP_MOVE && p_drop(&floc)) goto oom;
+    } else if (opi != OP_REMOVE) {
+        value = af_json_clone(vn);         /* add/replace: doc never shares */
+        if (!value) goto oom;
+        owned = 1;
+    }
+
+    if (opi == OP_REMOVE) {
+        if (npt == 0) {
+            err = pp_target(fpath, pn->s, "cannot remove the root document");
+            goto fail;
+        }
+        if (p_resolve(d, ptoks, npt, pn->s, 0, 0, fpath, &loc, &err))
+            goto fail;
+        if (p_drop(&loc)) goto oom;
+        goto ok;
+    }
+    if (npt == 0) {                        /* to the root: replace it (RFC) */
+        af_json_free(d);
+        d = value;
+        value = NULL;
+        owned = 0;
+        goto ok;
+    }
+    {
+        int create = opi != OP_REPLACE;    /* add/copy/move create */
+        if (p_resolve(d, ptoks, npt, pn->s, create, opi == OP_ADD,
+                      fpath, &loc, &err))
+            goto fail;
+        if (p_insert(&loc, value, opi == OP_REPLACE)) goto oom;
+        value = NULL;
+        owned = 0;
+    }
+ok:
+    if (owned) af_json_free(value);
+    p_toks_free(ptoks, npt);
+    p_toks_free(ftoks, nft);
+    *dio = d;
+    return 0;
+fail:
+    if (owned) af_json_free(value);
+    p_toks_free(ptoks, npt);
+    p_toks_free(ftoks, nft);
+    *dio = d;
+    *err_out = err;
+    return -1;
+oom:
+    err = NULL;
+    goto fail;
+}
+
+/* Apply every op in order; the FIRST failure wins (the oracle stops
+ * there too). Returns 0, 1 (*err_out set), or 2 (OOM, *err_out NULL). */
+static int p_apply(af_json **dio, const af_json *pdoc, af_json **err_out) {
+    *err_out = NULL;
+    for (size_t i = 0; i < pdoc->n; i++) {
+        char ip[32];
+        snprintf(ip, sizeof ip, "/%zu", i);
+        af_json *raw = pdoc->items[i];
+        if (raw->type != AF_JSON_OBJECT) {
+            *err_out = pp_type(ip, raw, "object");
+            return *err_out ? 1 : 2;
+        }
+        if (p_one(dio, raw, ip, err_out)) return *err_out ? 1 : 2;
+    }
+    return 0;
+}
+
+/* Read + parse the PATCH file: 0 ok, 1 present but not valid JSON (the
+ * structured E_PATCH_PARSE), -1 unreadable (the oracle's traceback:
+ * missing, a directory, a permission error). An empty file is 1 --
+ * json.loads("") raises JSONDecodeError, it does not traceback. */
+static int p_read(const char *path, af_json **out) {
+    *out = NULL;
+    struct stat st;
+    if (stat(path, &st) != 0 || S_ISDIR(st.st_mode)) return -1;
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    char *buf = NULL;
+    size_t n = 0, cap = 0, c;
+    while ((c = (size_t)fgetc(f)) != (size_t)EOF) {
+        if (n + 1 > cap) {
+            size_t nc = cap ? cap * 2 : 4096;
+            char *p = (char *)realloc(buf, nc);
+            if (!p) { free(buf); fclose(f); return -1; }
+            buf = p;
+            cap = nc;
+        }
+        buf[n++] = (char)c;
+    }
+    int ioerr = ferror(f);
+    fclose(f);
+    if (ioerr) { free(buf); return -1; }
+    if (!buf) return 1;                    /* empty: not valid JSON */
+    char err[256];
+    int rc = af_json_parse(buf, n, out, err, sizeof err);
+    free(buf);
+    return rc ? 1 : 0;
+}
+
+/* arcforge patch ASSET PATCHFILE -- the patched document on stdout
+ * (dump_json, indent=2), exit 0; the first failure as a stage-"patch"
+ * report, exit 1. */
+int af_cmd_patch(const char *asset, const char *patchfile, const char *argv0) {
+    (void)argv0;
+    af_json *doc = read_json(asset);
+    if (!doc) {
+        fprintf(stderr, "arcforge: patch: cannot read %s\n", asset);
+        return 1;
+    }
+    af_json *pdoc = NULL;
+    int prc = p_read(patchfile, &pdoc);
+    if (prc < 0) {
+        af_json_free(doc);
+        fprintf(stderr, "arcforge: patch: cannot read %s\n", patchfile);
+        return 1;
+    }
+    af_json *err = NULL;
+    int arc;
+    if (prc > 0) {
+        err = af_diag("E_PATCH_PARSE", "", "patch file is not valid JSON",
+                      NULL, NULL, NULL, NULL);
+        arc = err ? 1 : 2;
+    } else if (pdoc->type != AF_JSON_ARRAY) {
+        err = pp_type("", pdoc, "array");
+        arc = err ? 1 : 2;
+    } else {
+        arc = p_apply(&doc, pdoc, &err);
+    }
+    af_json_free(pdoc);
+    if (arc == 2) {
+        af_json_free(doc);
+        fprintf(stderr, "arcforge: out of memory\n");
+        return 1;
+    }
+    if (arc == 1) {
+        af_json *diags = af_json_arr();
+        if (!diags || af_json_arr_push(diags, err)) {
+            af_json_free(err);
+            af_json_free(diags);
+            af_json_free(doc);
+            fprintf(stderr, "arcforge: out of memory\n");
+            return 1;
+        }
+        af_json *rep = af_report("patch", af_asset_id(doc), diags, NULL);
+        af_json_free(doc);
+        return emit_status(rep);
+    }
+    int rc = print_doc(doc);
+    af_json_free(doc);
+    return rc;
+}

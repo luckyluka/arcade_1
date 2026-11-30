@@ -35,10 +35,17 @@ for name, spec in exp.items():
         got = sorted({d["code"] for d in r["diagnostics"] if d["severity"] == "error"})
         check(f"invalid/{name}", r["status"] == "FAIL" and got == sorted(spec), f"expected {spec} got {got}")
         continue
-    # object form: {"run": "validate"|"test"|"sweep", "errors": [...], "warnings": [...]}
+    # object form: {"run": "validate"|"test"|"sweep"|"patch", "errors": [...], "warnings": [...]}
     run_kind = spec.get("run", "validate")
-    fname = f"{name}.archetype.json" if run_kind == "sweep" else f"{name}.json"
-    rc, r = run(run_kind, str(ROOT / "tests/invalid" / fname))
+    if run_kind == "patch":
+        # M5.1: `patch ASSET PATCHFILE` -- the fixtures live in invalid/patch/
+        # (a subdirectory: the corpus globs over invalid/*.json stay flat).
+        args = ("patch", str(ROOT / "tests/invalid/patch" / "base.json"),
+                str(ROOT / "tests/invalid/patch" / f"{name}.patch.json"))
+    else:
+        fname = f"{name}.archetype.json" if run_kind == "sweep" else f"{name}.json"
+        args = (run_kind, str(ROOT / "tests/invalid" / fname))
+    rc, r = run(*args)
     got_e = sorted({d["code"] for d in r["diagnostics"] if d["severity"] == "error"})
     got_w = sorted({d["code"] for d in r["diagnostics"] if d["severity"] == "warning"})
     want_e, want_w = sorted(spec.get("errors", [])), sorted(spec.get("warnings", []))
@@ -115,5 +122,12 @@ detail = "" if p.returncode == 0 else \
     "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
     or (p.stdout + p.stderr)[-600:]
 check("C full CLI parity + fuzz (M4.3)", p.returncode == 0, detail)
+# M5.1: `patch` -- RFC 6902 apply -- differential byte-parity (plain + SAN).
+p = subprocess.run([sys.executable, str(ROOT / "tests" / "test_m51_parity.py")],
+                   capture_output=True, text=True)
+detail = "" if p.returncode == 0 else \
+    "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
+    or (p.stdout + p.stderr)[-600:]
+check("C patch parity (M5.1)", p.returncode == 0, detail)
 print(f"\n{'ALL GREEN' if not fails else str(fails) + ' FAILED'}")
 sys.exit(1 if fails else 0)

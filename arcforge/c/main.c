@@ -48,6 +48,7 @@ static int usage(void) {
             "       arcforge render ASSET.json [--out DIR] [--scale N]\n"
             "       arcforge test ASSET.json\n"
             "       arcforge golden ASSET.json [--update]\n"
+            "       arcforge patch ASSET.json PATCHFILE\n"
             "       arcforge lint\n"
             "       arcforge sweep ARCHETYPE.json\n"
             "       arcforge list [archetypes|recipes|styles]\n"
@@ -454,6 +455,13 @@ int main(int argc, char **argv) {
             !asset)
             return usage();
         return af_cmd_golden(asset, update, argv[0]);
+    }
+    if (argc >= 2 && strcmp(argv[1], "patch") == 0) {
+        const char *asset = NULL, *patchfile = NULL;
+        if (parse_pos(argc, argv, 2, NULL, NULL, &asset, &patchfile) ||
+            !asset || !patchfile)
+            return usage();
+        return af_cmd_patch(asset, patchfile, argv[0]);
     }
     return usage();
 }

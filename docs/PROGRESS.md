@@ -52,6 +52,7 @@ adding the test**. Recent measurements (full table in the archive log):
 
 | date | what | `make clean && make check` |
 |---|---|---|
+| 2026-11-30 | ArcForge M5.1 (`patch`; root suite unchanged — arcforge is a separate gate) | 454 s — idle desktop, **inside the 500 s budget**, rc=0, zero warnings |
 | 2026-11-30 | M5 roadmap draft (docs only; no test added) | 759.97 s — loaded desktop (load avg 3.5); the suite is line-identical to the 434 s idle run of the same tests (M4.3), so this is the starved-box pattern again; rc=0, zero warnings |
 | 2026-11-14 | the repository cleanup (146 file moves + path fixes; no code, no test changes) | 456.61 s — **inside the 500 s budget**, rc=0, zero warnings |
 | 2026-11-13 | X1 commit 1 (arcforge schemas/oracle/fixtures; no root test, no root code) | 599.87 s — over the line on the loaded evening desktop (load avg 2.8), same starved-box pattern; rc=0, zero warnings |

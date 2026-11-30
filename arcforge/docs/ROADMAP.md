@@ -133,10 +133,10 @@ step of the loop. M5.5 moves the asset generator into the shipped tool
 (`tools/gen_assets.py` stays the differential oracle) and is beyond the
 FEASIBILITY 15–25 h line (its own row there).
 
-**Status: not started.** No gate is proposed for M5: M4.3 is accepted,
-and M5 changes no schema, no language semantics and no rendering
-behaviour, so v2.1's unfrozen state (G1x FAILED, unchanged) does not
-block it — the owner confirms at card time.
+**Status: M5.1 done; M5.2–M5.5 not started.** No gate is proposed for
+M5: M4.3 is accepted, and M5 changes no schema, no language semantics
+and no rendering behaviour, so v2.1's unfrozen state (G1x FAILED,
+unchanged) does not block it — the owner confirms at card time.
 
 ### Premise
 
@@ -186,6 +186,24 @@ a negative fixture in `tests/invalid/` with its code in
 `expectations.json`, a row in `docs/AI_INTERFACE.md`. Differential: a
 fixture set covering every op kind and every failure kind, byte-identical
 plain + `-fsanitize=undefined,address` + twice.
+
+**Status (2026-11-30): done.** Both tools in one commit (rule 8):
+`cmd_patch` in `tools/arcforge_ref.py` and `af_cmd_patch` in `c/cmd.c`
+(plus `af_json_arr_insert/set/del` in the JSON layer). Semantics pinned
+by the differential: the diagnostic `path` points into the **patch
+document** (`/0/op`, `/0/path`, `/0/from`), the first failure stops and
+nothing is written back, an unreadable file is the traceback shape
+(rc 1, empty stdout) while a present-yet-malformed patch file is a
+structured `E_PATCH_PARSE`, `test` compares numbers by mathematical
+value (`1 == 1.0`, booleans never equal numbers), `"-"` appends only
+for `add`, and the root may be replaced but not removed or moved. Rule-6
+fixtures: 25 patch files under `tests/invalid/patch/` (22 with entries
+in `expectations.json`) over the four codes `E_PATCH_PARSE`,
+`E_PATCH_OP`, `E_PATCH_TARGET`, `E_PATCH_TEST`. Differential
+`tests/test_m51_parity.py` (hooked into `run_tests.py`): oracle vs C
+byte parity over every fixture, twice-run determinism, the sanitizer
+build, the argv/usage/traceback contracts — ALL GREEN in 4.9 s, with
+the `-h/--help/--h` text recorded as KNOWN (3 cases, m43's shape).
 
 **M5.2 — `arcforge mcp`.** JSON-RPC 2.0 over stdio: `initialize` (pinned
 protocol version), `tools/list`, `tools/call`. The tool table is one C
