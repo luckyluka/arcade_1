@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """ArcForge reference implementation (spike).
 
-Purpose: make the spec executable. This is the oracle that the future C
-compiler (ROADMAP M4) must match byte-for-byte (see tests/golden).
+Purpose: make the spec executable. This is the oracle the differential
+tests in tests/ are written against. Since ROADMAP M4.3 (AGENTS.md rule
+8 flipped) `build/arcforge` is the SHIPPED tool: it must reproduce this
+file byte-for-byte (exit code + stdout, tests/golden/*.json, frame hashes,
+decoded PNG pixels), which `make check` re-verifies every run. Until a
+cleanup card retires this file, a behaviour change lands in BOTH tools in
+the same commit.
+
 Dependencies: Python 3.9+, jsonschema.
 
 Commands:

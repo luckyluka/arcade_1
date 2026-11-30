@@ -75,7 +75,13 @@ A standalone C CLI (`arcforge` binary) that replaces the Python reference as the
 
 - [x] **M4.2 — raster half: drawables → RGBA frames + frame SHA-256** (`c/raster.{c,h}`, `c/sha256.{c,h}`, the IR assembly behind the new `af_compile_asset` in `c/validate.{c,h}`). Integer/fixed-point only, no libm, trig solely from `c/gen/trig_table.h`: painter-order drawable sort, px/ellipse/capsule/poly rasterization with per-part offset + rotation, volume shading (`shade_pick`: isqrt normals, floor-division dot product, 2×2 Bayer dither), the outer and inner(`part`) outline post-pass, `to_rgba`, and the auto-cell resolve (union bbox → margin → `multiple_of` → `min_cell` → `align`, clamped, then a pure grid/anchor/hitbox shift with `W`/`H` rewritten) — plus the bundled FIPS 180-4 SHA-256 the goldens' frame hashes are read through. `tests/render_harness.c` is the differential driver: one line per frame (`DOC`/`CELL`/`FRAME <name>/<i> <sha64> clipped=<n>`), **all output buffered**, so any failure is rc 1 with empty stdout — the oracle's uncaught-exception shape. `tests/test_render_parity.py` compares every example, every negative fixture, a style pack and a recipe document (no asset IR → rc 1, empty stdout) and the input failures byte-identical **plain + `-fsanitize=undefined,address` + twice + 7-bit ASCII**, cross-checks all 14 goldens / 189 frames against C's own output, and asserts coverage: 7 auto-cell documents, the `shaded_15` style, `inner.mode == "part"`, and the `rotate` / `params` / `swap` frame tracks. Grid iteration order is never load-bearing (every outline pass writes a value derived only from the pixel examined, or one constant), so determinism holds by construction rather than by sorting.
 
-**Descope option** (if over budget): ship C `validate`, `render`, `golden` first; keep `lint`, `list`, `describe` on Python until a later card. The gate then flips per command, recorded in AGENTS.md.
+**M4.3 sub-card:** (the last M4 card — full CLI parity, the differential harness, the gate flip)
+
+- [x] **M4.3 — `render / test / golden / lint / sweep / list / describe` parity + differential harness + gate flip** (`c/cmd.c`/`c/cmd.h` with `af_cmd_*` for every subcommand, `c/png.{c,h}` and `c/asserts.{c,h}` bundled, `c/main.c` gaining an argparse-shaped `parse_pos`: `--` separator once, option-ish tokens and third positionals → exit 2, long options matched by unique prefix, so `validate --update`/`-x` is exit 2 and `validate -- f.json` is exit 1 exactly like argparse). `sweep` was added beyond the roadmap's command list because `docs/LANGUAGE.md` and `docs/OUTPUT_FORMAT.md` document it (the oracle has `cmd_sweep`), and the C side already had `sweep_archetype`. The harness is `tests/test_m43_parity.py` (hooked into `tests/run_tests.py`), 141 s standalone, 12 sections: registry `lint` byte-identical (1550 B) plain + `-fsanitize=undefined,address` + twice, with its `out/sweep` artifacts compared as file sets, `*.table.json` bytes and **decoded PNG pixels**; `sweep` 9/9 (three sized archetypes, recipe/asset/style documents, missing file, directory); `list` 14 + `describe` 15 argv cases; `golden` read-only 49/49; `test` 49/49 plain + 10/10 under sanitizers; `render` 49/49 with full `out/` trees (JSON bytes + PNG pixels) and **189/189 golden frame hashes re-derived from the decoded PNGs** at `--scale 1`; 181 argv contracts (92 single-positional + 60 render, in a sandbox/scratch cwd so no case can write a golden or scatter directories) with 0 unexpected; two-run determinism for 6 commands with `out/` byte-identical **including PNG bytes**; differential fuzz over the fixed seed list `1, 7, 29, 101, 4093, 65537` (6 generated assets × `validate`/`test`/`golden`/`render` + render trees = 30/30 identical); `golden --update` on a private sandbox tree (the real `tests/golden` is never written); coverage assertions (W_CLIPPED, stats 12/24/8, 3 sweeps, 27 distinct `E_*` codes, 20 counted `KNOWN` divergences). **Known divergences, recorded not hidden:** `-h`/`--help`/`--h` (argparse prints help and exits 0, the C tool prints its usage and exits 2) and non-ASCII/exotic-whitespace `--scale` digits (argparse's `int()` accepts them, the C parser exits 2).
+
+**Finding shipped with M4.3** — `docs/experiments/arcforge-preview-row-offset.md`
+
+**Descope option** (if over budget): ship C `validate`, `render`, `golden` first; keep `lint`, `list`, `describe` on Python until a later card. The gate then flips per command, recorded in AGENTS.md. **Not taken** — all seven subcommands landed together in M4.3, so AGENTS.md rule 8 flips in one step.
 
 ### Acceptance (byte-identical)
 
@@ -87,6 +93,15 @@ A standalone C CLI (`arcforge` binary) that replaces the Python reference as the
 6. Differential **fuzz**: N generated assets (random valid/invalid parameter mutations of the examples, fixed seed list in the repo) produce identical reports and frame hashes in both tools.
 
 Only then does AGENTS.md rule 8 flip: C is the shipped tool; Python remains the cross-check until a cleanup card.
+
+**Status (2026-11-30): M4.3 accepted, rule 8 flipped.** All six acceptance
+criteria green — invalid reports, frame RGBA, goldens, all commands +
+`make check`, two-run determinism + clean sanitizer build, and the
+fixed-seed differential fuzz — with the known `-h/--help` and non-ASCII
+`--scale` divergences recorded in the card. The gate is the differential
+itself: `tests/test_m43_parity.py` (hooked into `tests/run_tests.py`)
+re-runs the whole CLI against Python on every `make check`, so a
+behaviour change that lands in only one tool fails the build.
 
 ### Risks
 

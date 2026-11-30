@@ -5533,3 +5533,163 @@ const char *af_validate_why(void) {
     return g_why;
 }
 
+/* ---- M4.3 exports (thin wrappers over the statics above) --------------- */
+
+void af_find_root(const char *argv0) { find_root(argv0); }
+const char *af_root(void) { return g_root; }
+
+af_json *af_diag(const char *code, const char *path, const char *message,
+                 af_json *observed, af_json *expected,
+                 af_json *suggestions, af_json *fix) {
+    return D(code, path, message, observed, expected, suggestions, fix);
+}
+
+af_json *af_report(const char *stage, af_json *asset, af_json *diags,
+                   af_json *stats) {
+    return report_json(stage, asset, diags, stats);
+}
+
+void af_prefixed_push(af_json *out, af_json *diags, const char *pfx) {
+    prefixed_push(out, diags, pfx);
+}
+
+af_json *af_sorted_strs(const af_json *v) { return sorted_strs(v); }
+af_json *af_close_arr(const af_json *word, const af_json *options) {
+    return close_arr(word, options);
+}
+int af_has_error(const af_json *diags) {
+    return diags && diags->type == AF_JSON_ARRAY && has_error(diags);
+}
+af_json *af_asset_id(const af_json *doc) { return asset_id(doc); }
+void af_num4(const af_json *v, char *buf, size_t sz) { num4_str(v, buf, sz); }
+
+/* ---- M4.3: the four statics `lint` shares with validate ----------------
+ * One implementation, no drift: `lint` walks the registry files and the
+ * synthetic documents exactly the way the validate command does. All
+ * four return NULL when the oracle would raise (a traceback: exit 1 with
+ * an empty stdout) -- g_crash is set and the caller bails out. */
+
+/* schema_diags(doc, <name>, base_path) with the schema file read from
+ * <root>/schema/<name>. */
+af_json *af_schema_named(const af_json *doc, const char *name,
+                         const char *base_path) {
+    return schema_diags(doc, name, base_path);
+}
+
+/* compile_asset(): validate an in-memory document against the registry
+ * view and return its diagnostics (an empty array when it compiled);
+ * *ir_out then holds the IR, or NULL when the document produced none. */
+af_json *af_compile_doc(const af_json *doc, const af_json *reg,
+                        const char *base_dir, af_json **ir_out) {
+    return compile_asset(doc, reg, base_dir, ir_out);
+}
+
+/* check_recipe_doc(): schema + the keyed-geometry cross-check. */
+af_json *af_check_recipe_doc(const af_json *doc, const char *base_path) {
+    return check_recipe_doc(doc, base_path);
+}
+
+/* check_style_pack(): schema + the unknown-part cross-check. */
+af_json *af_check_style_pack(const af_json *doc, const af_json *reg,
+                             const char *base_path) {
+    return check_style_pack(doc, reg, base_path);
+}
+
+/* ---- M4.3: af_asset_docs_run ------------------------------------------- */
+
+void af_asset_run_free(af_asset_run *run) {
+    if (!run) return;
+    af_json_free(run->orig_id);
+    af_json_free(run->xdiags);
+    af_json_free(run->ids);
+    for (size_t i = 0; i < run->nd; i++) {
+        af_json_free(run->doc_diags ? run->doc_diags[i] : NULL);
+        af_json_free(run->irs ? run->irs[i] : NULL);
+        free(run->pfxs ? run->pfxs[i] : NULL);
+    }
+    free(run->doc_diags);
+    free(run->irs);
+    free(run->pfxs);
+    memset(run, 0, sizeof *run);
+}
+
+/* The oracle's load_asset_docs() + per-document compile_asset() loop,
+ * with the diagnostics already prefixed -- exactly what cmd_render /
+ * cmd_test / cmd_golden accumulate. `run` is always safe to free. */
+int af_asset_docs_run(const char *asset_path, const char *argv0,
+                      af_asset_run *run) {
+    memset(run, 0, sizeof *run);
+    g_crash = 0;
+    g_why[0] = 0;
+    find_root(argv0);
+
+    char regdir[1200];
+    snprintf(regdir, sizeof regdir, "%s/registry", g_root);
+    char err[512];
+    af_registry *reg = af_registry_load(regdir, err, sizeof err);
+    if (!reg) { crash("registry"); return -1; }
+    af_json *regj = af_registry_json(reg, err, sizeof err);
+    af_registry_free(reg);
+    if (!regj) { crash("registry"); return -1; }
+
+    af_json *doc = load_json_file(asset_path);
+    if (!doc) { af_json_free(regj); return -1; }   /* crash() already set */
+    run->orig_id = asset_id(doc);
+
+    char base[1024];
+    python_parent(asset_path, base, sizeof base);
+
+    adoc *docs = NULL;
+    size_t nd = 0;
+    af_json *xdiags = NULL;
+    int rc = load_asset_docs(doc, asset_path, &docs, &nd, &xdiags);
+    af_json_free(doc);
+    if (rc < 0) { af_json_free(regj); goto fail; }
+    if (rc == 1) {
+        af_json_free(regj);
+        if (g_crash) goto fail;
+        run->xdiags = xdiags;              /* owned */
+        return 0;
+    }
+
+    run->doc_diags = (af_json **)calloc(nd ? nd : 1, sizeof *run->doc_diags);
+    run->irs = (af_json **)calloc(nd ? nd : 1, sizeof *run->irs);
+    run->pfxs = (char **)calloc(nd ? nd : 1, sizeof *run->pfxs);
+    run->ids = af_json_arr();
+    if (!run->doc_diags || !run->irs || !run->pfxs || !run->ids) {
+        af_json_free(regj);
+        crash("out of memory");
+        goto fail;
+    }
+    run->nd = nd;
+
+    for (size_t i = 0; i < nd && !g_crash; i++) {
+        af_json *ir = NULL;
+        af_json *d3 = compile_asset(docs[i].doc, regj, base, &ir);
+        if (!d3) break;                     /* g_crash set */
+        af_json *pref = af_json_arr();
+        af_json *idc = af_json_clone(docs[i].id);
+        run->pfxs[i] = xstrdup(docs[i].pfx);
+        if (!pref || !idc || !run->pfxs[i] ||
+            af_json_arr_push(run->ids, idc) != 0) {
+            af_json_free(pref);
+            af_json_free(idc);
+            af_json_free(ir);
+            af_json_free(regj);
+            crash("out of memory");
+            goto fail;
+        }
+        af_prefixed_push(pref, d3, docs[i].pfx);
+        run->doc_diags[i] = pref;
+        run->irs[i] = ir;
+    }
+
+    af_json_free(regj);
+    adocs_free(docs, nd);
+    if (g_crash) goto fail;
+    return 0;
+fail:
+    af_asset_run_free(run);
+    return -1;
+}
+

@@ -170,17 +170,8 @@ static int tones_of(const af_json *style, const char *ramp, const char **out,
  * (x, y) -> (li, seq, part, ramp, tone): seq orders pixels within a layer
  * and part identity feeds the inner-outline pass; outer-outline pixels
  * carry part = NULL. Open addressing; slot order is never observable. */
-typedef struct {
-    int64_t li, seq;
-    const char *part;          /* borrowed from the drawable (or NULL) */
-    const char *ramp, *tone;   /* borrowed from the style / the fill  */
-} pix;
-
-typedef struct { int64_t x, y; pix v; int used; } gslot;
-typedef struct { gslot *tab; size_t cap, n; } gmap;
-
-static void gm_init(gmap *g) { g->tab = NULL; g->cap = 0; g->n = 0; }
-static void gm_free(gmap *g) { free(g->tab); gm_init(g); }
+static void gm_init(af_gmap *g) { g->tab = NULL; g->cap = 0; g->n = 0; }
+static void gm_free(af_gmap *g) { free(g->tab); gm_init(g); }
 
 static uint64_t gmix(int64_t x, int64_t y) {
     uint64_t h = (uint64_t)x * 0x9E3779B97F4A7C15ull;
@@ -190,11 +181,11 @@ static uint64_t gmix(int64_t x, int64_t y) {
     return h;
 }
 
-static int gm_grow(gmap *g) {
+static int gm_grow(af_gmap *g) {
     size_t ncap = g->cap ? g->cap * 2 : 64;
-    gslot *nt = calloc(ncap, sizeof *nt);
+    af_gslot *nt = calloc(ncap, sizeof *nt);
     if (!nt) return rerr("out of memory");
-    gslot *old = g->tab;
+    af_gslot *old = g->tab;
     size_t ocap = g->cap;
     g->tab = nt;
     g->cap = ncap;
@@ -208,7 +199,7 @@ static int gm_grow(gmap *g) {
     return 0;
 }
 
-static int gm_set(gmap *g, int64_t x, int64_t y, pix v) {
+static int gm_set(af_gmap *g, int64_t x, int64_t y, af_pix v) {
     if (g->cap == 0 || (g->n + 1) * 10 >= g->cap * 7)
         if (gm_grow(g)) return -1;
     size_t mask = g->cap - 1;
@@ -228,7 +219,7 @@ static int gm_set(gmap *g, int64_t x, int64_t y, pix v) {
     return 0;
 }
 
-static const pix *gm_get(const gmap *g, int64_t x, int64_t y) {
+static const af_pix *gm_get(const af_gmap *g, int64_t x, int64_t y) {
     if (!g->tab) return NULL;
     size_t mask = g->cap - 1;
     size_t i = (size_t)gmix(x, y) & mask;
@@ -239,7 +230,7 @@ static const pix *gm_get(const gmap *g, int64_t x, int64_t y) {
     return NULL;
 }
 
-static int gm_clone(const gmap *src, gmap *dst) {
+static int gm_clone(const af_gmap *src, af_gmap *dst) {
     gm_init(dst);
     if (!src->tab) return 0;
     dst->tab = malloc(src->cap * sizeof *dst->tab);
@@ -261,14 +252,14 @@ typedef struct {
     int64_t nlayers;
 } rfctx;
 
-static int put(rfctx *c, gmap *g, int64_t x, int64_t y, int64_t li,
+static int put(rfctx *c, af_gmap *g, int64_t x, int64_t y, int64_t li,
                int64_t seq, const char *part, const char *ramp,
                const char *tone) {
     if (c->clip && !(x >= 0 && x < c->W && y >= 0 && y < c->H)) {
         c->clipped++;
         return 0;
     }
-    pix v;
+    af_pix v;
     v.li = li;
     v.seq = seq;
     v.part = part;
@@ -386,7 +377,7 @@ static int part_rot(const af_json *rots, const char *part, int64_t r[3]) {
 }
 
 /* one drawable, painter order already established */
-static int draw_one(rfctx *c, gmap *g, const af_json *d, int64_t ox,
+static int draw_one(rfctx *c, af_gmap *g, const af_json *d, int64_t ox,
                     int64_t oy, const int64_t *rot) {
     const char *kind = astr(d, "kind");
     int64_t li = 0, seq = 0;
@@ -590,7 +581,7 @@ static int cmp_d(const void *a, const void *b) {
  * inner. Each pass reads only the grid it was handed, and writes each key
  * at most once with a value derived from that key alone, so the grid's
  * iteration order cannot change the result. */
-static int outline_pass(rfctx *c, gmap *grid, int outer) {
+static int outline_pass(rfctx *c, af_gmap *grid, int outer) {
     const af_json *ol = c->style ? af_json_get(c->style, "outline") : NULL;
     if (!ol || ol->type != AF_JSON_OBJECT) return rerr("style has no outline");
     const char *mode = astr(ol, "mode");
@@ -637,7 +628,7 @@ static int outline_pass(rfctx *c, gmap *grid, int outer) {
             return rerr("bad inner parts");
     }
 
-    gmap out;
+    af_gmap out;
     if (gm_clone(grid, &out)) {
         free(sep);
         return -1;
@@ -645,17 +636,17 @@ static int outline_pass(rfctx *c, gmap *grid, int outer) {
     int rc = 0;
 
     for (size_t i = 0; i < grid->cap && !rc; i++) {
-        const gslot *s = &grid->tab[i];
+        const af_gslot *s = &grid->tab[i];
         if (!s->used) continue;
         int in_sep = sep && s->v.li >= 0 && s->v.li < c->nlayers &&
                      sep[s->v.li];
         if (outer && in_sep) {
             for (int k = 0; k < 4; k++) {
-                const pix *n = gm_get(grid, s->x + NB[k][0], s->y + NB[k][1]);
+                const af_pix *n = gm_get(grid, s->x + NB[k][0], s->y + NB[k][1]);
                 if (!n) continue;
                 int nsep = n->li >= 0 && n->li < c->nlayers && sep[n->li];
                 if (!nsep) {
-                    pix nv = s->v;
+                    af_pix nv = s->v;
                     nv.ramp = ramp;
                     nv.tone = "base";
                     rc = gm_set(&out, s->x, s->y, nv);
@@ -678,10 +669,10 @@ static int outline_pass(rfctx *c, gmap *grid, int outer) {
                 if (!listed) continue;
             }
             for (int k = 0; k < 4 && !rc; k++) {
-                const pix *n = gm_get(grid, s->x + NB[k][0], s->y + NB[k][1]);
+                const af_pix *n = gm_get(grid, s->x + NB[k][0], s->y + NB[k][1]);
                 if (!n || !n->part || !strcmp(n->part, part)) continue;
                 if (n->li < s->v.li || (n->li == s->v.li && n->seq < s->v.seq)) {
-                    pix nv = s->v;
+                    af_pix nv = s->v;
                     nv.ramp = ramp;
                     nv.tone = "base";
                     rc = gm_set(&out, s->x, s->y, nv);
@@ -693,14 +684,14 @@ static int outline_pass(rfctx *c, gmap *grid, int outer) {
     if (!rc && outer) {
         /* one outline pixel outside every drawable (in-bounds only) */
         for (size_t i = 0; i < grid->cap && !rc; i++) {
-            const gslot *s = &grid->tab[i];
+            const af_gslot *s = &grid->tab[i];
             if (!s->used) continue;
             for (int k = 0; k < 4 && !rc; k++) {
                 int64_t px = s->x + NB[k][0], py = s->y + NB[k][1];
                 if (gm_get(grid, px, py)) continue;
                 if (c->clip && !(px >= 0 && px < c->W && py >= 0 && py < c->H))
                     continue;
-                pix nv;
+                af_pix nv;
                 nv.li = c->nlayers;
                 nv.seq = 0;
                 nv.part = NULL;
@@ -722,7 +713,7 @@ static int outline_pass(rfctx *c, gmap *grid, int outer) {
 
 /* render_frame(ir, offsets, clip, drawables, rots) -> grid + clipped */
 static int render_frame(const af_json *ir, const af_json *offsets, int clip,
-                        const af_json *ds, const af_json *rots, gmap *grid_out,
+                        const af_json *ds, const af_json *rots, af_gmap *grid_out,
                         int64_t *clipped_out) {
     rfctx c;
     memset(&c, 0, sizeof c);
@@ -763,7 +754,7 @@ static int render_frame(const af_json *ir, const af_json *offsets, int clip,
         qsort(sorted, dlist->n, sizeof *sorted, cmp_d);
     }
 
-    gmap g;
+    af_gmap g;
     gm_init(&g);
     int rc = 0;
     for (size_t i = 0; i < dlist->n && !rc; i++) {
@@ -791,7 +782,7 @@ static int render_frame(const af_json *ir, const af_json *offsets, int clip,
 
 /* ---- rgba --------------------------------------------------------------- */
 
-static int to_rgba(const af_json *ir, const gmap *grid, unsigned char **out) {
+static int to_rgba(const af_json *ir, const af_gmap *grid, unsigned char **out) {
     int64_t W = 0, H = 0;
     if (jint(ir, "W", &W) || jint(ir, "H", &H)) return -1;
     if (W <= 0 || H <= 0 || (uint64_t)W > UINT64_MAX / 4 / (uint64_t)H)
@@ -804,7 +795,7 @@ static int to_rgba(const af_json *ir, const gmap *grid, unsigned char **out) {
     unsigned char *buf = calloc(sz, 1);
     if (!buf) return rerr("out of memory");
     for (size_t i = 0; i < grid->cap; i++) {
-        const gslot *s = &grid->tab[i];
+        const af_gslot *s = &grid->tab[i];
         if (!s->used) continue;
         if (s->x < 0 || s->x >= W || s->y < 0 || s->y >= H) continue;
         const af_json *rd = af_json_get(ramps, s->v.ramp);
@@ -833,7 +824,7 @@ typedef struct {
     const af_json *off;       /* frame offsets (NULL = {}) */
     const af_json *rots;      /* frame rotate (NULL = none) */
     const af_json *ds;        /* state drawables (NULL = the base set) */
-    gmap grid;
+    af_gmap grid;
     int64_t clipped;
     unsigned char *rgba;
 } rent;
@@ -879,7 +870,7 @@ static int resolve_auto_cell(af_json *ir, rent *ents, size_t nent) {
     int64_t minx = 0, maxx = 0, miny = 0, maxy = 0;
     for (size_t e = 0; e < nent; e++)
         for (size_t i = 0; i < ents[e].grid.cap; i++) {
-            const gslot *s = &ents[e].grid.tab[i];
+            const af_gslot *s = &ents[e].grid.tab[i];
             if (!s->used) continue;
             if (!any) {
                 minx = maxx = s->x;
@@ -957,10 +948,10 @@ static int resolve_auto_cell(af_json *ir, rent *ents, size_t nent) {
         return rerr("out of memory");
 
     for (size_t e = 0; e < nent; e++) {
-        gmap ng;
+        af_gmap ng;
         gm_init(&ng);
         for (size_t i = 0; i < ents[e].grid.cap; i++) {
-            const gslot *s = &ents[e].grid.tab[i];
+            const af_gslot *s = &ents[e].grid.tab[i];
             if (!s->used) continue;
             if (gm_set(&ng, s->x + dx, s->y + dy, s->v)) {
                 gm_free(&ng);
@@ -1121,8 +1112,8 @@ int af_render_all(af_json *ir, af_renders **out) {
             size_t ln = strlen(ents[e].name);
             char *nm = malloc(ln + 1);
             if (!nm) {
-                free(r->frames);
-                free(r);
+                r->nframes = e;          /* only slots [0, e) are filled */
+                af_renders_free(r);
                 rerr("out of memory");
                 goto fail;
             }
@@ -1130,7 +1121,10 @@ int af_render_all(af_json *ir, af_renders **out) {
             r->frames[e].name = nm;
             r->frames[e].clipped = ents[e].clipped;
             r->frames[e].rgba = ents[e].rgba;
+            r->frames[e].offsets = ents[e].off;   /* borrowed from the IR */
+            r->frames[e].grid = ents[e].grid;     /* the pixel map moves */
             ents[e].rgba = NULL;
+            gm_init(&ents[e].grid);
         }
         ents_free(ents, nent);
         *out = r;
@@ -1147,7 +1141,138 @@ void af_renders_free(af_renders *r) {
     for (size_t i = 0; i < r->nframes; i++) {
         free(r->frames[i].name);
         free(r->frames[i].rgba);
+        gm_free(&r->frames[i].grid);
     }
     free(r->frames);
     free(r);
+}
+
+/* ---- grid accessors (M4.3: what `test`'s assertions read) --------------- */
+
+size_t af_grid_n(const af_gmap *g) { return g ? g->n : 0; }
+
+int af_grid_has(const af_gmap *g, int64_t x, int64_t y) {
+    return g && gm_get(g, x, y) != NULL;
+}
+
+void af_grid_walk(const af_gmap *g,
+                  void (*cb)(void *ctx, int64_t x, int64_t y,
+                             const af_pix *v),
+                  void *ctx) {
+    if (!g || !cb || !g->tab) return;
+    for (size_t i = 0; i < g->cap; i++)
+        if (g->tab[i].used)
+            cb(ctx, g->tab[i].x, g->tab[i].y, &g->tab[i].v);
+}
+
+int af_grid_lookup(const af_gmap *g, int64_t x, int64_t y, af_pix *out) {
+    const af_pix *v = gm_get(g, x, y);
+    if (!v) return 0;
+    if (out) *out = *v;
+    return 1;
+}
+
+int af_part_offset(const af_json *off, const char *part, int64_t *ox,
+                   int64_t *oy) {
+    return part_offset(off, part, ox, oy);
+}
+
+/* ---- shape_extent (M4.3: what `test`'s min_feature reads) ---------------
+ * The oracle's shape_extent(d): the filled extent of one compiled shape in
+ * whole pixels, using exactly the rasterizer's pixel test so the number
+ * matches what gets drawn. Every failure here is the oracle raising
+ * (KeyError / IndexError / ValueError on an empty list) -- the caller
+ * exits 1 with an empty stdout. */
+int af_shape_extent(const af_json *d, int64_t *w, int64_t *h) {
+    *w = *h = 0;
+    if (!d || d->type != AF_JSON_OBJECT) return -1;
+    const af_json *kn = af_json_get(d, "kind");
+    if (!kn || kn->type != AF_JSON_STRING) return -1;
+
+    if (!strcmp(kn->s, "ellipse")) {
+        const af_json *box = af_json_get(d, "box");
+        if (!box || box->type != AF_JSON_ARRAY || box->n < 4) return -1;
+        return aint(box, 2, w) || aint(box, 3, h) ? -1 : 0;
+    }
+
+    if (!strcmp(kn->s, "px")) {
+        const af_json *pxs = af_json_get(d, "px");
+        if (!pxs || pxs->type != AF_JSON_ARRAY || pxs->n == 0) return -1;
+        int64_t xmn, xmx, ymn, ymx;
+        if (aint(pxs->items[0], 0, &xmn) || aint(pxs->items[0], 1, &ymn))
+            return -1;
+        xmx = xmn;
+        ymx = ymn;
+        for (size_t i = 0; i < pxs->n; i++) {
+            int64_t x, y;
+            if (aint(pxs->items[i], 0, &x) || aint(pxs->items[i], 1, &y))
+                return -1;
+            if (x < xmn) xmn = x;
+            if (x > xmx) xmx = x;
+            if (y < ymn) ymn = y;
+            if (y > ymx) ymx = y;
+        }
+        *w = xmx - xmn + 1;
+        *h = ymx - ymn + 1;
+        return 0;
+    }
+
+    if (!strcmp(kn->s, "capsule")) {
+        const af_json *p = af_json_get(d, "p");
+        const af_json *hw = af_json_get(d, "hw");
+        int64_t x0, y0, x1, y1, hwn;
+        if (!p || p->type != AF_JSON_ARRAY || p->n < 4 || !hw) return -1;
+        if (aint(p, 0, &x0) || aint(p, 1, &y0) || aint(p, 2, &x1) ||
+            aint(p, 3, &y1))
+            return -1;
+        if (hw->type == AF_JSON_INT) hwn = hw->i;
+        else if (hw->type == AF_JSON_FLOAT) hwn = (int64_t)hw->d;
+        else return -1;
+        *w = floordiv((x1 > x0 ? x1 - x0 : x0 - x1) + 2 * hwn, 64);
+        *h = floordiv((y1 > y0 ? y1 - y0 : y0 - y1) + 2 * hwn, 64);
+        return 0;
+    }
+
+    /* poly (the oracle's else branch) */
+    const af_json *pts_n = af_json_get(d, "pts");
+    if (!pts_n || pts_n->type != AF_JSON_ARRAY || pts_n->n == 0) return -1;
+    size_t np = pts_n->n;
+    int64_t *pts = malloc(np * 2 * sizeof *pts);
+    if (!pts) { rerr("out of memory"); return -1; }
+    int rc = 0;
+    for (size_t i = 0; i < np && !rc; i++)
+        if (aint(pts_n->items[i], 0, &pts[2 * i]) ||
+            aint(pts_n->items[i], 1, &pts[2 * i + 1]))
+            rc = -1;
+    if (!rc) {
+        int64_t mn = pts[0], mx = pts[0];
+        for (size_t i = 1; i < np; i++) {
+            if (pts[2 * i] < mn) mn = pts[2 * i];
+            if (pts[2 * i] > mx) mx = pts[2 * i];
+        }
+        int64_t x0 = floordiv(mn, 64), x1 = floordiv(mx, 64) + 1;
+        mn = mx = pts[1];
+        for (size_t i = 1; i < np; i++) {
+            if (pts[2 * i + 1] < mn) mn = pts[2 * i + 1];
+            if (pts[2 * i + 1] > mx) mx = pts[2 * i + 1];
+        }
+        int64_t y0 = floordiv(mn, 64), y1 = floordiv(mx, 64) + 1;
+        int64_t fx0 = 0, fy0 = 0, fx1 = 0, fy1 = 0;
+        int any = 0;
+        for (int64_t py = y0; py <= y1; py++)
+            for (int64_t px = x0; px <= x1; px++)
+                if (point_in_poly(pts, np, px * 64 + 32, py * 64 + 32)) {
+                    if (!any) { fx0 = fx1 = px; fy0 = fy1 = py; any = 1; }
+                    else {
+                        if (px < fx0) fx0 = px;
+                        if (px > fx1) fx1 = px;
+                        if (py < fy0) fy0 = py;
+                        if (py > fy1) fy1 = py;
+                    }
+                }
+        if (any) { *w = fx1 - fx0 + 1; *h = fy1 - fy0 + 1; }
+        else { *w = 0; *h = 0; }
+    }
+    free(pts);
+    return rc;
 }

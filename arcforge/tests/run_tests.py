@@ -107,5 +107,13 @@ detail = "" if p.returncode == 0 else \
     "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
     or (p.stdout + p.stderr)[-600:]
 check("C render parity (M4.2)", p.returncode == 0, detail)
+# M4.3: the full CLI -- render/test/golden/lint/sweep/list/describe -- plus
+# the argv contracts, two-run determinism and the fixed-seed fuzz.
+p = subprocess.run([sys.executable, str(ROOT / "tests" / "test_m43_parity.py")],
+                   capture_output=True, text=True)
+detail = "" if p.returncode == 0 else \
+    "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
+    or (p.stdout + p.stderr)[-600:]
+check("C full CLI parity + fuzz (M4.3)", p.returncode == 0, detail)
 print(f"\n{'ALL GREEN' if not fails else str(fails) + ' FAILED'}")
 sys.exit(1 if fails else 0)

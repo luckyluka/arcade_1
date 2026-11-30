@@ -14,9 +14,9 @@ ARCFORGE := $(BUILD)/arcforge
 EXPR_HARNESS := $(BUILD)/arcforge_expr_harness
 RENDER_HARNESS := $(BUILD)/arcforge_render_harness
 # everything except main.c: the library the harnesses link against
-ARCFORGE_LIB := json.c schema.c expr.c sim.c px.c validate.c raster.c sha256.c
-ARCFORGE_SRC := $(ARCFORGE_LIB) main.c
-ARCFORGE_HDR := json.h schema.h expr.h sim.h px.h validate.h raster.h sha256.h
+ARCFORGE_LIB := json.c schema.c expr.c sim.c px.c validate.c raster.c sha256.c asserts.c png.c
+ARCFORGE_SRC := $(ARCFORGE_LIB) cmd.c main.c
+ARCFORGE_HDR := json.h schema.h expr.h sim.h px.h validate.h raster.h sha256.h asserts.h png.h cmd.h
 
 ifeq ($(SAN),1)
 CFLAGS += -fsanitize=undefined,address -fno-omit-frame-pointer -g
