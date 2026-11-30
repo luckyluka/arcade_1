@@ -12,6 +12,7 @@ The AI drives ArcForge through a small tool surface (CLI now, MCP server in M5).
 | test | `test ASSET` | validate + render + assertions |
 | golden | `golden ASSET [--update]` | regression hashes |
 | patch (M5) | RFC 6902 against the asset | apply a `fix` from a diagnostic |
+| gen (M5) | `gen [--n N] [--seed S] [--archetype NAME] [--out DIR]` | sample valid assets from the registry + contact sheet (replaces `tools/gen_assets.py`) |
 | import_px (M2) | PNG → `.px` | produce fragments |
 
 ## Diagnostic contract

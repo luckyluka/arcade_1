@@ -60,12 +60,15 @@ yosys+nextpnr).
 ## ArcForge — its own roadmap
 
 ArcForge is a first-class subsystem with its own plan:
-[arcforge/docs/ROADMAP.md](../arcforge/docs/ROADMAP.md). M0 (spec +
-executable reference implementation), X0 (variable-size core) and X1
-(language extensions) are done and merged; next per that file: M1 (make
-one hero look good, Gate G1) → breadth/animation (M2, M3) → Gate G1x (the
-v2.1 freeze) → M4 (the C compiler, gated on G3 — a game consumes assets).
-Its rule: no wave starts before the previous gate is met.
+[arcforge/docs/ROADMAP.md](../arcforge/docs/ROADMAP.md). Done and merged:
+M0 (spec + executable reference implementation), X0/X1 (variable-size
+core + language extensions), X2 (hero archetypes — Gate G1x scored
+FAILED on the rubric, the `.px` fallback delivered, v2.1 stays unfrozen)
+and M4 (the C compiler — `build/arcforge` is the shipped tool, AGENTS
+rule 8 flipped at M4.3). Next per that file: M5 (AI tool interface —
+`patch`, MCP server, vision loop, skill packaging, and the asset
+generator in C). Its rule: no wave starts before the previous gate is
+met.
 
 ## After this
 

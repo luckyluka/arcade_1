@@ -123,8 +123,164 @@ Byte-identical parity is only achievable if the oracle's output is fully specifi
 
 Exit: `make check` ALL GREEN, goldens byte-identical to before P0, new conformance tests added.
 
-## M5 AI tool interface (15–25 h)
-MCP server over the CLI contract, JSON Patch application, vision review loop, prompt/skill packaging so any coding agent can drive it.
+## M5 AI tool interface (15–25 h; M5.5 adds 8–12 h)
+
+M4 made the tool C and byte-identical; M5 makes it drivable by any coding
+agent: diagnostics that apply themselves (`patch`), an MCP server over the
+CLI contract, a packaged vision review loop, prompt/skill packaging — plus
+M5.5, the asset generator rewritten in C so the shipped tool owns every
+step of the loop. M5.5 moves the asset generator into the shipped tool
+(`tools/gen_assets.py` stays the differential oracle) and is beyond the
+FEASIBILITY 15–25 h line (its own row there).
+
+**Status: not started.** No gate is proposed for M5: M4.3 is accepted,
+and M5 changes no schema, no language semantics and no rendering
+behaviour, so v2.1's unfrozen state (G1x FAILED, unchanged) does not
+block it — the owner confirms at card time.
+
+### Premise
+
+The tool surface is already JSON-complete: every command prints a report
+an agent can parse, and every diagnostic carries an RFC 6902 `fix`. What
+is missing is the four inches between "the tool emitted a fix" and "the
+agent applied it", a transport agents speak natively (MCP), and a
+written loop so a fresh agent does not rediscover rule 3.
+
+### Contract
+
+- **No behaviour change to anything that exists.** M5 adds subcommands
+  and a transport; the output of `validate / render / test / golden /
+  lint / sweep / list / describe`, the schemas and the goldens do not
+  move. Rule 8 holds: every new *command* lands in **both** tools in the
+  same commit with a differential in `make check` (M5.1, M5.5). The MCP
+  transport is framing over commands the differential already covers —
+  owner call 1.
+- **No new host dependencies.** MCP is JSON-RPC 2.0 over stdio inside the
+  C binary (no SDK, no network); its test client is python3 stdlib
+  (rule 5). Nothing M5 adds may need `pip install`.
+- **Determinism unchanged.** Everything in `make check` stays
+  argv/seed-driven; the vision loop is by-hand and never enters
+  `make check` (precedent: the FPGA cards).
+- **Budget.** Root `make check` stays ≤ 500 s — M4.3 landed at 434 s
+  (~66 s headroom); every new test is sized and reported before it is
+  added.
+
+### Phases
+
+| phase | scope | hours |
+|---|---|---|
+| M5.1 | `patch` — RFC 6902 apply, both tools + differential | 3–4 |
+| M5.2 | MCP server — JSON-RPC over stdio + protocol test | 7–10 |
+| M5.3 | vision review loop — packaged, by-hand acceptance | 3–5 |
+| M5.4 | prompt/skill packaging + doc-consistency test | 2–4 |
+| M5.5 | `gen` — asset generator in C, replacing `tools/gen_assets.py` | 8–12 |
+
+**M5.1 — `patch ASSET PATCHFILE`** (owner call 2: argv/output shape).
+Proposed: read the asset and an RFC 6902 document, apply the ops in
+order (`add / replace / remove / copy / move / test`) to the parsed
+document — key order preserved — and write the patched document to
+stdout with the `OUTPUT_FORMAT` writer (rc 0). A malformed patch, a
+missing path or a failed `test` op → structured report + rc 1; v1 never
+writes in place. New codes get the rule-6 treatment: stable `E_PATCH_*`,
+a negative fixture in `tests/invalid/` with its code in
+`expectations.json`, a row in `docs/AI_INTERFACE.md`. Differential: a
+fixture set covering every op kind and every failure kind, byte-identical
+plain + `-fsanitize=undefined,address` + twice.
+
+**M5.2 — `arcforge mcp`.** JSON-RPC 2.0 over stdio: `initialize` (pinned
+protocol version), `tools/list`, `tools/call`. The tool table is one C
+table that also drives usage and argument parsing (table-driven, like
+`parse_pos`). **Contract: every `tools/call` payload is byte-identical to
+the CLI's stdout for the same arguments** — the MCP layer frames, it
+never reformats. Test: a stdlib Python client spawns the binary, pins
+the handshake bytes, calls every tool over a fixed argv set, and compares
+each payload against the CLI's own stdout, plain + sanitizers. Owner
+call 1: proposed C-only — a Python `mcp` SDK is a pip dependency
+(rule 5), and payload parity is exactly what the existing differential
+already enforces.
+
+**M5.3 — vision review loop.** Turn the informal "Recommended agent
+loop" (`docs/AI_INTERFACE.md`) into a packaged loop: when to look (after
+`render`, **before** `golden --update`), what to check (silhouette,
+palette, anchors, frame count), the failure ladder (validate → apply fix
+→ test → render → look → adjust), and the rule-3 golden discipline.
+Acceptance is **by-hand**: one real agent performs one complete asset
+task using only the packaged loop plus the CLI/MCP, and the write-up
+(what worked, what the loop missed) goes to `docs/experiments/`. Never in
+`make check` — a model's judgement is not deterministic.
+
+**M5.4 — prompt/skill packaging** (owner call 3: location/format;
+proposed `arcforge/docs/SKILL.md`, agent-agnostic markdown). One
+self-contained skill: the tool-surface table, the loop, the golden
+rules, and the most common `E_*` failures with their fixes.
+Machine-checked: a doc-consistency test parses every `arcforge <cmd>`
+named in it and asserts the command exists in both tools' usage — cheap
+and deterministic.
+
+**M5.5 — `gen`, the asset generator in C.** Independent of M5.1–M5.4;
+may start any time after M4.3. Replaces `tools/gen_assets.py` as the
+shipped generator; the Python script stays as the differential oracle
+under rule 8's "until a cleanup card retires it" clause, rewritten to
+the same spec'd PRNG.
+
+- Same surface as the script: `gen [--n N] [--seed S] [--archetype NAME]
+  [--out DIR]` → kept assets as `gen.<arch>.s<seed>n<i>.json`, a
+  `sheet.png` contact sheet, stdout `kept K / N` plus rejection
+  counters; every kept asset must pass `validate` + `test`; the
+  silhouette window and duplicate rejection behave as today.
+- **PRNG is spec'd, not borrowed.** `random.Random` goes: one formula
+  emitted as `c/gen/prng.h` plus JSON vectors and `--check` (the P0.4
+  trig-table pattern), sampling over the registry in sorted order
+  (P0.7), and the rejection-counter order fixed by the spec.
+- **Differential, no stored corpus.** Fixed seed list → both tools'
+  stdout and generated JSON byte-identical, `sheet.png` compared by
+  decoded pixels (PNG bytes not compared, per the M4 contract), two-run
+  determinism. Because nothing is pinned to disk, a new recipe changes
+  both outputs together — recipe cards never touch a gen golden.
+- `docs/RIG.md` step 6 and the `docs/AI_INTERFACE.md` tool table point at
+  `build/arcforge gen` in the same commit; `tools/gen_assets.py` remains
+  the oracle for the differential (docstring updated, like
+  `arcforge_ref.py`) until the Python-retirement cleanup card.
+
+**Not in M5:** `tools/rig_build.py` and `tests/check_rigs.py` stay
+Python — the rig authoring path, wired into `make check`. They belong to
+the future Python-retirement cleanup card together with the oracle
+itself.
+
+### Owner calls
+
+1. **MCP transport** — proposed: stdio JSON-RPC 2.0 in the C binary,
+   C-only, payload = CLI stdout bytes. (Alternative rejected here: a
+   Python wrapper on the `mcp` SDK, which would violate rule 5.)
+2. **`patch` shape** — proposed: `patch ASSET PATCHFILE`, patched
+   document on stdout, no `--in-place` in v1.
+3. **Skill location/format** — proposed: `arcforge/docs/SKILL.md`,
+   agent-agnostic markdown.
+
+### Acceptance
+
+1. `patch`: both tools byte-identical (rc + stdout) over the op/failure
+   fixture set; every new `E_PATCH_*` has its negative fixture (rule 6).
+2. MCP: handshake bytes pinned; every `tools/call` payload
+   byte-identical to the CLI's stdout for the same argv; plain + SAN.
+3. Vision loop: by-hand write-up in `docs/experiments/`, performed with
+   the packaged loop; not in `make check`.
+4. Skill: doc-consistency test green.
+5. `gen`: fixed seed list → stdout + generated JSON byte-identical
+   between tools, contact-sheet pixels identical, two-run determinism,
+   every generated asset validates; no stored corpus.
+6. Root `make check` ALL GREEN, zero warnings, ≤ 500 s;
+   `git diff --stat -- tests/golden tests/roms` empty; no machine
+   changes.
+
+### Risks
+
+- MCP protocol version churn — pin the protocol version in the
+  handshake and in the test's expected bytes.
+- New tests against the 500 s budget — M5.1/M5.2/M5.5 are small; report
+  sizes before landing (~66 s headroom as of M4.3).
+- The vision loop looks testable and is not — keep it by-hand or it
+  poisons the determinism contract.
 
 ## Non-goals
 General sprite editor, freehand AI drawing, runtime generation on the console, anything that cannot be tested deterministically.

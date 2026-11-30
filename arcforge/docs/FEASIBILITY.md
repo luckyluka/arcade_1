@@ -45,4 +45,5 @@ Yes if there is a sprite-based game that needs characters, enemies and effects a
 | X1 language extensions (`spec-next`) | 25–40 | `mirror`/`repeat`/`variants`/`extends`, locals, assertions |
 | M4 C compiler + ARCADE-1 export | 90–130 | after asset format exists |
 | M5 AI tool interface (MCP) + vision loop | 15–25 | model drives the loop |
-| **Total (M1–M5 incl. X0/X1)** | **265–415** | M0 done |
+| M5.5 asset generator in C (replaces `tools/gen_assets.py`) | 8–12 | shipped `gen` subcommand + differential |
+| **Total (M1–M5 incl. X0/X1)** | **273–427** | M0 done |
