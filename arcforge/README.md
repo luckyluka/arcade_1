@@ -36,7 +36,7 @@ python3 tools/arcforge_ref.py validate tests/invalid/unknown_recipe.json   # see
 
 ## Layout
 ```
-docs/        FEASIBILITY, ARCHITECTURE, LANGUAGE, RECIPES, PX_FORMAT, AI_INTERFACE, TESTING, ROADMAP, DECISIONS
+docs/        FEASIBILITY, ARCHITECTURE, LANGUAGE, RECIPES, PX_FORMAT, OUTPUT_FORMAT, AI_INTERFACE, SKILL, LOOP, TESTING, ROADMAP, DECISIONS
 schema/      asset (strict, AI-facing), recipe, archetype, style_pack, diagnostics
 registry/    archetypes/, recipes/<category>/, styles/   <- the content; this is the product
 examples/    hero.iron_knight.json + fragments/claw.px

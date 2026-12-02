@@ -151,5 +151,13 @@ detail = "" if p.returncode == 0 else \
     "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
     or (p.stdout + p.stderr)[-600:]
 check("C MCP server (M5.2)", p.returncode == 0, detail)
+# M5.4: the packaged skill -- every `arcforge <cmd>` it names exists in
+# both tools' usage (doc-consistency, cheap and deterministic).
+p = subprocess.run([sys.executable, str(ROOT / "tests" / "test_m54_skill.py")],
+                   capture_output=True, text=True)
+detail = "" if p.returncode == 0 else \
+    "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
+    or (p.stdout + p.stderr)[-600:]
+check("skill doc-consistency (M5.4)", p.returncode == 0, detail)
 print(f"\n{'ALL GREEN' if not fails else str(fails) + ' FAILED'}")
 sys.exit(1 if fails else 0)

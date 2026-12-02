@@ -1,6 +1,6 @@
 # AI interface
 
-The AI drives ArcForge through a small tool surface (CLI and MCP server since M5.2: `arcforge mcp` speaks JSON-RPC 2.0 over stdio — `initialize`, `tools/list`, `tools/call` — and every payload is byte-identical to the CLI's stdout). Every tool returns JSON matching `schema/diagnostics.schema.json`.
+The AI drives ArcForge through a small tool surface (CLI and MCP server since M5.2: `arcforge mcp` speaks JSON-RPC 2.0 over stdio — `initialize`, `tools/list`, `tools/call` — and every payload is byte-identical to the CLI's stdout). Every tool returns JSON matching `schema/diagnostics.schema.json`. The self-contained skill — tool surface, loop, golden rules, common failures — is [`SKILL.md`](SKILL.md); the full loop is [`LOOP.md`](LOOP.md).
 
 ## Tools
 | tool | CLI today | purpose |

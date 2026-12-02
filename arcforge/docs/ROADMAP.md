@@ -133,7 +133,7 @@ step of the loop. M5.5 moves the asset generator into the shipped tool
 (`tools/gen_assets.py` stays the differential oracle) and is beyond the
 FEASIBILITY 15–25 h line (its own row there).
 
-**Status: M5.1–M5.3 done; M5.4–M5.5 not started.** No gate is proposed for
+**Status: M5.1–M5.4 done; M5.5 not started.** No gate is proposed for
 M5: M4.3 is accepted, and M5 changes no schema, no language semantics
 and no rendering behaviour, so v2.1's unfrozen state (G1x FAILED,
 unchanged) does not block it — the owner confirms at card time.
@@ -273,6 +273,21 @@ Machine-checked: a doc-consistency test parses every `arcforge <cmd>`
 named in it and asserts the command exists in both tools' usage — cheap
 and deterministic.
 
+*Evidence (done):* owner call 3 taken as proposed —
+`docs/SKILL.md`, one agent-agnostic markdown file carrying the four
+required parts (tool surface with the exit-code/output contract, the
+loop condensed from `LOOP.md`, the rule-3 golden rules, and a
+common-`E_*`-with-fixes table including the `patch` redirect pattern
+v1 needs since it never edits in place). `tests/test_m54_skill.py`
+(hooked into `run_tests.py` after M5.2) is ALL GREEN in 0.1 s: parses
+the skill's `arcforge <cmd>` mentions (10 tokens: the 9 shared
+commands + `mcp`), requires the four sections and the core commands so
+a broken parser cannot pass, and checks each token against both
+usages — the C table's 12 rows and the oracle's argparse `{...}` set —
+with `mcp` pinned C-only (M5.2 owner call 1) *and asserted absent from
+the oracle* so the exception cannot rot. README's docs index and the
+`AI_INTERFACE.md` intro point at the skill.
+
 **M5.5 — `gen`, the asset generator in C.** Independent of M5.1–M5.4;
 may start any time after M4.3. Replaces `tools/gen_assets.py` as the
 shipped generator; the Python script stays as the differential oracle
@@ -311,7 +326,8 @@ itself.
 2. **`patch` shape** — proposed: `patch ASSET PATCHFILE`, patched
    document on stdout, no `--in-place` in v1.
 3. **Skill location/format** — proposed: `arcforge/docs/SKILL.md`,
-   agent-agnostic markdown.
+   agent-agnostic markdown. **Taken** (M5.4): exactly that — one
+   markdown file, no provider-specific format.
 
 ### Acceptance
 
