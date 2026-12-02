@@ -2165,6 +2165,12 @@ static af_json *sweep_archetype(const af_json *arch, const af_json *reg,
             if (!af_json_equal(cell, dcell)) {
                 af_json_free(d0);
                 d0 = NULL;
+                /* the canvas.default probe's IR is superseded by the
+                 * min_cell compile below: af_compile_doc overwrites
+                 * *ir_out, so free it first or it leaks (M5.2 finding:
+                 * sweep of a sized archetype, ~915 KB under lint) */
+                af_json_free(ir0);
+                ir0 = NULL;
                 dc = sweep_doc(name, style_name, primary, sv, cell,
                                af_json_arr(), arch);
                 if (!dc) goto size_fail;

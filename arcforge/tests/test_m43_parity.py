@@ -285,8 +285,14 @@ py_lint_tree = snapshot("lint_py")
 check("lint oracle baseline", r1 == 0 and len(o1) > 1000, f"rc={r1} {len(o1)}B")
 
 lint_rows = []
-for label, env in (("plain", None), ("san", SAN), ("plain-2", None)):
-    rc, out, err = run(["lint"], env=env)
+# M5.2 finding: these rows passed env=SAN but kept run()'s default
+# binary=BIN -- sanitizer env on the PLAIN binary is a no-op, so the
+# row never engaged the sanitizer (and hid the sweep IR leak). The
+# sanitizer row runs BIN_SAN.
+for label, env, binary in (("plain", None, BIN),
+                           ("san", SAN, BIN_SAN),
+                           ("plain-2", None, BIN)):
+    rc, out, err = run(["lint"], env=env, binary=binary)
     snap_dir = snapshot(f"lint_c_{label}")
     san = b"AddressSanitizer" in err or b"runtime error" in err
     lint_rows.append((label, rc, out, san, snap_dir))
@@ -391,7 +397,9 @@ for i, rel in enumerate(CORPUS):
     else:
         check(f"test {rel}", False, f"py=({r1},{len(o1)}B) c=({r2},{len(o2)}B)")
     if i % 5 == 0:                       # a deterministic sanitizer slice
-        r3, o3, err = run(["test", rel], env=SAN)
+        # M5.2 finding: this row also kept the default plain binary;
+        # the sanitizer slice runs BIN_SAN.
+        r3, o3, err = run(["test", rel], env=SAN, binary=BIN_SAN)
         if (r1, o1) == (r3, o3) and b"AddressSanitizer" not in err \
                 and b"runtime error" not in err:
             t_san += 1
