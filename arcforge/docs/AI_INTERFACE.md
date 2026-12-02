@@ -88,8 +88,4 @@ The AI drives ArcForge through a small tool surface (CLI and MCP server since M5
 | W_CLIPPED | pixels fell outside the canvas |
 
 ## Recommended agent loop
-1. `list recipes` / `describe` for the archetype → pick features.
-2. Write the asset. `validate`; apply `fix` patches; repeat until PASS.
-3. `render`, **look at preview.png** (the AI reviews visually; structure is already guaranteed).
-4. If an idea has no recipe: `custom` px_fragment, or propose a new recipe (human reviews it).
-5. `test`, then `golden --update` only after intentional visual changes.
+The loop is packaged in [`LOOP.md`](LOOP.md) (M5.3): discover → write → `validate` (apply each report's `fix` with `patch`) → `test` → `render` and **look at `preview.png`** (silhouette, palette, anchors, frame count) → adjust → re-look — and `golden --update` only after a rendered-and-looked intentional change (rule 3). Every step is also an MCP `tools/call` (M5.2).

@@ -133,7 +133,7 @@ step of the loop. M5.5 moves the asset generator into the shipped tool
 (`tools/gen_assets.py` stays the differential oracle) and is beyond the
 FEASIBILITY 15–25 h line (its own row there).
 
-**Status: M5.1–M5.2 done; M5.3–M5.5 not started.** No gate is proposed for
+**Status: M5.1–M5.3 done; M5.4–M5.5 not started.** No gate is proposed for
 M5: M4.3 is accepted, and M5 changes no schema, no language semantics
 and no rendering behaviour, so v2.1's unfrozen state (G1x FAILED,
 unchanged) does not block it — the owner confirms at card time.
@@ -247,6 +247,23 @@ Acceptance is **by-hand**: one real agent performs one complete asset
 task using only the packaged loop plus the CLI/MCP, and the write-up
 (what worked, what the loop missed) goes to `docs/experiments/`. Never in
 `make check` — a model's judgement is not deterministic.
+
+*Evidence (done):* the packaged loop is `docs/LOOP.md` (the informal
+five-liner in `AI_INTERFACE.md` now points at it, one source). By-hand
+run: `docs/experiments/m53-vision-loop.md` — one agent authored
+`enemy.ember_slime` from an empty file to validate PASS (first draft,
+discover-first), test PASS, render → **looked** → one named adjust
+(bound the archetype's `idle`/`walk`; `frame_count` was 0 behind a
+green `frame_count {max}` assertion) → re-ladder → four-check review of
+the 7-frame sheet → golden decision (`E_GOLDEN_MISMATCH … expected:
+"missing"` → no golden for scratch work), with `describe`/`validate`/
+`test` legs driven over MCP byte-identically. Three loop misses found
+by the run were folded into `LOOP.md` in the same commit (read
+`observed` on PASS; A/B-render to prove a feature drew; name the
+missing-golden code). Registry-level findings recorded for a human:
+`slime_walker.eye_ramp` has zero consumers, and `slime_spikes` shares
+its fill with the archetype highlights. No golden, registry, schema or
+example changed.
 
 **M5.4 — prompt/skill packaging** (owner call 3: location/format;
 proposed `arcforge/docs/SKILL.md`, agent-agnostic markdown). One
