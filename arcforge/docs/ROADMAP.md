@@ -133,7 +133,7 @@ step of the loop. M5.5 moves the asset generator into the shipped tool
 (`tools/gen_assets.py` stays the differential oracle) and is beyond the
 FEASIBILITY 15–25 h line (its own row there).
 
-**Status: M5.1 done; M5.2–M5.5 not started.** No gate is proposed for
+**Status: M5.1–M5.2 done; M5.3–M5.5 not started.** No gate is proposed for
 M5: M4.3 is accepted, and M5 changes no schema, no language semantics
 and no rendering behaviour, so v2.1's unfrozen state (G1x FAILED,
 unchanged) does not block it — the owner confirms at card time.
@@ -216,6 +216,27 @@ each payload against the CLI's own stdout, plain + sanitizers. Owner
 call 1: proposed C-only — a Python `mcp` SDK is a pip dependency
 (rule 5), and payload parity is exactly what the existing differential
 already enforces.
+
+*Evidence (done):* `c/cli.c` holds the one `COMMANDS[]` table (12 rows;
+9 `is_tool`) that drives `usage()`, `parse_args()` and mcp.c's
+tools/list + arguments→argv mapping; `c/mcp.c` is the server
+(newline-delimited JSON-RPC 2.0, compact writer, pinned
+`protocolVersion "2025-06-18"`, `serverInfo {arcforge, 2.0}`), and
+`main.c` is `return af_cli_run(...)`. Owner call 1 taken: **C-only**.
+G3 **waived** for this card (owner decision, recorded here in the card
+commit message). `tests/test_m52_mcp.py` (hooked into `run_tests.py`)
+is ALL GREEN in 32.2 s: pinned handshake + full error matrix (15
+messages), 20 fixed argv vectors covering all 9 tools with C-vs-oracle
+byte parity (lint's oracle leg skipped — m43 §2 pins it, the oracle run
+costs ~17 s), a 35-message full session whose every payload is
+byte-identical to the CLI's stdout, twice-run determinism, and the whole
+session replayed under `arcforge_san` (`detect_leaks=1`) byte-identical
+with zero warnings; a 54-case argv sweep against the oracle shows only
+the two recorded `-h/--help` divergences. Finding + fix in the same
+commit: the oracle's `g_crash` traceback latch outlived its command in
+the multi-command server process (`docs/experiments/arcforge-mcp-crash-latch.md`);
+`af_cli_run()` now clears it per invocation, bit-identical for the
+standalone CLI.
 
 **M5.3 — vision review loop.** Turn the informal "Recommended agent
 loop" (`docs/AI_INTERFACE.md`) into a packaged loop: when to look (after

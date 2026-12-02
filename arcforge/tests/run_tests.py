@@ -143,5 +143,13 @@ detail = "" if p.returncode == 0 else \
     "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
     or (p.stdout + p.stderr)[-600:]
 check("C patch parity (M5.1)", p.returncode == 0, detail)
+# M5.2: `arcforge mcp` -- JSON-RPC over stdio, handshake bytes, the error
+# contract, every payload == the CLI's stdout, determinism, plain + SAN.
+p = subprocess.run([sys.executable, str(ROOT / "tests" / "test_m52_mcp.py")],
+                   capture_output=True, text=True)
+detail = "" if p.returncode == 0 else \
+    "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
+    or (p.stdout + p.stderr)[-600:]
+check("C MCP server (M5.2)", p.returncode == 0, detail)
 print(f"\n{'ALL GREEN' if not fails else str(fails) + ' FAILED'}")
 sys.exit(1 if fails else 0)

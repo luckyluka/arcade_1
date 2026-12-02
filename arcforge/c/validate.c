@@ -5536,6 +5536,17 @@ const char *af_validate_why(void) {
     return g_why;
 }
 
+/* M5.2: the crash latch is per COMMAND, not per process. The standalone
+ * CLI gets that for free (one command, then exit); the MCP server runs
+ * many commands in one process, so af_cli_run() clears the latch before
+ * every dispatch -- without this, one "unreadable file" traceback would
+ * poison every later tools/call (report builders bail on g_crash and
+ * emit_status(NULL) prints "out of memory"). */
+void af_state_reset(void) {
+    g_crash = 0;
+    g_why[0] = 0;
+}
+
 /* ---- M4.3 exports (thin wrappers over the statics above) --------------- */
 
 void af_find_root(const char *argv0) { find_root(argv0); }

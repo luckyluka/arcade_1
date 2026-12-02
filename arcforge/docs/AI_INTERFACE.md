@@ -1,6 +1,6 @@
 # AI interface
 
-The AI drives ArcForge through a small tool surface (CLI now, MCP server in M5). Every tool returns JSON matching `schema/diagnostics.schema.json`.
+The AI drives ArcForge through a small tool surface (CLI and MCP server since M5.2: `arcforge mcp` speaks JSON-RPC 2.0 over stdio — `initialize`, `tools/list`, `tools/call` — and every payload is byte-identical to the CLI's stdout). Every tool returns JSON matching `schema/diagnostics.schema.json`.
 
 ## Tools
 | tool | CLI today | purpose |
@@ -12,6 +12,7 @@ The AI drives ArcForge through a small tool surface (CLI now, MCP server in M5).
 | test | `test ASSET` | validate + render + assertions |
 | golden | `golden ASSET [--update]` | regression hashes |
 | patch | `patch ASSET PATCHFILE` | apply an RFC 6902 JSON Patch to the asset; the patched document on stdout (first failing op = stage-`patch` report, exit 1) — apply a `fix` from a diagnostic, or any edit an agent composes |
+| mcp (M5.2) | `arcforge mcp` | the whole tool surface over JSON-RPC 2.0 stdio: `initialize` (pinned protocol), `tools/list`, `tools/call`; every payload byte-identical to the CLI's stdout |
 | gen (M5) | `gen [--n N] [--seed S] [--archetype NAME] [--out DIR]` | sample valid assets from the registry + contact sheet (replaces `tools/gen_assets.py`) |
 | import_px (M2) | PNG → `.px` | produce fragments |
 

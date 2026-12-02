@@ -1,6 +1,7 @@
-/* cmd.h -- the rest of the `arcforge` CLI (M4.3).
+/* cmd.h -- the rest of the `arcforge` CLI (M4.3), the M5.2 command
+ * table, and the MCP server.
  *
- * Every entry point mirrors one oracle subcommand of
+ * Every af_cmd_* entry point mirrors one oracle subcommand of
  * tools/arcforge_ref.py, returns that command's exit code, and prints
  * exactly what `print(dump_json(...))` prints (indent=2, one trailing
  * newline). A traceback in the oracle is an exit 1 with an EMPTY stdout:
@@ -11,6 +12,7 @@
 #ifndef ARCFORGE_CMD_H
 #define ARCFORGE_CMD_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 /* arcforge list [archetypes|recipes|styles] */
@@ -39,5 +41,84 @@ int af_cmd_lint(const char *argv0);
 
 /* arcforge sweep ARCHETYPE.json */
 int af_cmd_sweep(const char *path, const char *argv0);
+
+/* ---- M5.2: the ONE command table --------------------------------------
+ * Every subcommand is one row of af_cmd_table(). The same row drives
+ * all three views of the surface, so they cannot drift apart:
+ *
+ *   usage()        (cli.c) -- name, positionals (meta or the choice
+ *                    list), then options, in the row's order;
+ *   parse_args()   (cli.c) -- positional bounds, choices, argparse-style
+ *                    option prefixes; the CLI dispatch parses with it;
+ *   tools/list and (mcp.c) -- name/description/inputSchema from the
+ *   tools/call argv          same keys, and the argv a payload is run
+ *                            with (positionals in table order, then
+ *                            options in table order, a flag only when
+ *                            true).
+ *
+ * A row with pos_max == 0 takes NO tokens at all after its name (not
+ * even `--`): lint, --registry-list and mcp. */
+
+#define AF_MAX_POS 3
+#define AF_MAX_OPTS 4
+
+/* An option's parsed value, addressed by the option's index in its row.
+ * parse_args() pre-fills every slot with the row's default. */
+typedef union {
+    const char *s; /* AF_OPT_STR  */
+    int64_t i;     /* AF_OPT_INT  */
+    int b;         /* AF_OPT_FLAG */
+} af_arg_val;
+
+typedef struct {
+    const char *pos[AF_MAX_POS]; /* positional values; NULL = absent   */
+    af_arg_val opt[AF_MAX_OPTS]; /* option values, defaults pre-filled */
+} af_args;
+
+typedef enum { AF_OPT_STR, AF_OPT_INT, AF_OPT_FLAG } af_opt_type;
+
+typedef struct {
+    const char *name;   /* long option without the dashes: "out"       */
+    af_opt_type type;
+    const char *meta;   /* usage metavar ("DIR", "N"); NULL for flags  */
+    const char *desc;   /* inputSchema description                     */
+    const char *sdef;   /* AF_OPT_STR default (NULL when there is none)*/
+    int64_t idef;       /* AF_OPT_INT default                          */
+} af_opt_spec;
+
+typedef struct {
+    const char *key;    /* tools/call arguments key                    */
+    const char *meta;   /* usage metavar; the choice list overrides it */
+    const char *desc;   /* inputSchema description, or NULL            */
+    const char *const *choices; /* NULL-terminated allowed values, or NULL */
+} af_pos_spec;
+
+typedef int (*af_cmd_fn)(const af_args *a, const char *argv0);
+
+typedef struct {
+    const char *name;   /* dispatch name; the MCP tool name for tools  */
+    const char *desc;   /* tools/list description (NULL: not a tool)   */
+    int is_tool;        /* 1 = in tools/list and callable via tools/call */
+    int pos_min, pos_max; /* positional bounds (0,0: no tokens at all) */
+    af_pos_spec pos[AF_MAX_POS];
+    const af_opt_spec *opts; /* NULL when the row has no options       */
+    int nopts;
+    af_cmd_fn fn;
+} af_cmd_spec;
+
+/* The table, in usage order; *n = the row count. */
+const af_cmd_spec *af_cmd_table(size_t *n);
+
+/* Run one CLI invocation: argv[0] is the binary path (find_root uses
+ * it), argv[1] the command. Returns the command's exit code; an unknown
+ * command or any usage error prints usage on stderr and returns 2.
+ * main() calls it with the process arguments; the MCP server calls it
+ * with the argv it built for a tools/call. */
+int af_cli_run(int argc, char **argv);
+
+/* M5.2: the MCP server -- JSON-RPC 2.0 over stdio, one message per
+ * line, serving initialize / tools/list / tools/call until EOF (then
+ * exit 0). argv0 is the binary path handed to every command it runs. */
+int af_mcp_server(const char *argv0);
 
 #endif /* ARCFORGE_CMD_H */

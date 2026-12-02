@@ -21,6 +21,13 @@ af_json *af_compile_asset(const char *asset_path, const char *argv0,
  * stdout). Valid until the next af_validate() call. */
 const char *af_validate_why(void);
 
+/* Clear the per-command crash latch (g_crash/g_why). The oracle is one
+ * process per command, so the latch starts clear every run; af_cli_run()
+ * calls this before dispatch so `arcforge mcp` (M5.2, one process, many
+ * commands) behaves exactly like repeated standalone runs. A standalone
+ * run is unaffected: its process already starts with the latch clear. */
+void af_state_reset(void);
+
 /* ---- M4.3: the report-building pieces c/cmd.c shares with validate ----
  * The oracle builds every command's report from the same three
  * constructors (D, report, prefixed) and the same helpers, so these are

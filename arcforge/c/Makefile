@@ -13,9 +13,10 @@ JSON_TEST := $(BUILD)/arcforge_json_test
 ARCFORGE := $(BUILD)/arcforge
 EXPR_HARNESS := $(BUILD)/arcforge_expr_harness
 RENDER_HARNESS := $(BUILD)/arcforge_render_harness
-# everything except main.c: the library the harnesses link against
+# everything except the CLI entry points: the library the harnesses link against
 ARCFORGE_LIB := json.c schema.c expr.c sim.c px.c validate.c raster.c sha256.c asserts.c png.c
-ARCFORGE_SRC := $(ARCFORGE_LIB) cmd.c main.c
+# cli.c = dispatch + the M5.2 command table, mcp.c = the M5.2 MCP server
+ARCFORGE_SRC := $(ARCFORGE_LIB) cmd.c cli.c mcp.c main.c
 ARCFORGE_HDR := json.h schema.h expr.h sim.h px.h validate.h raster.h sha256.h asserts.h png.h cmd.h
 
 ifeq ($(SAN),1)

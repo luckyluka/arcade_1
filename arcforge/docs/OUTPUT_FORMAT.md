@@ -14,6 +14,7 @@ meet in one place.
 | sink | trailing newline |
 |---|---|
 | stdout reports (`validate`, `test`, `render`, `golden`, `lint`, `sweep`, `list`, `describe`) | exactly one (added by `print`) |
+| MCP response messages (`arcforge mcp`, M5.2) | exactly one per message (written by the server) |
 | `tests/golden/<id>.json` (written by `golden --update`) | exactly one, written into the file |
 | `out/<id>/atlas.json` (written by `render`) | **none** |
 | `out/sweep/<name>.table.json` (written by `sweep`) | exactly one, written into the file |
@@ -22,6 +23,29 @@ Not covered here: internal hash keys (frame-state dedup keys are
 `json.dumps(..., sort_keys=True, separators=(",", ":"))` and never leave
 the process) and the authoring scripts (`gen_assets.py`, `gen_ramps.py`,
 `lib_add.py`), which are not the compiler.
+
+## MCP transport (M5.2)
+
+`arcforge mcp` serves JSON-RPC 2.0 over stdio: **one message per line**,
+written with the compact writer (rule 7: `", "` between items, `": "`
+between key and value), followed by exactly one `\n` and flushed per
+message. Requests are read the same way (blank/whitespace-only lines are
+ignored; EOF exits 0).
+
+The transport frames, it never reformats:
+
+* a `tools/call` result is
+  `{"content":[{"type":"text","text":<the CLI's stdout bytes>}],"isError":<rc!=0>}`
+  — `text` carries the command's stdout **verbatim** (the same bytes the
+  CLI prints for the same arguments), so payload parity is the CLI's own
+  parity, transitive to the oracle;
+* error envelopes follow JSON-RPC (`-32700` parse, `-32600` invalid
+  request, `-32601` method, `-32602` tool/arguments, `-32603` internal);
+* the handshake is pinned: `protocolVersion "2025-06-18"`,
+  `serverInfo {"name":"arcforge","version":"2.0"}`.
+
+`tests/test_m52_mcp.py` pins the handshake bytes, the error matrix and
+every payload against the CLI's stdout, plain and under the sanitizers.
 
 ## Writer rules
 
