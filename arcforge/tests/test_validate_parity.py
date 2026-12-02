@@ -47,10 +47,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import arcforge_ref as A          # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+import known_table                # noqa: E402  (the ONE KNOWN table)
 
 fails = 0
 known_count = 0
-SAN = {"ASAN_OPTIONS": "detect_leaks=0",
+SAN = {"ASAN_OPTIONS": "detect_leaks=1",   # CLEANUP-1: leak gate on
        "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
 
 
@@ -82,9 +84,10 @@ check("oracle reads files as UTF-8 (locale caveat)",
       locale.getpreferredencoding(False))
 
 
-def compare(label, rel, cwd, known=()):
+def compare(label, rel, cwd, known=None):
     """One oracle-vs-C comparison; returns the oracle's stdout (for
-    coverage)."""
+    coverage). `known` maps a case label to its KNOWN-table id; a skip
+    happens only when that id is in tests/known_divergences.json."""
     global known_count
     o1, r1, _ = run(PY + [rel], cwd)
     for binname, binary, env in (("plain", BIN, None),
@@ -94,7 +97,9 @@ def compare(label, rel, cwd, known=()):
         san = (b"AddressSanitizer" in e2 or b"runtime error" in e2)
         if (o1, r1) == (o2, r2) and not san:
             continue
-        if label in known and r1 == r2 and bool(o1) == bool(o2) and not san:
+        kid = (known or {}).get(label)
+        if kid and known_table.has(kid) and r1 == r2 \
+                and bool(o1) == bool(o2) and not san:
             if binname == "plain":
                 known_count += 1
                 print(f"    --- KNOWN {label}: message text differs")
@@ -130,7 +135,7 @@ for f in corpus:
 
 # --- 3. the mutation batch on a private tree copy ---------------------------
 SB = ROOT / "build" / "m41c_sandbox"
-KNOWN = {"extends-not-json"}          # JSONDecodeError text (spec'd)
+KNOWN = {"extends-not-json": "extends-parse-text"}   # JSONDecodeError text
 
 
 def setup_sandbox():
@@ -348,7 +353,7 @@ def run_mutations():
         build_cases()
     target = "examples/hero.scalable_auto.json"
 
-    def one(label, rel, known=()):
+    def one(label, rel, known=None):
         global known_count
         o1, r1, _ = run(PY + [rel], SB)
         try:                                   # coverage: what the oracle says
@@ -362,8 +367,9 @@ def run_mutations():
             san = (b"AddressSanitizer" in e2 or b"runtime error" in e2)
             if (o1, r1) == (o2, r2) and not san:
                 continue
-            if label in known and r1 == r2 and bool(o1) == bool(o2) \
-                    and not san:
+            kid = (known or {}).get(label)
+            if kid and known_table.has(kid) and r1 == r2 \
+                    and bool(o1) == bool(o2) and not san:
                 if binname == "plain":
                     known_count += 1
                     print(f"    --- KNOWN {label}: message text differs")

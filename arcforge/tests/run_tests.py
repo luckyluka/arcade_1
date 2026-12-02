@@ -114,6 +114,20 @@ detail = "" if p.returncode == 0 else \
     "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
     or (p.stdout + p.stderr)[-600:]
 check("C render parity (M4.2)", p.returncode == 0, detail)
+# CLEANUP-1: the corrupted frame-track battery (reconstructed from the
+# d150287 taxonomy -- the original ad-hoc script was never committed)
+# and the content-mutating fuzz six-seed slice (make fuzz-long in c/
+# Makefile runs ~200 seeds; a failing seed reruns via --seed N).
+for label, script in (("corrupted frame-track battery (CLEANUP-1)",
+                       "test_frame_battery.py"),
+                      ("content-mutating fuzz (CLEANUP-1)",
+                       "test_content_fuzz.py")):
+    p = subprocess.run([sys.executable, str(ROOT / "tests" / script)],
+                       capture_output=True, text=True)
+    detail = "" if p.returncode == 0 else \
+        "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
+        or (p.stdout + p.stderr)[-600:]
+    check(label, p.returncode == 0, detail)
 # M4.3: the full CLI -- render/test/golden/lint/sweep/list/describe -- plus
 # the argv contracts, two-run determinism and the fixed-seed fuzz.
 p = subprocess.run([sys.executable, str(ROOT / "tests" / "test_m43_parity.py")],

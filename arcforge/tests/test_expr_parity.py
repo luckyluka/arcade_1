@@ -54,6 +54,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 import arcforge_ref as A          # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+import known_table                # noqa: E402  (the ONE KNOWN table)
 
 fails = 0
 
@@ -77,7 +79,9 @@ HARNESS_SAN = ROOT / "build" / "arcforge_expr_harness_san"
 
 # --- 2. the deterministic corpus -------------------------------------------
 strict = []      # (kind, payload tuple) -- must match byte for byte
-known = []       # (label, payload)     -- spec'd divergences
+known = []       # (table_id, label, payload) -- spec'd divergences; a
+                 # case only counts as KNOWN when its id is in
+                 # tests/known_divergences.json
 
 
 def ev(expr, env=None):
@@ -205,17 +209,17 @@ for v in (0, 1, -1, 0.0, 0.5, True, False, None, "", "x", [], [1], {},
           {"a": 1}):
     truthy(v)
 
-# --- known, spec'd divergences (never a failure) ---------------------------
-known.append(("hex-float 0x1p3", ["ev", "0x1p3", {}]))
-known.append(("\\N{...} name escape",
+# --- known, spec'd divergences (never a failure, table-gated) --------------
+known.append(("hex-float", "hex-float 0x1p3", ["ev", "0x1p3", {}]))
+known.append(("name-escape", "\\N{...} name escape",
               ["ev", "'\\N{GREEK SMALL LETTER ALPHA}'", {}]))
-known.append(("int literal beyond int64",
+known.append(("int64-overflow", "int literal beyond int64",
               ["ev", "99999999999999999999", {}]))
-known.append(("RecursionError band (1500 parens)",
+known.append(("recursion-band", "RecursionError band (1500 parens)",
               ["ev", "(" * 1500 + "1" + ")" * 1500, {}]))
 
 strict_count = len(strict)
-all_cases = strict + [c for _, c in known]
+all_cases = strict + [c for _, _, c in known]
 
 
 def expected_line(c):
@@ -246,7 +250,7 @@ for binname, path in (("plain", HARNESS), ("san", HARNESS_SAN)):
     for _ in range(2):
         p = subprocess.run([str(path), str(case_file)],
                            capture_output=True,
-                           env={"ASAN_OPTIONS": "detect_leaks=0",
+                           env={"ASAN_OPTIONS": "detect_leaks=1",   # CLEANUP-1
                                 "PATH": "/usr/bin:/bin"} if binname == "san"
                            else None)
         runs.append(p)
@@ -266,6 +270,7 @@ for binname in ("plain", "san"):
           len(got) == len(want), f"{len(got)} vs {len(want)}")
     mismatch = 0
     known_div = 0
+    unlisted = 0
     for i, (g, w) in enumerate(zip(got, want)):
         if i < strict_count:
             if g != w:
@@ -275,17 +280,25 @@ for binname in ("plain", "san"):
                           f"        py: {w!r}\n"
                           f"        c : {g!r}")
         else:
+            kid, klabel = known[i - strict_count][0], known[i - strict_count][1]
             if g != w:
-                known_div += 1
-                print(f"    --- KNOWN {known[i - strict_count][0]}: "
-                      f"py {w!r} vs c {g!r}")
+                if known_table.has(kid):
+                    known_div += 1
+                    print(f"    --- KNOWN {kid} ({klabel}): "
+                          f"py {w!r} vs c {g!r}")
+                else:
+                    unlisted += 1
+                    print(f"    MISMATCH {kid} ({klabel}) not in the "
+                          f"KNOWN table: py {w!r} vs c {g!r}")
             else:
-                print(f"    --- KNOWN {known[i - strict_count][0]}: "
+                print(f"    --- KNOWN {kid} ({klabel}): "
                       f"agrees (not diverging)")
     check(f"{binname} matches the oracle on all {strict_count} strict cases",
           mismatch == 0, f"{mismatch} mismatches")
     check(f"{binname} known divergences reported, not failed",
           known_div <= len(known), f"{known_div}/{len(known)} diverge")
+    check(f"{binname} every KNOWN id is in the table",
+          unlisted == 0, f"{unlisted} unlisted")
 
 check("plain and sanitizers agree", lines["plain"] == lines["san"])
 

@@ -19,6 +19,7 @@
  * Failure = the oracle's uncaught exception: af_render_all returns -1
  * with af_render_why() set, and the caller must exit 1 with no stdout.
  */
+#include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -752,6 +753,13 @@ static int render_frame(const af_json *ir, const af_json *offsets, int clip,
             sorted[i] = d;
         }
         qsort(sorted, dlist->n, sizeof *sorted, cmp_d);
+#ifndef NDEBUG
+        /* invariant: seq is unique within one drawable list, so the
+         * (li, seq) sort is exact (CLEANUP-1). Always on in debug and
+         * SAN builds; NDEBUG builds skip it. */
+        for (size_t i = 1; i < dlist->n; i++)
+            assert(d_seq(sorted[i - 1]) != d_seq(sorted[i]));
+#endif
     }
 
     af_gmap g;

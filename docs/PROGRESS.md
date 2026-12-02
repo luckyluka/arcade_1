@@ -52,6 +52,7 @@ adding the test**. Recent measurements (full table in the archive log):
 
 | date | what | `make clean && make check` |
 |---|---|---|
+| 2026-12-02 | ArcForge CLEANUP-1 (arcforge tests only + root slow-lane split: neontap/skydescent → `make check-slow`) | 331.8 s — **inside the 500 s budget**, rc=0, zero warnings; the pre-split gate measured 513.8 s/507.2 s on the loaded desktop (load ~2.7) with neontap (132 s) + skydescent (53 s) at 85 % of `test-golden`, so those two moved to the slow lane: `make check-slow` 186.6 s, both match; `golden-update` still covers all 17 |
 | 2026-11-30 | ArcForge M5.1 (`patch`; root suite unchanged — arcforge is a separate gate) | 454 s — idle desktop, **inside the 500 s budget**, rc=0, zero warnings |
 | 2026-11-30 | M5 roadmap draft (docs only; no test added) | 759.97 s — loaded desktop (load avg 3.5); the suite is line-identical to the 434 s idle run of the same tests (M4.3), so this is the starved-box pattern again; rc=0, zero warnings |
 | 2026-11-14 | the repository cleanup (146 file moves + path fixes; no code, no test changes) | 456.61 s — **inside the 500 s budget**, rc=0, zero warnings |

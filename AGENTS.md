@@ -72,9 +72,9 @@ They change only when a game's behaviour changes, in the commit that says why.
 
 ## Verifying
 
-`make check` — the whole regression (every test + the goldens); `make
-test-<name>` — one target. `make check` must stay under **500 s** (last
-measurement in `docs/PROGRESS.md`); if a new test would push it over, report.
+`make check` — the whole regression (every test + 15 goldens); `make
+check-slow` — the 2 heavy goldens (neontap, skydescent); `make
+test-<name>` — one target. `make check` ≤ **500 s** — report overruns.
 
 A game's observable state must be a **file-scope global** (the tools read it
 by name) and everything **deterministic**.

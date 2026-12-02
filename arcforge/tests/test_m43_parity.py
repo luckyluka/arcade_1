@@ -45,10 +45,12 @@ import time
 import zlib
 from pathlib import Path
 
+import known_table                 # the ONE KNOWN-divergence table
+
 ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / "build" / "arcforge"
 BIN_SAN = ROOT / "build" / "arcforge_san"
-SAN = {"ASAN_OPTIONS": "detect_leaks=0",
+SAN = {"ASAN_OPTIONS": "detect_leaks=1",   # CLEANUP-1: leak gate on
        "UBSAN_OPTIONS": "print_stacktrace=1,halt_on_error=1"}
 SCRATCH = Path("/tmp/opencode/m43_scratch")
 SB = Path("/tmp/opencode/m43_sb")
@@ -59,8 +61,11 @@ HELPY = {"-h", "--help", "--h"}
 def help_known(args, r1, o1, r2, o2):
     """The recorded divergence: argparse prints usage + help on STDOUT
     and exits 0, the C tool prints its usage on stderr and exits 2. Only
-    that exact shape counts as known -- anything else is a real gap."""
-    return (bool(set(args) & HELPY) and r1 == 0 and r2 == 2 and o2 == b""
+    that exact shape counts as known -- anything else is a real gap --
+    and only while its id is in tests/known_divergences.json (a skip is
+    a table match, never a local decision)."""
+    return (known_table.has("help-argparse") and bool(set(args) & HELPY)
+            and r1 == 0 and r2 == 2 and o2 == b""
             and o1.startswith(b"usage:"))
 
 

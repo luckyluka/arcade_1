@@ -2811,7 +2811,7 @@ static af_json *e_cmp(evc *x, const enode *n) {
             return NULL;
         }
         af_json_free(left);
-        if (!ok) return af_json_bool(0);
+        if (!ok) { af_json_free(right); return af_json_bool(0); }
         left = right;
     }
     af_json_free(left);

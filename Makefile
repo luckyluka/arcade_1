@@ -69,6 +69,13 @@ GOLDEN_DIR    := tests/golden
 GOLDEN_GAMES  := breakout tetris platformer scroll color pong snake example-color \
                   m29game asteroid_run flappy petalblade petalblade_rig shmup \
                   brickstorm skydescent neontap
+# The slow lane (CLEANUP-1 gate budget,2026-12-02): neontap (~132 s) and
+# skydescent (~53 s) are85 % of test-golden's wall time -- every other
+# game is <=7 s -- so `make check` diffs the other15 goldens and `make
+# check-slow` runs these two with the SAME recipe. golden-update still
+# updates all of them; no golden file changes with this split.
+GOLDEN_SLOW := neontap skydescent
+GOLDEN_FAST := $(filter-out $(GOLDEN_SLOW),$(GOLDEN_GAMES))
 # Image/ELF base name for a golden game (test-target name -> guest name).
 golden_rom    = $(if $(filter scroll,$(1)),scroll_demo,\
                 $(if $(filter color,$(1)),color_demo,\
@@ -1197,31 +1204,42 @@ GOLDEN_OUT := $(TESTDIR)/golden
 check: $(CHECK_TARGETS)
 	@echo "check: all tests + test-golden passed"
 
-test-golden: | $(TESTDIR)
+# The slow lane: the two heavy golden sessions, same diff recipe as
+# test-golden (target-specific GOLDEN_LIST). Run it after `make check`
+# for full golden coverage: `make check && make check-slow`.
+.PHONY: check-slow golden-slow
+check-slow: golden-slow
+	@echo "check-slow: the slow goldens passed"
+
+test-golden: GOLDEN_LIST  := $(GOLDEN_FAST)
+test-golden: GOLDEN_LABEL := test-golden
+golden-slow: GOLDEN_LIST  := $(GOLDEN_SLOW)
+golden-slow: GOLDEN_LABEL := golden-slow
+test-golden golden-slow: | $(TESTDIR)
 	@mkdir -p $(GOLDEN_OUT)
 	@fail=0; \
-	for g in $(GOLDEN_GAMES); do \
+	for g in $(GOLDEN_LIST); do \
 	  $(MAKE) --no-print-directory ARC1_ROM_DIR=$(GOLDEN_ROMDIR) test-$$g \
 	    > $(GOLDEN_OUT)/$$g.log 2>&1 || { \
-	    echo "test-golden: $$g FAILED to run (see $(GOLDEN_OUT)/$$g.log):"; \
+	    echo "$(GOLDEN_LABEL): $$g FAILED to run (see $(GOLDEN_OUT)/$$g.log):"; \
 	    tail -5 $(GOLDEN_OUT)/$$g.log; fail=1; continue; }; \
 	  grep '^frame ' $(GOLDEN_OUT)/$$g.log > $(GOLDEN_OUT)/$$g.txt; \
 	  if diff -u $(GOLDEN_DIR)/$$g.txt $(GOLDEN_OUT)/$$g.txt \
 	       > $(GOLDEN_OUT)/$$g.diff 2>&1; then \
-	    echo "test-golden: $$g ok ($$(wc -l < $(GOLDEN_OUT)/$$g.txt) frames)"; \
+	    echo "$(GOLDEN_LABEL): $$g ok ($$(wc -l < $(GOLDEN_OUT)/$$g.txt) frames)"; \
 	  else \
-	    echo "test-golden: $$g DIFFERS — first differing frame:"; \
+	    echo "$(GOLDEN_LABEL): $$g DIFFERS — first differing frame:"; \
 	    grep -m2 '^[-+]frame ' $(GOLDEN_OUT)/$$g.diff | sed 's/^/    /'; \
 	    echo "    (full diff: $(GOLDEN_OUT)/$$g.diff)"; \
 	    fail=1; \
 	  fi; \
 	done; \
 	if [ $$fail -ne 0 ]; then \
-	  echo "test-golden: FAILED — a golden change means a behaviour change."; \
+	  echo "$(GOLDEN_LABEL): FAILED — a golden change means a behaviour change."; \
 	  echo "  If intended: make golden-update (+ roms-update) and say why in the commit."; \
 	  exit 1; \
 	fi; \
-	echo "test-golden: all $(words $(GOLDEN_GAMES)) games match tests/golden/"
+	echo "$(GOLDEN_LABEL): all $(words $(GOLDEN_LIST)) games match tests/golden/"
 
 golden-update: | $(TESTDIR)
 	@mkdir -p $(GOLDEN_DIR) $(GOLDEN_OUT)
@@ -1229,7 +1247,10 @@ golden-update: | $(TESTDIR)
 	  $(MAKE) --no-print-directory ARC1_ROM_DIR=$(GOLDEN_ROMDIR) test-$$g \
 	    > $(GOLDEN_OUT)/$$g.log 2>&1 || { \
 	    echo "golden-update: $$g FAILED to run (see $(GOLDEN_OUT)/$$g.log)"; exit 1; }; \
-	  grep '^frame ' $(GOLDEN_OUT)/$$g.log > $(GOLDEN_DIR)/$$g.txt; \
+	  grep '^frame ' $(GOLDEN_OUT)/$$g.log > $(GOLDEN_OUT)/$$g.txt.tmp || { \
+	    echo "golden-update: $$g produced no frames — $(GOLDEN_DIR)/$$g.txt NOT touched"; \
+	    rm -f $(GOLDEN_OUT)/$$g.txt.tmp; exit 1; }; \
+	  mv $(GOLDEN_OUT)/$$g.txt.tmp $(GOLDEN_DIR)/$$g.txt; \
 	  echo "golden-update: $(GOLDEN_DIR)/$$g.txt ($$(wc -l < $(GOLDEN_DIR)/$$g.txt) frames)"; \
 	done
 	@echo "goldens refreshed (commit deliberately, with the reason)"

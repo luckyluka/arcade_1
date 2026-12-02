@@ -45,7 +45,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import arcforge_ref as A          # noqa: E402
 
 fails = 0
-SAN = {"ASAN_OPTIONS": "detect_leaks=0",
+SAN = {"ASAN_OPTIONS": "detect_leaks=1",   # CLEANUP-1: leak gate on
        "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
 
 HARN = str(ROOT / "build" / "arcforge_render_harness")

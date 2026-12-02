@@ -2520,7 +2520,10 @@ static int track_kind(const af_json *spec) {
 
 static void urecs_free(urec *u, size_t n) {
     if (!u) return;
-    for (size_t i = 0; i < n; i++) free(u[i].fp);
+    for (size_t i = 0; i < n; i++) {
+        free(u[i].fp);
+        free((void *)u[i].name);    /* also an xstrdup() result (CLEANUP-1) */
+    }
     free(u);
 }
 

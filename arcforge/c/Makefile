@@ -50,10 +50,18 @@ $(BUILD):
 test: $(JSON_TEST)
 	$(JSON_TEST)
 
+# CLEANUP-1: content-mutating differential fuzz, the long run (~200
+# fixed seeds; `make check` runs the six-seed slice through
+# tests/run_tests.py). Reproduce a failing seed on its own with
+# `python3 ../tests/test_content_fuzz.py --seed N`.
+PY ?= python3
+fuzz-long:
+	$(PY) ../tests/test_content_fuzz.py --long
+
 clean:
 	rm -f $(BUILD)/arcforge_json_test $(BUILD)/arcforge_json_test_san \
 	      $(BUILD)/arcforge $(BUILD)/arcforge_san \
 	      $(BUILD)/arcforge_expr_harness $(BUILD)/arcforge_expr_harness_san \
 	      $(BUILD)/arcforge_render_harness $(BUILD)/arcforge_render_harness_san
 
-.PHONY: all test clean harness render-harness
+.PHONY: all test clean harness render-harness fuzz-long
