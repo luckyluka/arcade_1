@@ -133,7 +133,7 @@ step of the loop. M5.5 moves the asset generator into the shipped tool
 (`tools/gen_assets.py` stays the differential oracle) and is beyond the
 FEASIBILITY 15–25 h line (its own row there).
 
-**Status: M5.1–M5.4 done; M5.5 not started.** No gate is proposed for
+**Status: M5.1–M5.5 done.** No gate is proposed for
 M5: M4.3 is accepted, and M5 changes no schema, no language semantics
 and no rendering behaviour, so v2.1's unfrozen state (G1x FAILED,
 unchanged) does not block it — the owner confirms at card time.
@@ -217,8 +217,9 @@ call 1: proposed C-only — a Python `mcp` SDK is a pip dependency
 (rule 5), and payload parity is exactly what the existing differential
 already enforces.
 
-*Evidence (done):* `c/cli.c` holds the one `COMMANDS[]` table (12 rows;
-9 `is_tool`) that drives `usage()`, `parse_args()` and mcp.c's
+*Evidence (done):* `c/cli.c` holds the one `COMMANDS[]` table (13 rows
+since M5.5's `gen`; 12 and 9 `is_tool` at M5.2 — `gen` is not a tool)
+that drives `usage()`, `parse_args()` and mcp.c's
 tools/list + arguments→argv mapping; `c/mcp.c` is the server
 (newline-delimited JSON-RPC 2.0, compact writer, pinned
 `protocolVersion "2025-06-18"`, `serverInfo {arcforge, 2.0}`), and
@@ -283,7 +284,8 @@ v1 needs since it never edits in place). `tests/test_m54_skill.py`
 the skill's `arcforge <cmd>` mentions (10 tokens: the 9 shared
 commands + `mcp`), requires the four sections and the core commands so
 a broken parser cannot pass, and checks each token against both
-usages — the C table's 12 rows and the oracle's argparse `{...}` set —
+usages — the C table's rows (13 since M5.5's `gen`; 12 at M5.4) and
+the oracle's argparse `{...}` set —
 with `mcp` pinned C-only (M5.2 owner call 1) *and asserted absent from
 the oracle* so the exception cannot rot. README's docs index and the
 `AI_INTERFACE.md` intro point at the skill.
@@ -312,6 +314,37 @@ the same spec'd PRNG.
   `build/arcforge gen` in the same commit; `tools/gen_assets.py` remains
   the oracle for the differential (docstring updated, like
   `arcforge_ref.py`) until the Python-retirement cleanup card.
+
+*Evidence (done):* `build/arcforge gen [--n N] [--seed S] [--archetype
+NAME] [--out DIR]` ships as `af_cmd_gen` (`c/cmd.c`) behind one
+`COMMANDS[]` row — `is_tool=0`, `desc=NULL`, so tools/list stays the
+nine pinned rows (M5.2 owner call 1) and `docs/SKILL.md` never names it
+(m54's doc-consistency contract). The PRNG is spec'd, not borrowed:
+`tools/gen_prng.py` is the single authority and emits `c/gen/prng.h`
+plus `tests/prng_vectors.json` (`--check` fresh; a SplitMix64-family
+integer formula — no libm, no `random.Random`, unbiased `below`), and
+the rejection-counter order is part of the spec (count descending, ties
+by code ASCII ascending) instead of `Counter.most_common()`.
+`tools/gen_assets.py` was rewritten onto the same formula and stays the
+oracle. Finding (rule 8): the raw `next` outputs are uint64, so the
+vectors record them as decimal strings — `tests/*.json` is the M4.1
+corpus and must stay int64-safe; `docs/experiments/prng-vectors-int64-corpus.md`.
+`tests/test_m55_gen.py` (hooked into `run_tests.py` after M5.4) is ALL
+GREEN in 13.3 s (49 checks): plain + SAN + both harnesses build with
+zero warnings; the PRNG matches three ways (header == vectors == Python
+walk == `tests/prng_harness.c`, plain and sanitized); the differential
+over seeds {1, 5, 13, 29} × n=8 plus an `--archetype` run gives
+byte-identical stdout and kept JSON on both sides with `sheet.png`
+identical by decoded pixels (seed 5 exercises count-descending counters
+15/10/2, seed 13 a tie at 1 broken ASCII-ascending, and every run's
+stdout is re-checked against the spec'd order); two-run determinism
+(the C run byte-identical including the PNG bytes); all 38 kept assets
+pass `validate` + `test` (28 across the differential runs, 45 rejects);
+the surface contract holds (`gen foo` and `gen --n` → 2 in both tools,
+`--archetype bogus` → 1 in both with empty stdout, `gen -h` is the
+recorded `help-argparse` divergence); `arcforge_san` runs `gen` clean
+under the leak gate. No stored corpus — recipe cards never touch a gen
+golden.
 
 **Not in M5:** `tools/rig_build.py` and `tests/check_rigs.py` stay
 Python — the rig authoring path, wired into `make check`. They belong to

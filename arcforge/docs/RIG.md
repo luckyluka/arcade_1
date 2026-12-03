@@ -10,7 +10,7 @@ per problem. This exists so small local models can make archetypes: they only wr
 3. `python3 tools/rig_build.py staging/<name>.rig.json`  → read the output, fix, rerun (max 5 attempts).
 4. When it prints `OK` and a `PREVIEW:` path, open that PNG (rows: base, then every animation).
 5. Happy? `python3 tools/rig_build.py staging/<name>.rig.json --accept` adds it to `registry/` (runs the lint gate).
-6. See variants: `python3 tools/gen_assets.py --archetype <name> --n 60 --out out/gen` and open `out/gen/sheet.png`.
+6. See variants: `build/arcforge gen --archetype <name> --n 60 --out out/gen` and open `out/gen/sheet.png` (the shipped generator; `tools/gen_assets.py` stays its differential oracle).
 
 ## Canvas and coordinates
 `"size": [96, 96]`. x goes right, y goes DOWN, (0,0) is the top-left pixel. The feet touch y = 93, the centre line is

@@ -1,15 +1,26 @@
 #!/usr/bin/env python3
-"""Seeded random ArcForge asset generator + contact sheet.
-usage: python3 tools/gen_assets.py --n 200 --seed 1 [--archetype NAME] [--out out/gen]"""
+"""Seeded spec'd-PRNG ArcForge asset generator + contact sheet.
+
+usage: python3 tools/gen_assets.py --n 200 --seed 1 [--archetype NAME] [--out out/gen]
+
+M5.5: this script is the ORACLE of the shipped `arcforge gen` command.
+The PRNG is the spec'd formula in tools/gen_prng.py (c/gen/prng.h on
+the C side) -- never random.Random -- and the rejection-counter order
+is part of the spec: count descending, ties by code ascending.
+tests/test_m55_gen.py is the differential: fixed seeds -> both tools'
+stdout and generated JSON byte-identical, sheet.png by decoded pixels,
+two-run determinism, no stored corpus. This file stays the oracle
+until the Python-retirement cleanup card; a behaviour change lands in
+BOTH tools in the same commit (arcforge AGENTS rule 8)."""
 import argparse
 import json
-import random
 import sys
 from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 import arcforge_ref as A
+from gen_prng import Prng
 
 
 def sample(specs, style, rng):
@@ -19,7 +30,7 @@ def sample(specs, style, rng):
         if t == "int":
             out[k] = rng.randint(s["min"], s["max"])
         elif t == "bool":
-            out[k] = rng.random() < 0.5
+            out[k] = rng.flip()
         elif t == "enum":
             out[k] = rng.choice(s["values"])
         elif t == "ramp":
@@ -77,7 +88,7 @@ def make_doc(reg, rng, aname, i, seed):
             continue
         if isinstance(r["geometry"], dict) and aname not in r["geometry"]:
             continue
-        if rng.random() < 0.6:
+        if rng.roll60():
             used.add(r["slot"])
             feats.append({"recipe": r["recipe"], "params": sample(r["parameters"], style, rng)})
     return {
@@ -101,7 +112,7 @@ def main():
     a = ap.parse_args()
     reg = A.load_registry()
     names = [a.archetype] if a.archetype else sorted(reg["archetypes"])
-    rng = random.Random(a.seed)
+    rng = Prng(a.seed)
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     seen, kept, rejected = set(), [], Counter()
@@ -132,7 +143,8 @@ def main():
         cells = {(k // cols, k % cols): (ir["W"], ir["H"], b["rgba"]) for k, (ir, b) in enumerate(kept)}
         A.write_contact_sheet(out / "sheet.png", cells, (len(kept) + cols - 1) // cols, min(cols, len(kept)))
     print(f"kept {len(kept)} / {a.n}")
-    for code, n in rejected.most_common():
+    # Spec'd order (M5.5): count descending, ties by code ascending.
+    for code, n in sorted(rejected.items(), key=lambda kv: (-kv[1], kv[0])):
         print(f"  rejected {n:4d}  {code}")
 
 

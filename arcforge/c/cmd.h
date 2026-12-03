@@ -42,6 +42,12 @@ int af_cmd_lint(const char *argv0);
 /* arcforge sweep ARCHETYPE.json */
 int af_cmd_sweep(const char *path, const char *argv0);
 
+/* arcforge gen (M5.5): n candidates from seed, one archetype (NULL =
+ * every sorted archetype name), written under out; the kept count and
+ * the spec'd rejection counters on stdout. Oracle: tools/gen_assets.py. */
+int af_cmd_gen(int64_t n, int64_t seed, const char *archetype,
+               const char *out, const char *argv0);
+
 /* ---- M5.2: the ONE command table --------------------------------------
  * Every subcommand is one row of af_cmd_table(). The same row drives
  * all three views of the surface, so they cannot drift apart:

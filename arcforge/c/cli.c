@@ -406,6 +406,7 @@ static int usage(void) {
         fprintf(stderr, "%sarcforge %s", i ? "       " : "", t[i].name);
         for (int k = 0; k < t[i].pos_max; k++) {
             const af_pos_spec *p = &t[i].pos[k];
+            if (!p->choices && !p->meta) continue; /* gen's placeholder */
             int optional = k >= t[i].pos_min;
             fputc(' ', stderr);
             if (optional) fputc('[', stderr);
@@ -474,6 +475,14 @@ static int h_mcp(const af_args *a, const char *argv0) {
     (void)a;
     return af_mcp_server(argv0);
 }
+/* M5.5: a positional would be argparse's "unrecognized arguments" --
+ * the row's placeholder slot exists only because pos_max == 0 rejects
+ * EVERY token (options included), so reject it here, exit 2. */
+static int h_gen(const af_args *a, const char *argv0) {
+    if (a->pos[0]) return usage();
+    return af_cmd_gen(a->opt[0].i, a->opt[1].i, a->opt[2].s, a->opt[3].s,
+                      argv0);
+}
 
 /* ---- the table --------------------------------------------------------
  * Row order = usage order = the M4 hand-written usage lines, with the
@@ -487,6 +496,13 @@ static const af_opt_spec RENDER_OPTS[] = {
 static const af_opt_spec GOLDEN_OPTS[] = {
     {"update", AF_OPT_FLAG, NULL,
      "rewrite tests/golden/<id>.json with this asset's hashes", NULL, 0},
+};
+/* M5.5 `gen`: option order = handler index order (h_gen). */
+static const af_opt_spec GEN_OPTS[] = {
+    {"n",         AF_OPT_INT, "N",    "candidates to try", NULL, 100},
+    {"seed",      AF_OPT_INT, "S",    "PRNG seed", NULL, 1},
+    {"archetype", AF_OPT_STR, "NAME", "restrict to one archetype", NULL, 0},
+    {"out",       AF_OPT_STR, "DIR",  "output directory", "out/gen", 0},
 };
 
 static const char *const LIST_KINDS[] = {"archetypes", "recipes", "styles",
@@ -546,6 +562,14 @@ static const af_cmd_spec COMMANDS[] = {
      {{"kind", NULL, NULL, DESCRIBE_KINDS},
       {"name", "NAME", "the registry name to describe", NULL}},
      NULL, 0, h_describe},
+    /* M5.5: not a tool (owner call: tools/list stays nine rows), no
+     * oracle subcommand name to mirror in usage. pos_max == 1 is the
+     * placeholder slot h_gen rejects (pos_max == 0 would reject the
+     * options too); usage() skips a positional with no meta/choices. */
+    {"gen",
+     NULL, 0, 0, 1,
+     {{NULL, NULL, NULL, NULL}},
+     GEN_OPTS, 4, h_gen},
     {"--schema-check", NULL, 0, 1, 1,
      {{"jobs", "JOBS.json", NULL, NULL}}, NULL, 0, h_schema_check},
     {"--registry-list", NULL, 0, 0, 0, {{NULL, NULL, NULL, NULL}}, NULL, 0,

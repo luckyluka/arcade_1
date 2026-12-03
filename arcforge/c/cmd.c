@@ -19,6 +19,7 @@
 #include "asserts.h"
 #include "cmd.h"
 #include "expr.h"
+#include "gen/prng.h"
 #include "json.h"
 #include "png.h"
 #include "raster.h"
@@ -3524,5 +3525,817 @@ int af_cmd_patch(const char *asset, const char *patchfile, const char *argv0) {
     }
     int rc = print_doc(doc);
     af_json_free(doc);
+    return rc;
+}
+
+/* ---- gen (M5.5): the shipped asset generator --------------------------
+ * The oracle is tools/gen_assets.py (AGENTS rule 8: both tools land in
+ * one commit, tests/test_m55_gen.py is the differential). Everything
+ * observable is the spec:
+ *
+ *   - draws come ONLY from c/gen/prng.h (the formula of
+ *     tools/gen_prng.py; never libm, never entropy) and in the
+ *     oracle's order: choice(names) -> make_doc (choice(styles) ->
+ *     optional size randint -> sample(sorted params) -> shuffle ->
+ *     per-candidate roll60 + sample(recipe params));
+ *   - the document's key order is the oracle's dict-literal order, so
+ *     af_json_write(doc, 2) + "\n" is byte-identical to
+ *     json.dumps(doc, indent=2) + "\n";
+ *   - rejection counters are counted per code and printed in the
+ *     spec'd order: count descending, ties by code ASCII ascending;
+ *   - crash paths (the oracle's uncaught KeyError/IndexError/IOError)
+ *     exit 1 with EMPTY stdout and a note on stderr; stdout -- the
+ *     `kept K / N` line and the counters -- is printed only after
+ *     every kept file and the contact sheet are on disk. */
+
+typedef struct {
+    char *code; /* owned */
+    int64_t n;
+} gen_rej;
+
+static int gen_rej_add(gen_rej **a, size_t *n, size_t *cap,
+                       const char *code) {
+    for (size_t i = 0; i < *n; i++)
+        if (!strcmp((*a)[i].code, code)) {
+            (*a)[i].n++;
+            return 0;
+        }
+    if (*n == *cap) {
+        size_t nc = *cap ? *cap * 2 : 8;
+        gen_rej *na = (gen_rej *)realloc(*a, nc * sizeof *na);
+        if (!na) return -1;
+        *a = na;
+        *cap = nc;
+    }
+    char *c = dup_str(code);
+    if (!c) return -1;
+    (*a)[*n].code = c;
+    (*a)[*n].n = 1;
+    (*n)++;
+    return 0;
+}
+
+/* Every code of a diagnostics array, counted (the oracle's
+ * rejected.update(d["code"] ...)); errors_only mirrors compile_asset's
+ * `if d["severity"] == "error"` filter at the compile stage. Returns -1
+ * when a diagnostic lacks code/severity -- a KeyError, rc 1. */
+static int gen_rej_count(gen_rej **a, size_t *n, size_t *cap,
+                         const af_json *diags, int errors_only) {
+    for (size_t i = 0; i < diags->n; i++) {
+        const af_json *d = diags->items[i];
+        if (!d || d->type != AF_JSON_OBJECT) return -1;
+        const af_json *sev = af_json_get(d, "severity");
+        if (!sev || sev->type != AF_JSON_STRING) return -1;
+        if (errors_only && strcmp(sev->s, "error")) continue;
+        const af_json *code = af_json_get(d, "code");
+        if (!code || code->type != AF_JSON_STRING) return -1;
+        if (gen_rej_add(a, n, cap, code->s)) return -1;
+    }
+    return 0;
+}
+
+/* The spec'd counter order (M5.5): count descending, ties by code
+ * ascending (strcmp byte order). Codes are unique per row, so this is
+ * a total order -- qsort stays deterministic (rule 11). */
+static int gen_rej_cmp(const void *a, const void *b) {
+    const gen_rej *x = (const gen_rej *)a, *y = (const gen_rej *)b;
+    if (x->n != y->n) return x->n < y->n ? 1 : -1;
+    return strcmp(x->code, y->code);
+}
+
+/* put() + handoff: put frees the value on failure, so the local must
+ * be cleared either way -- it is no longer ours. */
+static int put_hand(af_json *o, const char *k, af_json **v) {
+    int rc = put(o, k, *v);
+    *v = NULL;
+    return rc;
+}
+
+/* styles_for(reg, arch) (tools/gen_assets.py): the sorted style names
+ * that define every ramp the archetype's ramp parameters may pick,
+ * else every sorted style name. The strings are borrowed from the
+ * view; the caller frees the array. n == 0 is the oracle's choice()
+ * IndexError. NULL is a KeyError / OOM -- the caller exits 1. */
+static const char **gen_styles_for(const af_json *view, const af_json *arch,
+                                   size_t *nout) {
+    *nout = 0;
+    const af_json *styles = af_json_get(view, "styles");
+    const af_json *params = af_json_get(arch, "params");
+    if (params && params->type != AF_JSON_OBJECT) return NULL;
+    size_t ns = 0;
+    const char **all = sorted_keys(styles, &ns);
+    if (!all) return NULL;
+    const char **ok = (const char **)malloc((ns ? ns : 1) * sizeof *ok);
+    if (!ok) {
+        free(all);
+        return NULL;
+    }
+    size_t nok = 0;
+    for (size_t i = 0; i < ns && nok != (size_t)-1; i++) {
+        const af_json *st = af_json_get(styles, all[i]);
+        const af_json *ramps = st ? af_json_get(st, "ramps") : NULL;
+        if (!st || !ramps || ramps->type != AF_JSON_OBJECT) {
+            nok = (size_t)-1;
+            break;
+        }
+        int good = 1;
+        if (params) {
+            for (size_t k = 0; k + 1 < params->n && good; k += 2) {
+                const af_json *s = params->items[k + 1];
+                const af_json *ty = s ? af_json_get(s, "type") : NULL;
+                if (!ty || ty->type != AF_JSON_STRING) {
+                    good = -1;
+                    break;
+                }
+                if (strcmp(ty->s, "ramp")) continue;
+                const af_json *al = af_json_get(s, "allow");
+                if (!al || al->type == AF_JSON_NULL) continue;
+                if (al->type != AF_JSON_ARRAY) {
+                    good = -1;
+                    break;
+                }
+                if (!al->n) continue; /* [] is falsy in the oracle */
+                for (size_t x = 0; x < al->n && good; x++) {
+                    const af_json *rv = al->items[x];
+                    good = rv && rv->type == AF_JSON_STRING &&
+                           af_json_get(ramps, rv->s) != NULL;
+                }
+            }
+        }
+        if (good == -1) {
+            nok = (size_t)-1;
+            break;
+        }
+        if (good) ok[nok++] = all[i];
+    }
+    if (nok == (size_t)-1) {
+        free(all);
+        free(ok);
+        return NULL;
+    }
+    if (nok) {
+        free(all);
+        *nout = nok;
+        return ok;
+    }
+    free(ok); /* `ok or sorted(reg["styles"])` */
+    *nout = ns;
+    return all;
+}
+
+/* The ramp choice of sample(): allowed = spec.allow when it holds
+ * anything, else every sorted style ramp except the outline's, then
+ * filtered to the ramps the style actually defines. NULL when the
+ * list comes out empty -- the oracle's choice() IndexError. */
+static af_json *gen_ramp_pick(const af_json *spec, const af_json *style,
+                              af_prng *rng) {
+    const af_json *ramps = af_json_get(style, "ramps");
+    if (!ramps || ramps->type != AF_JSON_OBJECT) return NULL;
+    const af_json *al = af_json_get(spec, "allow");
+    if (al && al->type == AF_JSON_NULL) al = NULL;
+    if (al && al->type != AF_JSON_ARRAY) return NULL;
+    const char **cand = NULL;
+    size_t n = 0;
+    int own = 0;
+    if (al && al->n) {
+        n = al->n; /* the items stay borrowed */
+    } else {
+        const af_json *ol = af_json_get(style, "outline");
+        const af_json *olr = ol ? af_json_get(ol, "ramp") : NULL;
+        if (!olr || olr->type != AF_JSON_STRING) return NULL;
+        size_t nr = 0;
+        const char **rk = sorted_keys(ramps, &nr);
+        if (!rk) return NULL;
+        cand = (const char **)malloc((nr ? nr : 1) * sizeof *cand);
+        if (!cand) {
+            free(rk);
+            return NULL;
+        }
+        for (size_t i = 0; i < nr; i++)
+            if (strcmp(rk[i], olr->s)) cand[n++] = rk[i];
+        free(rk);
+        own = 1;
+    }
+    const char **f = (const char **)malloc((n ? n : 1) * sizeof *f);
+    if (!f) {
+        if (own) free(cand);
+        return NULL;
+    }
+    size_t nf = 0;
+    for (size_t i = 0; i < n; i++) {
+        const char *r;
+        if (own) {
+            r = cand[i];
+        } else {
+            const af_json *x = al->items[i];
+            if (!x || x->type != AF_JSON_STRING) {
+                free(f);
+                if (own) free(cand);
+                return NULL;
+            }
+            r = x->s;
+        }
+        if (af_json_get(ramps, r)) f[nf++] = r;
+    }
+    if (own) free(cand);
+    if (!nf) {
+        free(f);
+        return NULL;
+    }
+    af_json *v = af_json_str(f[(size_t)af_prng_below(rng, (uint64_t)nf)]);
+    free(f);
+    return v;
+}
+
+/* sample(specs, style, rng) (tools/gen_assets.py): the keys go in
+ * sorted order; int/bool/enum/ramp draw, every other type (percent)
+ * is skipped WITHOUT a draw -- the oracle's missing elif is part of
+ * the draw order. NULL = KeyError / ValueError / IndexError. */
+static af_json *gen_sample(const af_json *specs, const af_json *style,
+                           af_prng *rng) {
+    if (!specs || specs->type != AF_JSON_OBJECT) return NULL;
+    af_json *out = af_json_obj();
+    if (!out) return NULL;
+    size_t nk = 0;
+    const char **ks = sorted_keys(specs, &nk);
+    if (!ks) {
+        af_json_free(out);
+        return NULL;
+    }
+    for (size_t i = 0; i < nk; i++) {
+        const af_json *s = af_json_get(specs, ks[i]);
+        const af_json *ty =
+            (s && s->type == AF_JSON_OBJECT) ? af_json_get(s, "type") : NULL;
+        if (!ty || ty->type != AF_JSON_STRING) goto crash;
+        af_json *v = NULL;
+        if (!strcmp(ty->s, "int")) {
+            const af_json *lo = af_json_get(s, "min");
+            const af_json *hi = af_json_get(s, "max");
+            if (!lo || lo->type != AF_JSON_INT || !hi ||
+                hi->type != AF_JSON_INT || hi->i < lo->i)
+                goto crash;
+            v = af_json_int(af_prng_randint(rng, lo->i, hi->i));
+        } else if (!strcmp(ty->s, "bool")) {
+            v = af_json_bool(af_prng_flip(rng));
+        } else if (!strcmp(ty->s, "enum")) {
+            const af_json *vs = af_json_get(s, "values");
+            if (!vs || vs->type != AF_JSON_ARRAY || !vs->n) goto crash;
+            const af_json *x =
+                vs->items[(size_t)af_prng_below(rng, (uint64_t)vs->n)];
+            if (!x || x->type != AF_JSON_STRING) goto crash;
+            v = af_json_str(x->s);
+        } else if (!strcmp(ty->s, "ramp")) {
+            v = gen_ramp_pick(s, style, rng);
+            if (!v) goto crash;
+        } else {
+            continue; /* percent & co.: no key, no draw */
+        }
+        if (!v) goto crash;
+        if (put(out, ks[i], v)) goto crash; /* put frees v */
+    }
+    free(ks);
+    return out;
+crash:
+    free(ks);
+    af_json_free(out);
+    return NULL;
+}
+
+/* pick_anims(arch): the archetype's animation keys must be the short
+ * names (idle/walk/attack/hurt/death); the template (idle_breathe)
+ * goes under "template". Keys appear in the archetype's document
+ * order -- the oracle's dict iteration. */
+static af_json *gen_pick_anims(const af_json *arch) {
+    static const char *const ANIMS[5] = {"idle", "walk", "attack",
+                                         "hurt", "death"};
+    af_json *out = af_json_obj();
+    if (!out) return NULL;
+    const af_json *an = af_json_get(arch, "animations");
+    if (!an) return out; /* arch.get("animations", {}) */
+    if (an->type != AF_JSON_OBJECT) {
+        af_json_free(out);
+        return NULL;
+    }
+    for (size_t i = 0; i + 1 < an->n; i += 2) {
+        const af_json *tk = an->items[i];
+        if (!tk || tk->type != AF_JSON_STRING) {
+            af_json_free(out);
+            return NULL;
+        }
+        const char *t = tk->s;
+        const char *k = NULL;
+        for (int a = 0; a < 5 && !k; a++) {
+            size_t la = strlen(ANIMS[a]);
+            if (!strcmp(t, ANIMS[a]) ||
+                (strlen(t) > la && !strncmp(t, ANIMS[a], la) && t[la] == '_'))
+                k = ANIMS[a];
+        }
+        if (!k || af_json_get(out, k)) continue;
+        af_json *tv = af_json_obj();
+        af_json *sv = af_json_str(t);
+        if (!tv || !sv) {
+            af_json_free(tv);
+            af_json_free(sv);
+            af_json_free(out);
+            return NULL;
+        }
+        /* put() frees its value on failure: tv owns sv from here. */
+        if (put(tv, "template", sv)) {
+            af_json_free(tv);
+            af_json_free(out);
+            return NULL;
+        }
+        if (put(out, k, tv)) { /* frees tv on failure */
+            af_json_free(out);
+            return NULL;
+        }
+    }
+    return out;
+}
+
+/* make_doc(reg, rng, aname, i, seed) (tools/gen_assets.py): the whole
+ * candidate document in the oracle's key order and draw order. NULL
+ * when the oracle would raise (KeyError / IndexError / ValueError) --
+ * the caller exits 1 with empty stdout. */
+static af_json *gen_make_doc(const af_json *view, af_prng *rng,
+                             const char *aname, int64_t i, int64_t seed) {
+    af_json *doc = NULL, *asset = NULL, *tgt = NULL, *ajo = NULL;
+    af_json *canvas = NULL, *params = NULL, *feats = NULL;
+    af_json *anims = NULL, *tests = NULL, *sz = NULL, *fp = NULL;
+    const char **styles = NULL;
+    const char **used = NULL;
+    const af_json **cands = NULL;
+    size_t ns = 0, nused = 0, ncands = 0;
+    int has_size = 0;
+    int64_t size_val = 0;
+    const char *style_name = NULL;
+    const af_json *style = NULL;
+    const char *version = NULL;
+    const char *primary = NULL;
+
+    const af_json *arch = af_json_get(af_json_get(view, "archetypes"),
+                                      aname);
+    if (!arch || arch->type != AF_JSON_OBJECT) goto fail;
+
+    styles = gen_styles_for(view, arch, &ns);
+    if (!styles || !ns) goto fail; /* choice([]) */
+    style_name = styles[(size_t)af_prng_below(rng, (uint64_t)ns)];
+    free(styles);
+    styles = NULL;
+    style = af_json_get(af_json_get(view, "styles"), style_name);
+    if (!style || style->type != AF_JSON_OBJECT) goto fail;
+
+    /* size: the primary parameter is the size object's FIRST key in
+     * document order (next(iter(size_specs))), not the sorted one. */
+    const af_json *size_specs = af_json_get(arch, "size");
+    if (size_specs && af_truthy(size_specs)) {
+        if (size_specs->type != AF_JSON_OBJECT || !size_specs->n)
+            goto fail;
+        const af_json *pk = size_specs->items[0];
+        const af_json *ps = size_specs->items[1];
+        if (!pk || pk->type != AF_JSON_STRING || !ps ||
+            ps->type != AF_JSON_OBJECT)
+            goto fail;
+        const af_json *lo = af_json_get(ps, "min");
+        const af_json *hi = af_json_get(ps, "max");
+        if (!lo || lo->type != AF_JSON_INT || !hi || hi->type != AF_JSON_INT)
+            goto fail;
+        if (hi->i < lo->i) goto fail; /* randint's ValueError */
+        primary = pk->s;
+        has_size = 1;
+        size_val = af_prng_randint(rng, lo->i, hi->i);
+    }
+
+    if (has_size) {
+        canvas = af_json_obj();
+        if (!canvas || put(canvas, "mode", af_json_str("auto")) ||
+            put(canvas, "margin", af_json_int(1)) ||
+            put(canvas, "multiple_of", af_json_int(1)) ||
+            put(canvas, "align", af_json_str("pivot_bottom_center")))
+            goto fail;
+        version = "2.1";
+    } else {
+        const af_json *cv =
+            af_json_get(af_json_get(arch, "canvas"), "default");
+        if (!cv) goto fail;
+        canvas = af_json_clone(cv);
+        if (!canvas) goto fail;
+        version = "2.0";
+    }
+
+    params = gen_sample(af_json_get(arch, "params"), style, rng);
+    if (!params) goto fail;
+
+    ajo = af_json_obj();
+    if (!ajo || put(ajo, "name", af_json_str(aname))) goto fail;
+    if (has_size) {
+        sz = af_json_obj();
+        if (!sz || put(sz, primary, af_json_int(size_val)) ||
+            put_hand(ajo, "size", &sz))
+            goto fail;
+    }
+    if (put_hand(ajo, "params", &params)) goto fail;
+
+    /* cands: the sorted recipe names that apply to this archetype and
+     * have every anchor it declares, then rng.shuffle (draws even for
+     * n < 2: none -- Fisher-Yates stops at i = 1). */
+    const af_json *recipes = af_json_get(view, "recipes");
+    size_t nr = 0;
+    const char **rk = sorted_keys(recipes, &nr);
+    if (!rk) goto fail;
+    cands = (const af_json **)malloc((nr ? nr : 1) * sizeof *cands);
+    if (!cands) {
+        free(rk);
+        goto fail;
+    }
+    for (size_t ri = 0; ri < nr; ri++) {
+        const af_json *r = af_json_get(recipes, rk[ri]);
+        if (!r || r->type != AF_JSON_OBJECT) {
+            free(rk);
+            goto fail;
+        }
+        const af_json *ap = af_json_get(r, "applies_to");
+        if (!ap || ap->type != AF_JSON_ARRAY) {
+            free(rk);
+            goto fail;
+        }
+        int hit = 0;
+        for (size_t x = 0; x < ap->n && !hit; x++)
+            hit = ap->items[x]->type == AF_JSON_STRING &&
+                  !strcmp(ap->items[x]->s, aname);
+        if (!hit) continue;
+        const af_json *ra = af_json_get(r, "requires_anchors");
+        const af_json *anch = af_json_get(arch, "anchors");
+        if (!ra || ra->type != AF_JSON_ARRAY || !anch ||
+            anch->type != AF_JSON_OBJECT) {
+            free(rk);
+            goto fail;
+        }
+        int all = 1;
+        for (size_t x = 0; x < ra->n && all; x++)
+            all = ra->items[x]->type == AF_JSON_STRING &&
+                  af_json_get(anch, ra->items[x]->s) != NULL;
+        if (all) cands[ncands++] = r;
+    }
+    free(rk);
+    af_prng_shuffle(rng, cands, ncands, sizeof *cands);
+
+    used = (const char **)malloc((ncands ? ncands : 1) * sizeof *used);
+    feats = af_json_arr();
+    if (!used || !feats) goto fail;
+    for (size_t ci = 0; ci < ncands; ci++) {
+        const af_json *r = cands[ci];
+        const af_json *slot = af_json_get(r, "slot");
+        if (!slot || slot->type != AF_JSON_STRING) goto fail;
+        int slot_used = 0;
+        for (size_t x = 0; x < nused && !slot_used; x++)
+            slot_used = !strcmp(used[x], slot->s);
+        const af_json *stack = af_json_get(r, "stackable");
+        if (slot_used && !(stack && af_truthy(stack))) continue;
+        const af_json *sp = af_json_get(r, "sizes");
+        if (sp && af_truthy(sp) && has_size) {
+            if (sp->type != AF_JSON_OBJECT) goto fail;
+            const af_json *lo = af_json_get(sp, "min");
+            const af_json *hi = af_json_get(sp, "max");
+            if (!lo || lo->type != AF_JSON_INT || !hi ||
+                hi->type != AF_JSON_INT)
+                goto fail;
+            if (size_val < lo->i || size_val > hi->i) continue;
+        }
+        const af_json *geo = af_json_get(r, "geometry");
+        if (!geo) goto fail; /* r["geometry"] KeyError */
+        if (geo->type == AF_JSON_OBJECT && !af_json_get(geo, aname))
+            continue;
+        if (!af_prng_roll60(rng)) continue;
+        char *sdup = dup_str(slot->s);
+        if (!sdup) goto fail;
+        used[nused++] = sdup;
+        fp = gen_sample(af_json_get(r, "parameters"), style, rng);
+        if (!fp) goto fail;
+        af_json *f = af_json_obj();
+        const af_json *rn = af_json_get(r, "recipe");
+        if (!f || !rn || rn->type != AF_JSON_STRING ||
+            put(f, "recipe", af_json_str(rn->s)) ||
+            put_hand(f, "params", &fp)) {
+            af_json_free(f);
+            goto fail;
+        }
+        if (af_json_arr_push(feats, f)) {
+            af_json_free(f);
+            goto fail;
+        }
+    }
+
+    anims = gen_pick_anims(arch);
+    if (!anims) goto fail;
+    tests = af_json_arr();
+    if (!tests) goto fail;
+    for (size_t x = 0; x < feats->n; x++) {
+        const af_json *fr = af_json_get(feats->items[x], "recipe");
+        if (!fr || fr->type != AF_JSON_STRING) goto fail;
+        af_json *t = af_json_obj();
+        if (!t || put(t, "assert", af_json_str("feature_present")) ||
+            put(t, "recipe", af_json_str(fr->s)) ||
+            af_json_arr_push(tests, t)) {
+            af_json_free(t);
+            goto fail;
+        }
+    }
+
+    char idbuf[512];
+    snprintf(idbuf, sizeof idbuf, "gen.%s.s%lldn%lld", aname,
+             (long long)seed, (long long)i);
+    doc = af_json_obj();
+    asset = af_json_obj();
+    if (!doc || !asset) goto fail;
+    if (put(doc, "arcforge", af_json_str(version)) ||
+        put(asset, "id", af_json_str(idbuf)) ||
+        put(asset, "type", af_json_str("character")) ||
+        put(asset, "version", af_json_str("1.0.0")) ||
+        put_hand(doc, "asset", &asset))
+        goto fail;
+    tgt = af_json_obj();
+    if (!tgt || put(tgt, "profile", af_json_str("arcade1-draft")) ||
+        put_hand(tgt, "canvas", &canvas) ||
+        put(tgt, "clip_policy", af_json_str("error")) ||
+        put_hand(doc, "target", &tgt))
+        goto fail;
+    if (put(doc, "style_pack", af_json_str(style_name)) ||
+        put_hand(doc, "archetype", &ajo) ||
+        put_hand(doc, "features", &feats) ||
+        put_hand(doc, "animations", &anims) ||
+        put_hand(doc, "tests", &tests))
+        goto fail;
+
+    for (size_t x = 0; x < nused; x++) free((void *)used[x]);
+    free(used);
+    free(cands);
+    return doc;
+
+fail:
+    for (size_t x = 0; x < nused; x++) free((void *)used[x]);
+    free(used);
+    free(cands);
+    free(styles);
+    af_json_free(doc);
+    af_json_free(asset);
+    af_json_free(tgt);
+    af_json_free(ajo);
+    af_json_free(canvas);
+    af_json_free(params);
+    af_json_free(feats);
+    af_json_free(anims);
+    af_json_free(tests);
+    af_json_free(sz);
+    af_json_free(fp);
+    return NULL;
+}
+
+int af_cmd_gen(int64_t n, int64_t seed, const char *archetype,
+               const char *out, const char *argv0) {
+    af_find_root(argv0);
+    af_json *view = registry_view(argv0);
+    if (!view) return 1;
+    af_prng rng;
+    af_prng_seed(&rng, seed);
+
+    /* names = [archetype] else sorted(archetypes) */
+    size_t nnames = 0;
+    const char **names = NULL;
+    if (archetype) {
+        names = (const char **)malloc(sizeof *names);
+        if (!names) {
+            af_json_free(view);
+            fprintf(stderr, "arcforge: gen: out of memory\n");
+            return 1;
+        }
+        names[0] = archetype;
+        nnames = 1;
+    } else {
+        names = sorted_keys(af_json_get(view, "archetypes"), &nnames);
+        if (!names) {
+            af_json_free(view);
+            fprintf(stderr, "arcforge: gen: no archetypes\n");
+            return 1;
+        }
+    }
+
+    int rc = 1;
+    gen_rej *rej = NULL;
+    size_t nrej = 0, caprej = 0;
+    sw_cell *cells = NULL;
+    size_t ncells = 0, ccap = 0;
+    af_json **seen = NULL;
+    size_t nseen = 0, seencap = 0;
+    int64_t nkept = 0;
+
+    if (mkdir_p(out)) {
+        fprintf(stderr, "arcforge: gen: cannot create %s\n", out);
+        goto out;
+    }
+
+    for (int64_t i = 0; i < n; i++) {
+        if (!nnames) { /* rng.choice([]): the oracle's IndexError */
+            fprintf(stderr, "arcforge: gen: choice from an empty list\n");
+            goto out;
+        }
+        const char *aname =
+            names[(size_t)af_prng_below(&rng, (uint64_t)nnames)];
+        af_json *doc = gen_make_doc(view, &rng, aname, i, seed);
+        if (!doc) {
+            fprintf(stderr, "arcforge: gen: cannot build %s\n", aname);
+            goto out;
+        }
+        af_json *ir = NULL;
+        af_json *d = af_compile_doc(doc, view, af_root(), &ir);
+        if (!d) { /* the oracle's traceback */
+            fprintf(stderr, "arcforge: gen: compile error\n");
+            af_json_free(doc);
+            goto out;
+        }
+        if (!ir) {
+            int bad = gen_rej_count(&rej, &nrej, &caprej, d, 1);
+            af_json_free(d);
+            af_json_free(doc);
+            if (bad) {
+                fprintf(stderr, "arcforge: gen: out of memory\n");
+                goto out;
+            }
+            continue;
+        }
+        af_json_free(d);
+
+        af_renders *R = NULL;
+        if (af_render_all(ir, &R)) {
+            const char *w = af_render_why();
+            fprintf(stderr, "arcforge: gen: %s\n",
+                    w && w[0] ? w : "render failed");
+            af_json_free(ir);
+            af_json_free(doc);
+            goto out;
+        }
+        af_json *r2 = NULL, *d4 = NULL;
+        if (af_run_tests(ir, R, &r2, &d4)) {
+            fprintf(stderr, "arcforge: gen: test setup failed\n");
+            af_json_free(r2);
+            af_json_free(d4);
+            af_renders_free(R);
+            af_json_free(ir);
+            af_json_free(doc);
+            goto out;
+        }
+        if (d4 && d4->n) { /* every diag counts, warnings included */
+            int bad = gen_rej_count(&rej, &nrej, &caprej, d4, 0);
+            af_json_free(d4);
+            af_json_free(r2);
+            af_renders_free(R);
+            af_json_free(ir);
+            af_json_free(doc);
+            if (bad) {
+                fprintf(stderr, "arcforge: gen: out of memory\n");
+                goto out;
+            }
+            continue;
+        }
+        af_json_free(d4);
+        af_json_free(r2);
+
+        /* the silhouette window [0.15, 0.7] over the base frame */
+        if (!R->nframes) {
+            fprintf(stderr, "arcforge: gen: no base frame\n");
+            af_renders_free(R);
+            af_json_free(ir);
+            af_json_free(doc);
+            goto out;
+        }
+        double sil = (double)af_grid_n(&R->frames[0].grid) /
+                     ((double)R->W * (double)R->H);
+        if (!(0.15 <= sil && sil <= 0.7)) {
+            int bad = gen_rej_add(&rej, &nrej, &caprej, "SILHOUETTE");
+            af_renders_free(R);
+            af_json_free(ir);
+            af_json_free(doc);
+            if (bad) {
+                fprintf(stderr, "arcforge: gen: out of memory\n");
+                goto out;
+            }
+            continue;
+        }
+        af_json *hashes = frame_hashes(R);
+        if (!hashes) {
+            fprintf(stderr, "arcforge: gen: out of memory\n");
+            af_renders_free(R);
+            af_json_free(ir);
+            af_json_free(doc);
+            goto out;
+        }
+        int dup = 0;
+        for (size_t g = 0; g < nseen && !dup; g++)
+            dup = af_json_equal(seen[g], hashes);
+        if (dup) {
+            int bad = gen_rej_add(&rej, &nrej, &caprej, "DUPLICATE");
+            af_json_free(hashes);
+            af_renders_free(R);
+            af_json_free(ir);
+            af_json_free(doc);
+            if (bad) {
+                fprintf(stderr, "arcforge: gen: out of memory\n");
+                goto out;
+            }
+            continue;
+        }
+
+        /* keep: write the document FIRST, then the cell, then the
+         * hashes (the oracle's order: write_text, kept.append). */
+        char idbuf[512], sbuf[600];
+        snprintf(idbuf, sizeof idbuf, "gen.%s.s%lldn%lld", aname,
+                 (long long)seed, (long long)i);
+        snprintf(sbuf, sizeof sbuf, "%s.json", idbuf);
+        char *p1 = cat2(out, "/");
+        char *p2 = p1 ? cat2(p1, sbuf) : NULL;
+        free(p1);
+        char *text = p2 ? af_json_write(doc, 2) : NULL;
+        int wfail = !p2 || !text;
+        if (!wfail) {
+            FILE *f = fopen(p2, "wb");
+            if (!f) {
+                wfail = 1;
+            } else {
+                wfail = fputs(text, f) == EOF || fputc('\n', f) == EOF;
+                if (fclose(f) != 0) wfail = 1;
+            }
+        }
+        free(text);
+        free(p2);
+        if (wfail) {
+            fprintf(stderr, "arcforge: gen: cannot write %s\n", out);
+            af_json_free(hashes);
+            af_renders_free(R);
+            af_json_free(ir);
+            af_json_free(doc);
+            goto out;
+        }
+        if (add_cell(&cells, &ncells, &ccap, nkept / 12, nkept % 12,
+                     R->W, R->H, R->frames[0].rgba)) {
+            fprintf(stderr, "arcforge: gen: out of memory\n");
+            af_json_free(hashes);
+            af_renders_free(R);
+            af_json_free(ir);
+            af_json_free(doc);
+            goto out;
+        }
+        if (nseen == seencap) {
+            size_t nc = seencap ? seencap * 2 : 8;
+            af_json **na = (af_json **)realloc(seen, nc * sizeof *na);
+            if (!na) {
+                fprintf(stderr, "arcforge: gen: out of memory\n");
+                af_json_free(hashes);
+                af_renders_free(R);
+                af_json_free(ir);
+                af_json_free(doc);
+                goto out;
+            }
+            seen = na;
+            seencap = nc;
+        }
+        seen[nseen++] = hashes; /* take */
+        nkept++;
+        af_renders_free(R);
+        af_json_free(ir);
+        af_json_free(doc);
+    }
+
+    if (nkept) {
+        char *sheet = cat2(out, "/sheet.png");
+        if (!sheet) {
+            fprintf(stderr, "arcforge: gen: out of memory\n");
+            goto out;
+        }
+        int64_t nrows = (nkept + 11) / 12;
+        int64_t ncols = nkept < 12 ? nkept : 12;
+        int sfail = write_contact_sheet(sheet, cells, ncells, nrows, ncols);
+        free(sheet);
+        if (sfail) {
+            fprintf(stderr, "arcforge: gen: cannot write %s/sheet.png\n",
+                    out);
+            goto out;
+        }
+    }
+
+    printf("kept %lld / %lld\n", (long long)nkept, (long long)n);
+    if (nrej) qsort(rej, nrej, sizeof *rej, gen_rej_cmp);
+    for (size_t r = 0; r < nrej; r++)
+        printf("  rejected %4lld  %s\n", (long long)rej[r].n, rej[r].code);
+    rc = 0;
+
+out:
+    for (size_t r = 0; r < nrej; r++) free(rej[r].code);
+    free(rej);
+    for (size_t g = 0; g < nseen; g++) af_json_free(seen[g]);
+    free(seen);
+    for (size_t c = 0; c < ncells; c++) free(cells[c].rgba);
+    free(cells);
+    free(names);
+    af_json_free(view);
     return rc;
 }

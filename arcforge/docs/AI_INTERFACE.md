@@ -13,7 +13,7 @@ The AI drives ArcForge through a small tool surface (CLI and MCP server since M5
 | golden | `golden ASSET [--update]` | regression hashes |
 | patch | `patch ASSET PATCHFILE` | apply an RFC 6902 JSON Patch to the asset; the patched document on stdout (first failing op = stage-`patch` report, exit 1) — apply a `fix` from a diagnostic, or any edit an agent composes |
 | mcp (M5.2) | `arcforge mcp` | the whole tool surface over JSON-RPC 2.0 stdio: `initialize` (pinned protocol), `tools/list`, `tools/call`; every payload byte-identical to the CLI's stdout |
-| gen (M5) | `gen [--n N] [--seed S] [--archetype NAME] [--out DIR]` | sample valid assets from the registry + contact sheet (replaces `tools/gen_assets.py`) |
+| gen (M5.5) | `build/arcforge gen [--n N] [--seed S] [--archetype NAME] [--out DIR]` | sample valid assets from the registry + a `sheet.png` contact sheet; spec'd PRNG, deterministic (`tools/gen_assets.py` remains the differential oracle) |
 | import_px (M2) | PNG → `.px` | produce fragments |
 
 ## Diagnostic contract

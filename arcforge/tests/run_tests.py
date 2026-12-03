@@ -159,5 +159,15 @@ detail = "" if p.returncode == 0 else \
     "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
     or (p.stdout + p.stderr)[-600:]
 check("skill doc-consistency (M5.4)", p.returncode == 0, detail)
+# M5.5: `gen` -- the shipped asset generator: the spec'd PRNG three
+# ways (header == vectors == Python == the C harness) and a differential
+# against tools/gen_assets.py (stdout + JSON byte-identical, sheet by
+# decoded pixels, determinism, sanitizers, the surface contract).
+p = subprocess.run([sys.executable, str(ROOT / "tests" / "test_m55_gen.py")],
+                   capture_output=True, text=True)
+detail = "" if p.returncode == 0 else \
+    "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
+    or (p.stdout + p.stderr)[-600:]
+check("C gen differential + PRNG vectors (M5.5)", p.returncode == 0, detail)
 print(f"\n{'ALL GREEN' if not fails else str(fails) + ' FAILED'}")
 sys.exit(1 if fails else 0)
