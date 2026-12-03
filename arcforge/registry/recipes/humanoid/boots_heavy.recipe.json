@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "category": "humanoid/feet",
   "description": "Wide armoured boots with a light cuff.",
-  "applies_to": ["humanoid_hero", "humanoid_front_scalable"],
+  "applies_to": ["humanoid_hero", "humanoid_front_scalable", "humanoid_front_pilot"],
   "slot": "feet_gear",
   "requires_anchors": ["foot_l", "foot_r"],
   "parameters": {},
@@ -19,6 +19,12 @@
       { "anchor": "foot_l", "layer": "armor", "shape": "rect", "x": "-half($leg_w) - 1", "y": "1 - max(2, $leg_h // 3 + 1)", "w": "$leg_w + 1", "h": 1, "fill": "$armor_ramp.light" },
       { "anchor": "foot_r", "layer": "armor", "shape": "rect", "x": "-half($leg_w)", "y": "1 - max(2, $leg_h // 3 + 1)", "w": "$leg_w + 1", "h": "max(2, $leg_h // 3 + 1)", "fill": "$armor_ramp.shadow" },
       { "anchor": "foot_r", "layer": "armor", "shape": "rect", "x": "-half($leg_w)", "y": "1 - max(2, $leg_h // 3 + 1)", "w": "$leg_w + 1", "h": 1, "fill": "$armor_ramp.light" }
+    ],
+    "humanoid_front_pilot": [
+      { "anchor": "foot_l", "layer": "armor", "shape": "rect", "x": "-$leg_w", "y": "-4", "w": "$leg_w+2", "h": "4", "fill": "$armor_ramp.shadow" },
+      { "anchor": "foot_l", "layer": "armor", "shape": "rect", "x": "-$leg_w", "y": "-4", "w": "$leg_w+2", "h": "1", "fill": "$armor_ramp.light" },
+      { "anchor": "foot_r", "layer": "armor", "shape": "rect", "x": "-2", "y": "-4", "w": "$leg_w+2", "h": "4", "fill": "$armor_ramp.shadow" },
+      { "anchor": "foot_r", "layer": "armor", "shape": "rect", "x": "-2", "y": "-4", "w": "$leg_w+2", "h": "1", "fill": "$armor_ramp.light" }
     ]
   },
   "examples": [ {} ]

@@ -4,7 +4,8 @@
   "category": "humanoid/feet",
   "description": "Narrow boots with a short light cuff.",
   "applies_to": [
-    "humanoid_hero"
+    "humanoid_hero",
+    "humanoid_front_pilot"
   ],
   "slot": "feet_gear",
   "requires_anchors": [
@@ -19,7 +20,8 @@
       "default": 3
     }
   },
-  "geometry": [
+  "geometry": {
+    "humanoid_hero": [
     {
       "anchor": "foot_l",
       "layer": "armor",
@@ -60,7 +62,14 @@
       "h": 1,
       "fill": "$armor_ramp.light"
     }
-  ],
+    ],
+    "humanoid_front_pilot": [
+      { "anchor": "foot_l", "layer": "armor", "shape": "rect", "x": "-$leg_w", "y": "-$height", "w": "$leg_w+2", "h": "$height", "fill": "$armor_ramp.base" },
+      { "anchor": "foot_l", "layer": "armor", "shape": "rect", "x": "-$leg_w", "y": "-$height", "w": "$leg_w+2", "h": "1", "fill": "$armor_ramp.light" },
+      { "anchor": "foot_r", "layer": "armor", "shape": "rect", "x": "-2", "y": "-$height", "w": "$leg_w+2", "h": "$height", "fill": "$armor_ramp.base" },
+      { "anchor": "foot_r", "layer": "armor", "shape": "rect", "x": "-2", "y": "-$height", "w": "$leg_w+2", "h": "1", "fill": "$armor_ramp.light" }
+    ]
+  },
   "examples": [
     {},
     {

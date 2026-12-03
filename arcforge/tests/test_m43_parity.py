@@ -267,7 +267,8 @@ for target, out in (("", BIN), ("SAN=1", BIN_SAN)):
     if warn:
         print("\n".join(warn[:10]))
 
-EXAMPLES = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "examples").glob("*.json"))]
+EXAMPLES = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "examples").glob("*.json"))
+            if not p.name.startswith("library_humanoid_")]
 INVALID = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "tests" / "invalid").glob("*.json"))]
 CORPUS = EXAMPLES + INVALID
 check("corpus", len(EXAMPLES) == 9 and len(INVALID) == 40,
@@ -310,6 +311,7 @@ check("lint sweep artifacts (JSON bytes + PNG pixels, both runs)",
 section("3. sweep")
 SWEEPS = ["registry/archetypes/humanoid_side.archetype.json",
           "registry/archetypes/humanoid_front_scalable.archetype.json",
+          "registry/archetypes/humanoid_front_pilot.archetype.json",
           "registry/archetypes/x1_showcase.archetype.json",
           "registry/recipes/humanoid/energy_sword.recipe.json",
           "examples/hero.iron_knight.json",
@@ -739,9 +741,9 @@ codes = sorted(set(c.decode() for c in re.findall(rb'"code": "([A-Z_]+)"', LINT_
 check("lint report diagnostics", "W_CLIPPED" in codes, str(codes))
 check("lint stats (archetypes, recipes, styles)",
       (stats.get("archetypes"), stats.get("recipes"), stats.get("styles"))
-      == (12, 24, 8),
+      == (13, 24, 8),
       str({k: stats.get(k) for k in ("archetypes", "recipes", "styles")}))
-check("lint sweeps 3 sized archetypes", len(stats.get("sweep", {})) == 3,
+check("lint sweeps 4 sized archetypes", len(stats.get("sweep", {})) == 4,
       str(sorted(stats.get("sweep", {}))))
 check("coverage: sweep cases", COV.get("sweep_pass", 0) >= 3
       and COV.get("sweep_fail", 0) >= 4,

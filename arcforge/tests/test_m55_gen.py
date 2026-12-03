@@ -46,10 +46,12 @@ HELPY = {"-h", "--help", "--h"}
 
 # The fixed differential matrix (no stored corpus: regenerate both
 # sides on every run). The seeds are chosen to exercise the spec'd
-# rejection-counter order: seed 1 = one code; seed 5 = three codes,
-# count descending (15/10/2); seed 13 = two codes TIED at count 1
-# (ASCII ascending); seed 29 = a SILHOUETTE reject.
-SEEDS = (1, 5, 13, 29)
+# rejection-counter order: seed 6 = two codes tied at count 1
+# (ASCII ascending); seed 83 = multiple codes in count-descending
+# order; seed 29 = a SILHOUETTE reject; seed 13 is a low-rejection
+# baseline. CARD-L1 changed the pilot archetype pool, so these fixed
+# seeds replace distributions that no longer produce both sort cases.
+SEEDS = (6, 83, 29, 13)
 N = 8
 ARCH = "knight_front"
 ARCH_N, ARCH_SEED = 6, 3
@@ -319,14 +321,14 @@ section("7. sanitizers: gen runs clean (leak gate on)")
 rc, o, e = run(["gen", "--n", str(N), "--seed", "1", "--out",
                 str(SB / "san")], binary=BIN_SAN, env=SAN)
 rcp, op, _ep = run(["gen", "--n", str(N), "--seed", "1", "--out",
-                    str(SB / "san_py")])
+                    str(SB / "plain")])
 check("arcforge_san gen rc 0, no sanitizer output",
       rc == 0 and b"ERROR:" not in e and b"runtime error" not in e,
       f"rc={rc} {e[:160]!r}")
 check("arcforge_san stdout == plain stdout", rc == rcp and o == op,
       repr(o[:80]))
 check("arcforge_san tree == plain tree (bytes)",
-      tree_bytes(SB / "san") == tree_bytes(SB / "c_s1"))
+      tree_bytes(SB / "san") == tree_bytes(SB / "plain"))
 rc, o, e = run([], binary=HARNESS_SAN, env=SAN)
 check("harness_san clean + identical to plain",
       rc == 0 and b"ERROR:" not in e and o == run([], binary=HARNESS)[1],

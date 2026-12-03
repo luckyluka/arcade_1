@@ -1,0 +1,15 @@
+{
+  "asset": "library.humanoid.chibi",
+  "frames": {
+    "base/0": "e0d3f35ad690fc1189b370bbd2abc88ad2b8e1db316bd65d01a14a8ff2c0fd28",
+    "idle/0": "e0d3f35ad690fc1189b370bbd2abc88ad2b8e1db316bd65d01a14a8ff2c0fd28",
+    "idle/1": "f953e9cf7d65925dfa909d603545b0e9af3b2e2269c1ccb98db431eb3c552838",
+    "walk/0": "e0d3f35ad690fc1189b370bbd2abc88ad2b8e1db316bd65d01a14a8ff2c0fd28",
+    "walk/1": "6fdb6daa115c13d81fa2baebd4f7837de990d7dca2687253b874b47f1205723e",
+    "walk/2": "e0d3f35ad690fc1189b370bbd2abc88ad2b8e1db316bd65d01a14a8ff2c0fd28",
+    "walk/3": "a609e1acae4f1921068960d858a322edc98f41e704020e1efee2454b6b0f4634",
+    "attack/0": "85a722320f6454cf24889264d5b5baf0eef9a3fdc345bfa2dddfaa61e08037d2",
+    "attack/1": "35ea97a4ded3f7aa25b102992bb13cd2d1dbf6ce8090428d658a51d7f45f3868",
+    "attack/2": "765a44e38a7efedea7f02d3ac8ce179d489a520b6e72926d505e1a409656b31f"
+  }
+}

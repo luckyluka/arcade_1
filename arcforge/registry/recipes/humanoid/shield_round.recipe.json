@@ -4,7 +4,8 @@
   "category": "humanoid/defense",
   "description": "Round shield carried on the left hand with a central boss.",
   "applies_to": [
-    "humanoid_hero"
+    "humanoid_hero",
+    "humanoid_front_pilot"
   ],
   "slot": "shield_off",
   "requires_anchors": [
@@ -27,7 +28,8 @@
       ]
     }
   },
-  "geometry": [
+  "geometry": {
+    "humanoid_hero": [
     {
       "anchor": "hand_l",
       "layer": "held",
@@ -58,7 +60,13 @@
       "h": 2,
       "fill": "gold.light"
     }
-  ],
+    ],
+    "humanoid_front_pilot": [
+      { "anchor": "hand_l", "layer": "held", "shape": "ellipse", "x": "-half($size*$body_height//48)", "y": "-half($size*$body_height//48)", "w": "max(3,$size*$body_height//48)", "h": "max(3,$size*$body_height//48)", "fill": "$color.base" },
+      { "anchor": "hand_l", "layer": "held", "shape": "ellipse", "x": "-half($size*$body_height//48)+1", "y": "-half($size*$body_height//48)+1", "w": "max(1,$size*$body_height//48-2)", "h": "max(1,$size*$body_height//48-2)", "fill": "$color.shadow" },
+      { "anchor": "hand_l", "layer": "held", "shape": "rect", "x": "-1", "y": "-1", "w": "2", "h": "2", "fill": "gold.light" }
+    ]
+  },
   "examples": [
     {},
     {

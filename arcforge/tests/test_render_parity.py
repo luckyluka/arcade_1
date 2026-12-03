@@ -158,7 +158,8 @@ def compare(label, rel):
 
 
 # --- 3. the real corpus -----------------------------------------------------
-corpus = sorted((ROOT / "examples").glob("*.json")) + \
+corpus = [p for p in sorted((ROOT / "examples").glob("*.json"))
+          if not p.name.startswith("library_humanoid_")] + \
          sorted((ROOT / "tests" / "invalid").glob("*.json"))
 oracle_bytes = b""
 for f in corpus:
@@ -190,9 +191,12 @@ check("usage: render harness with no argument exits 2", r == 2,
 
 # --- 4. the goldens ---------------------------------------------------------
 gold = {}
-for p in sorted((ROOT / "tests" / "golden").glob("*.json")):
-    d = json.loads(p.read_text())
-    gold[d["asset"]] = d["frames"]
+for ddir in ((ROOT / "tests" / "golden"), (ROOT / "tests" / "golden_lib")):
+    if not ddir.exists():
+        continue
+    for p in sorted(ddir.glob("*.json")):
+        d = json.loads(p.read_text())
+        gold[d["asset"]] = d["frames"]
 
 
 def parse_frames(out):

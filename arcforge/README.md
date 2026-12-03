@@ -47,3 +47,7 @@ AGENTS.md    rules for AI coding agents working in this repo
 
 ## Reading order
 FEASIBILITY → LANGUAGE → RECIPES → ARCHITECTURE → AI_INTERFACE → ROADMAP.
+
+For a human artist or designer, start with
+[HUMAN_GUIDE.md](docs/HUMAN_GUIDE.md), then use the recipe and rig references
+as needed.

@@ -1,0 +1,15 @@
+{
+  "asset": "library.humanoid.heroic",
+  "frames": {
+    "base/0": "7e2f17f1d7fc1861f77d8703aa8cbae911ccdc830a9f1ead8464d95d9e8943b3",
+    "idle/0": "7e2f17f1d7fc1861f77d8703aa8cbae911ccdc830a9f1ead8464d95d9e8943b3",
+    "idle/1": "dd01dc63d7e3bb4c942399cd9090051b87ff8de909268e8dca6fb5882517b246",
+    "walk/0": "7e2f17f1d7fc1861f77d8703aa8cbae911ccdc830a9f1ead8464d95d9e8943b3",
+    "walk/1": "0a36dd425b87cefba36518ebd63ae356feab4361561ec5c5cc93a0f6df093eaf",
+    "walk/2": "7e2f17f1d7fc1861f77d8703aa8cbae911ccdc830a9f1ead8464d95d9e8943b3",
+    "walk/3": "638acf796237d754662661297fd42a514abf8b8d4785a44060f4291c059ccc2f",
+    "attack/0": "279009a359b4b595aaa62c36a5f56ea09b48c655d7e828517e5780c207ebb470",
+    "attack/1": "6f991c0c9de9cb95021bb3caaa46511616803a3cbc20607f9be1f56b2555fa96",
+    "attack/2": "30a38f1194c7f1677082d820f1d42ccf7eeb0f517e8610c97911c2ab8b744057"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "arcforge": "2.1",
+  "asset": {
+    "id": "library.humanoid.stocky",
+    "type": "character",
+    "version": "1.0.0",
+    "description": "L1 humanoid pilot, stocky proportion preset."
+  },
+  "target": { "profile": "arcade1-draft", "canvas": [56, 56] },
+  "style_pack": "platformer_24",
+  "archetype": { "name": "humanoid_front_pilot", "params": { "armor_ramp": "gold", "skin_ramp": "skin" }, "size": { "body_height": 48 } },
+  "features": [
+    { "recipe": "hat_wizard", "params": { "color": "blue", "height": 6 } },
+    "cape_torn",
+    "boots_heavy",
+    "shoulder_armor_heavy",
+    { "recipe": "axe_simple", "params": { "handle": 7, "head_w": 8 } }
+  ],
+  "animations": {
+    "idle": { "template": "idle_breathe" },
+    "walk": { "template": "walk_cycle" },
+    "attack": { "template": "attack_slash" }
+  },
+  "tests": [
+    { "assert": "dimensions", "expected": [56, 56] },
+    { "assert": "palette_size", "max": 24 },
+    { "assert": "bbox_margin", "min": 0 },
+    { "assert": "anchor_inside_canvas", "anchor": "headgear" },
+    { "assert": "anchor_inside_canvas", "anchor": "hand_l" },
+    { "assert": "anchor_inside_canvas", "anchor": "hand_r" },
+    { "assert": "root_stable", "max": 1 },
+    { "assert": "frame_count", "max": 16 }
+  ]
+}

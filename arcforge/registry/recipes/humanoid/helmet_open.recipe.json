@@ -4,7 +4,8 @@
   "category": "humanoid/head",
   "description": "Open helmet framing the face with a raised brow shell and side guards.",
   "applies_to": [
-    "humanoid_hero"
+    "humanoid_hero",
+    "humanoid_front_pilot"
   ],
   "slot": "head_gear",
   "requires_anchors": [
@@ -26,7 +27,8 @@
       "default": false
     }
   },
-  "geometry": [
+  "geometry": {
+    "humanoid_hero": [
     {
       "anchor": "head_center",
       "layer": "armor",
@@ -88,7 +90,16 @@
       "fill": "$visor.base",
       "when": "$crest"
     }
-  ],
+    ],
+    "humanoid_front_pilot": [
+      { "anchor": "headgear", "layer": "armor", "shape": "rect", "x": "-half($pilot_head_w)", "y": "-half($head_h)", "w": "$pilot_head_w", "h": "max(2, half($head_h))", "fill": "$armor_ramp.base" },
+      { "anchor": "headgear", "layer": "armor", "shape": "rect", "x": "-half($pilot_head_w)", "y": "-half($head_h)", "w": "max(2, $u)", "h": "$head_h", "fill": "$armor_ramp.shadow" },
+      { "anchor": "headgear", "layer": "armor", "shape": "rect", "x": "half($pilot_head_w)-max(2,$u)", "y": "-half($head_h)", "w": "max(2, $u)", "h": "$head_h", "fill": "$armor_ramp.shadow" },
+      { "anchor": "headgear", "layer": "foreground", "shape": "rect", "x": "-half($pilot_head_w)+1", "y": "-half($head_h)+1", "w": "max(2, $pilot_head_w-2)", "h": "1", "fill": "$armor_ramp.light" },
+      { "anchor": "headgear", "layer": "foreground", "shape": "rect", "x": "-half($pilot_head_w)+1", "y": "-half($head_h)", "w": "$pilot_head_w-2", "h": "1", "fill": "$visor.light" },
+      { "anchor": "headgear", "layer": "foreground", "shape": "rect", "x": "-half($u)", "y": "-max(1,half($head_h)-2)", "w": "2*half($u)+1", "h": "max(1,$u)", "fill": "$visor.base", "when": "$crest" }
+    ]
+  },
   "examples": [
     {},
     {

@@ -18,12 +18,20 @@ def check(name, ok, detail=""):
     print(f"{'PASS' if ok else 'FAIL'}  {name} {detail}")
     fails += 0 if ok else 1
 
+# L1: the humanoid front pilot and fixed-seed combination gates.
+p = subprocess.run([sys.executable, str(ROOT / "tests" / "test_l1_pilot.py")],
+                   capture_output=True, text=True)
+check("L1 humanoid front pilot (CARD-L1)", p.returncode == 0,
+      "" if p.returncode == 0 else (p.stdout + p.stderr)[-600:])
+
 rc, r = run("lint")
 check("registry lint", r["status"] == "PASS", "" if r["status"] == "PASS" else json.dumps(r["diagnostics"])[:300])
 for ex in sorted((ROOT / "examples").glob("*.json")):
     rc, r = run("test", ex)
     check(f"example assertions ({ex.name})", r["status"] == "PASS",
           "" if r["status"] == "PASS" else json.dumps(r["diagnostics"])[:300])
+    if ex.name.startswith("library_humanoid_"):
+        continue
     rc, r = run("golden", ex)
     check(f"example golden hashes ({ex.name})", r["status"] == "PASS",
           "" if r["status"] == "PASS" else json.dumps(r["diagnostics"])[:300])

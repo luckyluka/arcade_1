@@ -4,7 +4,8 @@
   "category": "humanoid/weapon",
   "description": "Simple steel sword with a straight blade, guard and grip; no glow.",
   "applies_to": [
-    "humanoid_hero"
+    "humanoid_hero",
+    "humanoid_front_pilot"
   ],
   "slot": "weapon_main",
   "requires_anchors": [
@@ -30,7 +31,8 @@
       "default": 0
     }
   },
-  "geometry": [
+  "geometry": {
+    "humanoid_hero": [
     {
       "anchor": "hand_r",
       "layer": "held",
@@ -75,7 +77,14 @@
       "h": 3,
       "fill": "steel.shadow"
     }
-  ],
+    ],
+    "humanoid_front_pilot": [
+      { "anchor": "hand_r", "layer": "held", "shape": "rect", "x": "-half($thickness)", "y": "-4-$length*$body_height//48", "w": "$thickness", "h": "$length*$body_height//48", "fill": "steel.base" },
+      { "anchor": "hand_r", "layer": "held", "shape": "rect", "x": "0", "y": "-4-$length*$body_height//48", "w": "1", "h": "$length*$body_height//48", "fill": "steel.light", "when": "$thickness >= 2" },
+      { "anchor": "hand_r", "layer": "held", "shape": "rect", "x": "-4", "y": "-4", "w": "8", "h": "2", "fill": "gold.base" },
+      { "anchor": "hand_r", "layer": "held", "shape": "rect", "x": "-1", "y": "-2", "w": "3", "h": "3", "fill": "steel.shadow" }
+    ]
+  },
   "examples": [
     {},
     {

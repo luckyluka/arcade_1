@@ -3,89 +3,26 @@
   "version": "1.0.0",
   "category": "humanoid/back",
   "description": "Short cape with a straight hem, tucked behind the torso.",
-  "applies_to": [
-    "humanoid_hero"
-  ],
+  "applies_to": ["humanoid_hero", "humanoid_front_pilot"],
   "slot": "back_gear",
-  "requires_anchors": [
-    "back"
-  ],
+  "requires_anchors": ["back"],
   "parameters": {
-    "color": {
-      "type": "ramp",
-      "default": "red",
-      "allow": [
-        "red",
-        "blue",
-        "gold"
-      ]
-    },
-    "length": {
-      "type": "int",
-      "min": 6,
-      "max": 10,
-      "default": 8
-    }
+    "color": { "type": "ramp", "default": "red", "allow": ["red", "blue", "gold"] },
+    "length": { "type": "int", "min": 6, "max": 10, "default": 8 }
   },
-  "geometry": [
-    {
-      "anchor": "back",
-      "layer": "back",
-      "shape": "poly",
-      "points": [
-        [
-          -11,
-          -1
-        ],
-        [
-          11,
-          -1
-        ],
-        [
-          12,
-          3
-        ],
-        [
-          12,
-          "$length"
-        ],
-        [
-          -12,
-          "$length"
-        ],
-        [
-          -12,
-          3
-        ]
-      ],
-      "fill": "$color.base"
-    },
-    {
-      "anchor": "back",
-      "layer": "back",
-      "shape": "rect",
-      "x": -11,
-      "y": 2,
-      "w": 2,
-      "h": "$length-2",
-      "fill": "$color.shadow"
-    },
-    {
-      "anchor": "back",
-      "layer": "back",
-      "shape": "rect",
-      "x": 9,
-      "y": 0,
-      "w": 2,
-      "h": 2,
-      "fill": "$color.light"
-    }
-  ],
+  "geometry": {
+    "humanoid_hero": [
+      { "anchor": "back", "layer": "back", "shape": "poly", "points": [[-11,-1],[11,-1],[12,3],[12,"$length"],[-12,"$length"],[-12,3]], "fill": "$color.base" },
+      { "anchor": "back", "layer": "back", "shape": "rect", "x": -11, "y": 2, "w": 2, "h": "$length-2", "fill": "$color.shadow" },
+      { "anchor": "back", "layer": "back", "shape": "rect", "x": 9, "y": 0, "w": 2, "h": 2, "fill": "$color.light" }
+    ],
+    "humanoid_front_pilot": [
+      { "anchor": "back", "layer": "back", "shape": "poly", "points": [["-$torso_w//2-2","-2"],["$torso_w//2+2","-2"],["$torso_w//2+4","$length*$body_height//48"],["-$torso_w//2-4","$length*$body_height//48"]], "fill": "$color.base" },
+      { "anchor": "back", "layer": "back", "shape": "rect", "x": "-half($torso_w)-3", "y": "-1", "w": "2", "h": "max(1,$length*$body_height//48-2)", "fill": "$color.shadow" }
+    ]
+  },
   "examples": [
     {},
-    {
-      "color": "blue",
-      "length": 10
-    }
+    { "color": "blue", "length": 10 }
   ]
 }

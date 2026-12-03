@@ -4,7 +4,8 @@
   "category": "humanoid/back",
   "description": "Small square backpack mounted behind the torso with a top flap.",
   "applies_to": [
-    "humanoid_hero"
+    "humanoid_hero",
+    "humanoid_front_pilot"
   ],
   "slot": "back_gear",
   "requires_anchors": [
@@ -24,7 +25,8 @@
       "default": 7
     }
   },
-  "geometry": [
+  "geometry": {
+    "humanoid_hero": [
     {
       "anchor": "back",
       "layer": "back",
@@ -55,7 +57,13 @@
       "h": 2,
       "fill": "$armor_ramp.base"
     }
-  ],
+    ],
+    "humanoid_front_pilot": [
+      { "anchor": "back", "layer": "back", "shape": "rect", "x": "-$width", "y": "-$height//2", "w": "$width", "h": "$height", "fill": "$armor_ramp.shadow" },
+      { "anchor": "back", "layer": "back", "shape": "rect", "x": "-$width+1", "y": "-$height//2", "w": "max(2,$width-2)", "h": "1", "fill": "$armor_ramp.light" },
+      { "anchor": "back", "layer": "back", "shape": "rect", "x": "-$width", "y": "-$height//2", "w": "$width", "h": "2", "fill": "$armor_ramp.base" }
+    ]
+  },
   "examples": [
     {},
     {

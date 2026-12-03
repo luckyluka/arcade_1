@@ -2,10 +2,12 @@ PY ?= python3
 TOOL = $(PY) tools/arcforge_ref.py
 EX = examples/hero.iron_knight.json
 
-.PHONY: check lint test golden render list spec-check
+.PHONY: check check-slow lint test golden render list spec-check
 check:
 	$(PY) tests/run_tests.py
 	$(PY) tests/check_rigs.py
+check-slow:
+	$(PY) tests/test_l1_pilot.py --slow
 spec-check:
 	$(PY) spec-next/check_spec.py
 lint:

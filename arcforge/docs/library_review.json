@@ -1,0 +1,65 @@
+{
+  "card": "CARD-L1",
+  "body_plan": "humanoid_front_pilot",
+  "seed": 4107,
+  "combination_count": 36,
+  "metrics": {
+    "reuse_rate": "15/15 pilot-relevant humanoid recipe files reused; 0 new recipe files",
+    "rounds_per_block": "not instrumented in L1",
+    "time_per_block": "not instrumented in L1",
+    "first_try_pass_rate": "not instrumented in L1",
+    "gate_status": "fast PASS; slow PASS",
+    "clipping_errors": 0,
+    "combination_failures": 0,
+    "registry_list_load": {
+      "baseline_median_s": 0.011930,
+      "l1_median_s": 0.016728,
+      "l1_mean_s": 0.016660,
+      "l1_max_s": 0.022508,
+      "threshold_median_s": 0.023860
+    }
+  },
+  "proportions": [
+    {
+      "name": "chibi",
+      "body_height": 24,
+      "review_status": "pending",
+      "reviewer": null
+    },
+    {
+      "name": "heroic",
+      "body_height": 36,
+      "review_status": "pending",
+      "reviewer": null
+    },
+    {
+      "name": "stocky",
+      "body_height": 48,
+      "review_status": "pending",
+      "reviewer": null
+    }
+  ],
+  "blocks": [
+    {"name": "helmet_closed", "family": "headgear", "review_status": "pending"},
+    {"name": "helmet_open", "family": "headgear", "review_status": "pending"},
+    {"name": "hair_short", "family": "headgear", "review_status": "pending"},
+    {"name": "hat_wizard", "family": "headgear", "review_status": "pending"},
+    {"name": "shoulder_armor_light", "family": "armor", "review_status": "pending"},
+    {"name": "shoulder_armor_heavy", "family": "armor", "review_status": "pending"},
+    {"name": "backpack_small", "family": "accessory", "review_status": "pending"},
+    {"name": "boots_heavy", "family": "feet", "review_status": "pending"},
+    {"name": "boots_light", "family": "feet", "review_status": "pending"},
+    {"name": "cape_short", "family": "back", "review_status": "pending"},
+    {"name": "cape_torn", "family": "back", "review_status": "pending"},
+    {"name": "shield_round", "family": "defense", "review_status": "pending"},
+    {"name": "sword_plain", "family": "weapon", "review_status": "pending"},
+    {"name": "axe_simple", "family": "weapon", "review_status": "pending"},
+    {"name": "energy_sword", "family": "weapon", "review_status": "pending"}
+  ],
+  "judgment": "No automated taste judgment is recorded. Owner/designer acceptance is pending.",
+  "contact_sheets": [
+    "out/sweep/humanoid_front_pilot.contact_sheet.png",
+    "out/library/l1_parts_3x15.png",
+    "out/library/l1_combinations_seed4107.png"
+  ]
+}

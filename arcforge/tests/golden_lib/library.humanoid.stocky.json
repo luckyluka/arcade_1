@@ -1,0 +1,15 @@
+{
+  "asset": "library.humanoid.stocky",
+  "frames": {
+    "base/0": "a54ea7db6a087e51bf0e3939e3f1931efee740eff9745351679e6c5b68a84c82",
+    "idle/0": "a54ea7db6a087e51bf0e3939e3f1931efee740eff9745351679e6c5b68a84c82",
+    "idle/1": "a4fb2cd7f089abfe88e89b1bd20f503c789497d060e602ffa8b32ee10726c7f7",
+    "walk/0": "a54ea7db6a087e51bf0e3939e3f1931efee740eff9745351679e6c5b68a84c82",
+    "walk/1": "8280a779d584e66e0b78dfe6d2f602ee698564dd67effbc060b7dbba179ae805",
+    "walk/2": "a54ea7db6a087e51bf0e3939e3f1931efee740eff9745351679e6c5b68a84c82",
+    "walk/3": "e9a1eeab165a74732b1cf0fef72eee59faba0809e05506c5a821751e6593b487",
+    "attack/0": "dfef1b68db770a561b05bbf7e173e828a72af84308549f55041f964dc51760bd",
+    "attack/1": "6ec35e6b618a71d8c702b40a17d64bda402a0f891f45600bce113505b5fe2b71",
+    "attack/2": "a18801efbd9e504a34310d3f461f1b3c0e255f8f75fe0f232453ab58256cf57a"
+  }
+}

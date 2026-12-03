@@ -1,0 +1,164 @@
+{
+  "archetype": "humanoid_front_pilot",
+  "version": "1.0.0",
+  "description": "Reusable front-view humanoid pilot body plan: neck, shoulders, separate hands and feet, three proportions, and canonical body-part anchors.",
+  "view": "front",
+  "canvas": {
+    "default": [56, 56],
+    "supported": [[56, 56]]
+  },
+  "params": {
+    "armor_ramp": { "type": "ramp", "default": "steel", "allow": ["steel", "blue", "gold", "red"] },
+    "skin_ramp": { "type": "ramp", "default": "skin", "allow": ["skin"] }
+  },
+  "layers": ["back", "body", "armor", "held", "foreground", "fx"],
+  "symmetric": false,
+  "size": {
+    "body_height": { "min": 16, "max": 48, "default": 32 }
+  },
+  "classes": [
+    { "name": "chibi", "max": 24 },
+    { "name": "heroic", "max": 36 },
+    { "name": "stocky", "max": 48 }
+  ],
+  "proportions": {
+    "chibi": { "p_head": 38 },
+    "heroic": { "p_head": 30 },
+    "stocky": { "p_head": 24 }
+  },
+  "metrics": [
+    ["u", "$body_height // 16"],
+    ["head_h", "max(4, ($body_height * $p_head + 50) // 100)"],
+    ["leg_h", "max(4, ($body_height * 30 + 50) // 100)"],
+    ["torso_h", "$body_height - $head_h - $leg_h"],
+    ["torso_w", "odd(($body_height * 55 + 50) // 100)"],
+    ["pilot_head_w", "odd(($body_height * 48 + 50) // 100)"],
+    ["leg_w", "max(2, ($body_height * 18 + 50) // 100)"],
+    ["arm_w", "max(2, ($body_height * 14 + 50) // 100)"],
+    ["shoulder_w", "$torso_w + 2 * $arm_w"],
+    ["neck_w", "odd(max(1, $pilot_head_w // 3))"],
+    ["neck_h", "max(2, $body_height // 18)"],
+    ["gap", "max(2, 2 * half($leg_w) + 1)"],
+    ["half_t", "half($torso_w)"],
+    ["half_h", "half($pilot_head_w)"],
+    ["cx", "half($W)"],
+    ["foot_y", "$H - 1"],
+    ["leg_top", "$foot_y - $leg_h + 1"],
+    ["torso_bot", "$leg_top"],
+    ["torso_top", "$torso_bot - $torso_h"],
+    ["neck_top", "$torso_top - $neck_h"],
+    ["head_top", "$neck_top - $head_h"],
+    ["hand_h", "max(2, $body_height // 12)"],
+    ["arm_h", "max(4, $torso_h)"],
+    ["leg_l_x", "$cx - half($gap) - $leg_w"],
+    ["leg_r_x", "$cx + half($gap)"],
+    ["arm_l_x", "$cx - $half_t - $arm_w - 1"],
+    ["arm_r_x", "$cx + $half_t + 2"],
+    ["neck_x", "$cx - half($neck_w)"],
+    ["head_x", "$cx - $half_h"]
+  ],
+  "min_cell": [
+    "$shoulder_w + 8",
+    "$body_height + 8"
+  ],
+  "parts": {
+    "root": { "shapes": [] },
+    "leg_l": {
+      "shapes": [
+        { "shape": "rect", "layer": "body", "x": "$leg_l_x", "y": "$leg_top", "w": "$leg_w", "h": "$leg_h", "fill": "$armor_ramp.base" }
+      ]
+    },
+    "leg_r": {
+      "shapes": [
+        { "shape": "rect", "layer": "body", "x": "$leg_r_x", "y": "$leg_top", "w": "$leg_w", "h": "$leg_h", "fill": "$armor_ramp.base" }
+      ]
+    },
+    "torso": {
+      "shapes": [
+        { "shape": "rect", "layer": "body", "x": "$cx - $half_t", "y": "$torso_top", "w": "$torso_w", "h": "$torso_h", "fill": "$armor_ramp.base" },
+        { "shape": "rect", "layer": "armor", "x": "$cx - $half_t", "y": "$torso_bot - max(2, $u)", "w": "$torso_w", "h": "max(2, $u)", "fill": "$armor_ramp.shadow" }
+      ]
+    },
+    "neck": {
+      "shapes": [
+        { "shape": "rect", "layer": "body", "x": "$neck_x", "y": "$neck_top", "w": "$neck_w", "h": "$neck_h", "fill": "$skin_ramp.base" }
+      ]
+    },
+    "shoulder_l": {
+      "shapes": [
+        { "shape": "ellipse", "layer": "armor", "x": "$cx - half($shoulder_w)", "y": "$torso_top", "w": "$arm_w + 2", "h": "$arm_w + 2", "fill": "$armor_ramp.base" }
+      ]
+    },
+    "shoulder_r": {
+      "shapes": [
+        { "shape": "ellipse", "layer": "armor", "x": "$cx + half($shoulder_w) - $arm_w - 1", "y": "$torso_top", "w": "$arm_w + 2", "h": "$arm_w + 2", "fill": "$armor_ramp.base" }
+      ]
+    },
+    "arm_l": {
+      "shapes": [
+        { "shape": "rect", "layer": "body", "x": "$arm_l_x", "y": "$torso_top + 1", "w": "$arm_w", "h": "$arm_h - $hand_h", "fill": "$armor_ramp.base" },
+        { "shape": "rect", "layer": "body", "x": "$arm_l_x", "y": "$torso_top + $arm_h - $hand_h", "w": "$arm_w", "h": "$hand_h", "fill": "$skin_ramp.base" }
+      ]
+    },
+    "arm_r": {
+      "shapes": [
+        { "shape": "rect", "layer": "body", "x": "$arm_r_x", "y": "$torso_top + 1", "w": "$arm_w", "h": "$arm_h - $hand_h", "fill": "$armor_ramp.base" },
+        { "shape": "rect", "layer": "body", "x": "$arm_r_x", "y": "$torso_top + $arm_h - $hand_h", "w": "$arm_w", "h": "$hand_h", "fill": "$skin_ramp.base" }
+      ]
+    },
+    "head": {
+      "shapes": [
+        { "shape": "ellipse", "layer": "body", "x": "$head_x", "y": "$head_top", "w": "$pilot_head_w", "h": "$head_h", "fill": "$skin_ramp.base" },
+        { "shape": "rect", "layer": "foreground", "x": "$cx - 1", "y": "$head_top + half($head_h)", "w": "1", "h": "1", "fill": "outline" },
+        { "shape": "rect", "layer": "foreground", "x": "$cx + 1", "y": "$head_top + half($head_h)", "w": "1", "h": "1", "fill": "outline" }
+      ]
+    }
+  },
+  "anchors": {
+    "origin": { "part": "root", "at": ["$cx", "$foot_y"] },
+    "head": { "part": "head", "at": ["$cx", "$head_top + half($head_h)"] },
+    "head_center": { "part": "head", "at": ["$cx", "$head_top + half($head_h)"] },
+    "headgear": { "part": "head", "at": ["$cx", "$head_top"] },
+    "head_top": { "part": "head", "at": ["$cx", "$head_top"] },
+    "neck": { "part": "neck", "at": ["$cx", "$neck_top"] },
+    "shoulder_l": { "part": "shoulder_l", "at": ["$cx - half($shoulder_w)", "$torso_top"] },
+    "shoulder_r": { "part": "shoulder_r", "at": ["$cx + half($shoulder_w)", "$torso_top"] },
+    "hand_l": { "part": "arm_l", "at": ["$arm_l_x + half($arm_w)", "$torso_top + $arm_h - 1"] },
+    "hand_r": { "part": "arm_r", "at": ["$arm_r_x + half($arm_w)", "$torso_top + $arm_h - 1"] },
+    "foot_l": { "part": "leg_l", "at": ["$leg_l_x + half($leg_w)", "$foot_y"] },
+    "foot_r": { "part": "leg_r", "at": ["$leg_r_x + half($leg_w)", "$foot_y"] },
+    "hip": { "part": "torso", "at": ["$cx", "$torso_bot"] },
+    "back": { "part": "torso", "at": ["$cx", "$torso_top + half($torso_h)"] }
+  },
+  "animations": {
+    "idle_breathe": {
+      "fps": 4,
+      "loop": true,
+      "frames": [
+        { "offsets": {} },
+        { "offsets": { "torso": [0, 1], "neck": [0, 1], "head": [0, 1], "shoulder_l": [0, 1], "shoulder_r": [0, 1], "arm_l": [0, 1], "arm_r": [0, 1] } }
+      ]
+    },
+    "walk_cycle": {
+      "fps": 8,
+      "loop": true,
+      "frames": [
+        { "offsets": {} },
+        { "offsets": { "leg_l": [0, -1], "torso": [0, 1], "neck": [0, 1], "head": [0, 1] } },
+        { "offsets": {} },
+        { "offsets": { "leg_r": [0, -1], "torso": [0, 1], "neck": [0, 1], "head": [0, 1] } }
+      ]
+    },
+    "attack_slash": {
+      "fps": 10,
+      "loop": false,
+      "phases": ["anticipation", "strike", "follow_through"],
+      "hit_frames": [1],
+      "frames": [
+        { "offsets": { "arm_r": [0, -2] } },
+        { "offsets": { "arm_r": [0, 3], "torso": [1, 0], "head": [1, 0] } },
+        { "offsets": { "arm_r": [0, 1] } }
+      ]
+    }
+  }
+}

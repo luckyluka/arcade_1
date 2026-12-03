@@ -3,90 +3,23 @@
   "version": "1.0.0",
   "category": "humanoid/back",
   "description": "Cape hanging behind the body with a jagged torn hem.",
-  "applies_to": [
-    "humanoid_hero"
-  ],
+  "applies_to": ["humanoid_hero", "humanoid_front_pilot"],
   "slot": "back_gear",
-  "requires_anchors": [
-    "back"
-  ],
+  "requires_anchors": ["back"],
   "parameters": {
-    "color": {
-      "type": "ramp",
-      "default": "red",
-      "allow": [
-        "red",
-        "blue",
-        "gold"
-      ]
-    },
-    "length": {
-      "type": "int",
-      "min": 8,
-      "max": 15,
-      "default": 14,
-      "unit": "px"
-    }
+    "color": { "type": "ramp", "default": "red", "allow": ["red", "blue", "gold"] },
+    "length": { "type": "int", "min": 8, "max": 15, "default": 14, "unit": "px" }
   },
-  "geometry": [
-    {
-      "anchor": "back",
-      "layer": "back",
-      "shape": "poly",
-      "points": [
-        [
-          -9,
-          -1
-        ],
-        [
-          9,
-          -1
-        ],
-        [
-          13,
-          3
-        ],
-        [
-          13,
-          "$length"
-        ],
-        [
-          9,
-          "$length-3"
-        ],
-        [
-          5,
-          "$length"
-        ],
-        [
-          0,
-          "$length-3"
-        ],
-        [
-          -5,
-          "$length"
-        ],
-        [
-          -9,
-          "$length-3"
-        ],
-        [
-          -13,
-          "$length"
-        ],
-        [
-          -13,
-          3
-        ]
-      ],
-      "fill": "$color.base"
-    }
-  ],
+  "geometry": {
+    "humanoid_hero": [
+      { "anchor": "back", "layer": "back", "shape": "poly", "points": [[-9,-1],[9,-1],[13,3],[13,"$length"],[9,"$length-3"],[5,"$length"],[0,"$length-3"],[-5,"$length"],[-9,"$length-3"],[-13,"$length"],[-13,3]], "fill": "$color.base" }
+    ],
+    "humanoid_front_pilot": [
+      { "anchor": "back", "layer": "back", "shape": "poly", "points": [["-$torso_w//2","-2"],["$torso_w//2","-2"],["$torso_w//2+4","$length*$body_height//48"],["half($torso_w)","$length*$body_height//48-3"],["0","$length*$body_height//48"],["-half($torso_w)","$length*$body_height//48-3"],["-$torso_w//2-4","$length*$body_height//48"]], "fill": "$color.base" }
+    ]
+  },
   "examples": [
     {},
-    {
-      "length": 8,
-      "color": "gold"
-    }
+    { "length": 8, "color": "gold" }
   ]
 }
