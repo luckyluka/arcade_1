@@ -9,6 +9,7 @@ programs/build/
 
 # Test executables (built by the make test-* targets)
 /build/
+/out/
 
 # Python bytecode left by running tools/*.py in tests
 __pycache__/

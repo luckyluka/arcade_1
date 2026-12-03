@@ -68,11 +68,12 @@ before changing anything:
 3. [docs/SDK.md](docs/SDK.md) — the developer CLI
 4. [docs/GAME_DEV_GUIDE.md](docs/GAME_DEV_GUIDE.md) — how to create games
 5. [docs/CHEATSHEET.md](docs/CHEATSHEET.md) — quick guest API reference
-6. `arcforge/docs/` — how assets are authored (ArcForge)
-7. [docs/ROADMAP.md](docs/ROADMAP.md) — what comes next
-8. [docs/PROGRESS.md](docs/PROGRESS.md) — where the project is now
-9. [docs/experiments/](docs/experiments/) — what was explored and learned
-10. [docs/archive/](docs/archive/) — historical material (never supersedes
+6. [docs/AMBIENT_WORLD.md](docs/AMBIENT_WORLD.md) — deterministic ambient-world generation
+7. `arcforge/docs/` — how assets are authored (ArcForge)
+8. [docs/ROADMAP.md](docs/ROADMAP.md) — what comes next
+9. [docs/PROGRESS.md](docs/PROGRESS.md) — where the project is now
+10. [docs/experiments/](docs/experiments/) — what was explored and learned
+11. [docs/archive/](docs/archive/) — historical material (never supersedes
     the docs above)
 
 ## What is experimental?

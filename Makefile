@@ -53,6 +53,10 @@ GUEST_BINS    := $(addprefix $(GUEST_BUILD)/,$(addsuffix .bin,$(GUEST_PROGS)))
 # Since M17 every guest is also packaged into a proper .arc1 game image.
 GUEST_ARCS    := $(addprefix $(GUEST_BUILD)/,$(addsuffix .arc1,$(GUEST_PROGS)))
 
+AMBIENT_SEED ?= 4107
+AMBIENT_FRAMES ?= 3600
+AMBIENT_WORLD_DIR := out/rainy_village-$(AMBIENT_SEED)
+
 # --- Golden ROM directory (Task A, steps 3-6) -------------------------------
 # The four game tests take their guest image from $(ARC1_ROM_DIR), which
 # defaults to the freshly built guest directory (unchanged behaviour).
@@ -159,7 +163,7 @@ CHECK_TARGETS := test test-input test-square test-beep test-machine \
         test-shmup test-brickstorm test-skydescent test-neontap \
         test-agents-md test-art-palettes test-art-canvas test-art-pixmap \
         test-art-rig test-art-ingest test-art-qa test-art-faces \
-        test-doc-gaps test-hd-default test-audio-wav
+        test-doc-gaps test-hd-default test-audio-wav test-rainy-village
 
 all: $(TARGET)
 
@@ -645,6 +649,34 @@ $(GUEST_BUILD)/map_demo.bin: $(GUEST_BUILD)/map_demo.elf
 
 $(GUEST_BUILD)/map_demo.arc1: $(GUEST_BUILD)/map_demo.bin $(TESTDIR)/packarc1
 	$(TESTDIR)/packarc1 $< $@
+
+# --- Rainy Pixel Village ambient world ------------------------------------
+# Host-side generation owns the seed/spec/manifest. The guest consumes the
+# generated header and cached walkdemo-sheet asset. The host never recompiles
+# sprites per frame.
+.PHONY: rainy-village rainy-village-world test-rainy-village
+
+rainy-village-world:
+	python3 tools/ambient_world.py generate --seed $(AMBIENT_SEED) --frames $(AMBIENT_FRAMES) --out $(AMBIENT_WORLD_DIR)
+
+$(AMBIENT_WORLD_DIR)/rainy_village_world.h:
+	python3 tools/ambient_world.py generate --seed $(AMBIENT_SEED) --frames $(AMBIENT_FRAMES) --out $(AMBIENT_WORLD_DIR)
+
+$(GUEST_BUILD)/rainy_village.elf: programs/ambient/rainy_village.c $(AMBIENT_WORLD_DIR)/rainy_village_world.h programs/experimental/walkdemo_sheet.h programs/asset.h programs/arcade1.h programs/crt0.S programs/link.ld
+	@mkdir -p $(GUEST_BUILD)
+	$(RISCV_GCC) $(GUEST_CFLAGS) -I$(AMBIENT_WORLD_DIR) -Iprograms/experimental -Iprograms -T programs/link.ld -o $@ programs/crt0.S $<
+
+$(GUEST_BUILD)/rainy_village.bin: $(GUEST_BUILD)/rainy_village.elf
+	$(RISCV_OBJCOPY) -O binary $< $@
+
+$(GUEST_BUILD)/rainy_village.arc1: $(GUEST_BUILD)/rainy_village.bin $(TESTDIR)/packarc1
+	$(TESTDIR)/packarc1 $< $@
+
+rainy-village: $(CLI_BIN) $(GUEST_BUILD)/rainy_village.arc1
+	@echo "rainy-village: seed=$(AMBIENT_SEED) frames=$(AMBIENT_FRAMES) world=$(AMBIENT_WORLD_DIR)"
+
+test-rainy-village: $(CLI_BIN) $(GUEST_BUILD)/rainy_village.arc1
+	sh tests/test_rainy_village.sh $(CLI_BIN) $(GUEST_BUILD) $(AMBIENT_SEED) $(AMBIENT_WORLD_DIR)
 
 # `arcade1 build` is self-contained: the guest SDK (crt0.S, link.ld and the
 # headers) is compiled into the CLI as string literals in the generated

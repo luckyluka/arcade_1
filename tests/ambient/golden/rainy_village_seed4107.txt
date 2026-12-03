@@ -1,0 +1,5 @@
+world=rainy_village
+seed=4107
+frames=360
+final_state_hash=0x512DF684C41ED2EA
+final_fb_hash=0x4B0EAC61E9D14C3F
