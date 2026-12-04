@@ -6,16 +6,11 @@ This file is the map: what to read, what to trust, and the rules.
 
 ## Reading order
 
-1. **[GAME_DEV_GUIDE.md](docs/GAME_DEV_GUIDE.md)** — the workflow: build, run,
-   test, golden-lock. Start here.
-2. **[CHEATSHEET.md](docs/CHEATSHEET.md)** — the guest API: commands, formats,
-   coordinate spaces, the traps.
-3. **[SDK.md](docs/SDK.md)** — the `arcade1` CLI: run, build, test, golden,
-   inspect, info; the input-script and golden formats.
-4. **[SPEC.md](docs/SPEC.md)** — the machine contract: memory map, devices,
-   determinism, the frame protocol.
-5. **[PROGRESS.md](docs/PROGRESS.md)** — what is done; **[ROADMAP.md](docs/ROADMAP.md)**
-   — the work that is next (§0 binds).
+1. **[GAME_DEV_GUIDE.md](docs/GAME_DEV_GUIDE.md)** — workflow: build, run, test, golden-lock. Start here.
+2. **[CHEATSHEET.md](docs/CHEATSHEET.md)** — guest API: commands, formats, coordinate spaces, the traps.
+3. **[SDK.md](docs/SDK.md)** — the `arcade1` CLI: run, build, test, golden, inspect, info; input-script and golden formats.
+4. **[SPEC.md](docs/SPEC.md)** — machine contract: memory map, devices, determinism, frame protocol.
+5. **[PROGRESS.md](docs/PROGRESS.md)** — what is done; **[ROADMAP.md](docs/ROADMAP.md)** — next (§0 binds).
 
 ## The trust rule
 
@@ -75,6 +70,10 @@ They change only when a game's behaviour changes, in the commit that says why.
 `make check` — the whole regression (every test + 15 goldens); `make
 check-slow` — the 2 heavy goldens (neontap, skydescent); `make
 test-<name>` — one target. `make check` ≤ **500 s** — report overruns.
+
+**Before every push run `make check && make check-slow`** — nothing runs
+`check-slow` automatically (no CI, no hooks), so the neontap and skydescent
+golden diffs are gated only by this discipline (~3 min).
 
 A game's observable state must be a **file-scope global** (the tools read it
 by name) and everything **deterministic**.

@@ -103,7 +103,7 @@ nm_src        = $(if $(wildcard $(ARC1_ROM_DIR)/$(1).syms), \
         test-video test-gfx test-rom test-sprite test-tilemap test-scroll \
         test-platformer test-breakout test-tetris test-bench test-terrain \
         test-ray test-sandbox test-systems test-persist roms-update \
-        test-golden golden-update check test-frame-rules test-video-worst \
+        test-golden golden-update check _check test-frame-rules test-video-worst \
         test-video-palette test-video-sprite4 test-video-tilemap4 test-color \
         test-run test-info test-golden-cli test-pad-trace test-color-trunc \
         test-petalblade test-petalblade_rig test-agents-md test-art-palettes \
@@ -300,11 +300,18 @@ $(GUEST_BUILD)/probe_tm4_%.bin: $(PROBE_DIR)/probe_tm4.c programs/gfx.h programs
 	    -DCOLS=$(word 1,$(subst x, ,$*)) -DROWS=$(word 2,$(subst x, ,$*))
 	$(RISCV_OBJCOPY) -O binary $(GUEST_BUILD)/probe_tm4_$*.elf $@
 
-$(GUEST_BUILD)/probe_%.bin: $(PROBE_DIR)/probe_%.c programs/gfx.h programs/crt0.S programs/link.ld
+# REVIEW-1: split out of the .bin recipe below. probe_cmds.elf is named
+# directly by test-inspect-commands, and a side-effect file has no rule --
+# serial make masked that by building the .arc1 chain first, `make -j`
+# evaluates the prereqs concurrently and dies with "No rule to make target".
+# One writer per file now: .elf from this rule, .bin from the objcopy.
+$(GUEST_BUILD)/probe_%.elf: $(PROBE_DIR)/probe_%.c programs/gfx.h programs/crt0.S programs/link.ld
 	@mkdir -p $(GUEST_BUILD)
 	$(RISCV_GCC) $(GUEST_CFLAGS) -Iprograms -T programs/link.ld \
-	    -o $(GUEST_BUILD)/probe_$*.elf programs/crt0.S $<
-	$(RISCV_OBJCOPY) -O binary $(GUEST_BUILD)/probe_$*.elf $@
+	    -o $@ programs/crt0.S $<
+
+$(GUEST_BUILD)/probe_%.bin: $(GUEST_BUILD)/probe_%.elf
+	$(RISCV_OBJCOPY) -O binary $< $@
 
 # One test binary drives every probe image: boot each, run a few frames, and
 # count the painted pixels (tests/test_barrier.c).
@@ -1233,7 +1240,15 @@ GOLDEN_OUT := $(TESTDIR)/golden
 
 # `make check` (Task A step 6): everything — every test target plus the
 # golden per-frame comparison. Run this before pushing.
-check: $(CHECK_TARGETS)
+# REVIEW-1 gate health: the check targets are independent -- every shell
+# test writes to its own mktemp -d dir, no test script runs make, and each
+# C test compiles to its own build/test_* -- so the gate runs them in
+# parallel. CHECK_JOBS=1 restores the old serial run; coverage is identical
+# either way (the same 73 targets, same assertions).
+CHECK_JOBS ?= $(shell nproc 2>/dev/null || echo 4)
+check:
+	$(MAKE) -j$(CHECK_JOBS) _check
+_check: $(CHECK_TARGETS)
 	@echo "check: all tests + test-golden passed"
 
 # The slow lane: the two heavy golden sessions, same diff recipe as
