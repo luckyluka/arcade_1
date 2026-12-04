@@ -47,6 +47,53 @@ The transport frames, it never reformats:
 `tests/test_m52_mcp.py` pins the handshake bytes, the error matrix and
 every payload against the CLI's stdout, plain and under the sanitizers.
 
+### M5.2b: containment, limits, error text
+
+Three additions, all pinned by `tests/test_m52b_mcp_safety.py`:
+
+**`format: "path"` in `tools/list`.** A path-typed argument (the
+`COMMANDS[]` table's `af_path_kind`, M5.2b) carries `"format": "path"`
+immediately after its `"type"`:
+
+```json
+"asset": {"type": "string", "format": "path", "description": "path to the asset document"}
+```
+
+Marked: `validate.asset`, `render.asset`, `render.out`, `test.asset`,
+`golden.asset`, `patch.asset`, `patch.patchfile`, `sweep.path`. Nothing
+else carries the mark. The same flag is what drives the server's
+containment check, so a new tool's path argument cannot be forgotten.
+
+**`-32600 request line too long (limit 1 MiB)`.** A request line over
+`AF_MCP_MAX_LINE` (1 MiB) is answered with `id: null` and that message;
+the remainder of the line is discarded without being buffered and the
+**next** line is served normally. A line with no trailing newline at
+EOF behaves the same way. This is the only `-32600` message beyond
+`invalid request`.
+
+**The `text` of an `isError:true` result.** In order:
+
+1. if the CLI produced stdout, those bytes verbatim (unchanged rule 8);
+2. otherwise the **first line of the CLI's stderr** — where the CLI put
+   the reason (`usage: arcforge validate ASSET.json`,
+   `arcforge: golden: unreadable file`, …);
+3. otherwise `command failed with exit code <rc>`.
+
+Two server-generated refusals follow the same shape (they are the
+`text` of an `isError:true` result, never an error envelope):
+
+| when | text |
+|---|---|
+| a path argument resolves outside the MCP root | `path argument '<key>' resolves outside the MCP root: '<value>' (root: <root>) -- pass a path inside the root` |
+| an input file is over the limit | `file argument '<key>' is too large: <path> is <n> bytes (limit 4 MiB)` |
+| a derived write directory is outside the root | `cannot write <tool>'s output directory '<dir>': outside the MCP root (root: <root>)` |
+| a tool's stdout is over the limit | `tool output too large: <n> bytes exceeds the 4 MiB limit -- narrow the request` |
+
+Nothing is ever truncated: an over-limit file or output is refused, not
+cut. The three limits are `AF_MCP_MAX_LINE` (1 MiB), `AF_MCP_MAX_FILE`
+(4 MiB) and `AF_MCP_MAX_TEXT` (4 MiB), named together in `c/mcp.c` and
+documented in [`AI_INTERFACE.md`](AI_INTERFACE.md).
+
 ## Writer rules
 
 1. **Encoding.** Output is 7-bit ASCII. Every non-ASCII character is

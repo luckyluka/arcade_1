@@ -177,5 +177,16 @@ detail = "" if p.returncode == 0 else \
     "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
     or (p.stdout + p.stderr)[-600:]
 check("C gen differential + PRNG vectors (M5.5)", p.returncode == 0, detail)
+# M5.2b: `arcforge mcp` safety -- path containment under the MCP root,
+# the three size limits, and the model-facing error text (rule: payload
+# == CLI stdout whenever stdout is non-empty, first stderr line
+# otherwise). Plain + SAN + determinism, all inside this file.
+p = subprocess.run([sys.executable,
+                    str(ROOT / "tests" / "test_m52b_mcp_safety.py")],
+                   capture_output=True, text=True)
+detail = "" if p.returncode == 0 else \
+    "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
+    or (p.stdout + p.stderr)[-600:]
+check("C MCP safety (M5.2b)", p.returncode == 0, detail)
 print(f"\n{'ALL GREEN' if not fails else str(fails) + ' FAILED'}")
 sys.exit(1 if fails else 0)

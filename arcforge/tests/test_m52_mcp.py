@@ -19,12 +19,18 @@ Parts:
   4. the fixed argv set: every tool, happy paths + usage errors +
      failing runs -- MCP payload vs the C CLI's stdout vs the oracle's
      stdout (lint's oracle parity is m43 section 2; the oracle run is
-     skipped there because it costs ~17 s), isError vs rc;
+     skipped there because it costs ~17 s), isError vs rc. M5.2b rule 3:
+     when the CLI's stdout is EMPTY the text is the first line of its
+     stderr (the reason), otherwise the stdout bytes verbatim;
   5. two-run determinism of the whole transcript;
   6. the whole session replayed under arcforge_san
      (detect_leaks=1): byte-identical, rc 0, no sanitizer output;
   7. `golden --update` via MCP writes only the sandbox; the real
      tests/golden + tests/roms stay untouched.
+
+The safety half of M5.2b (containment, size limits, refusal reasons)
+lives in tests/test_m52b_mcp_safety.py; this file stays the parity and
+handshake pin.
 """
 import json
 import os
@@ -89,6 +95,13 @@ def pyrun(args):
     if rc == 2:
         out = b""
     return rc, out
+
+
+def first_line(err):
+    """The first line of a command's stderr: the reason the MCP server
+    puts in result.content[0].text when the CLI's stdout is empty
+    (M5.2b rule 3)."""
+    return err.split(b"\n", 1)[0].decode(errors="replace")
 
 
 def req(rid, method, params=None):
@@ -192,33 +205,39 @@ def _tool(name, desc, props=None, required=None):
 
 
 # Pinned: the nine is_tool rows of the C table, in table order, with
-# their descriptions and structural inputSchemas.
+# their descriptions and structural inputSchemas. M5.2b: a path-typed
+# argument (the table's af_path_kind) carries `"format": "path"` right
+# after its type -- that mark is what the containment check reads.
+def _p(typ, desc, **extra):
+    d = {"type": typ}
+    if extra.pop("path", False):
+        d["format"] = "path"
+    d["description"] = desc
+    d.update(extra)
+    return d
+
+
 TOOLS = [
     _tool("validate",
           "validate an asset against the schema and the registry; PASS/FAIL "
           "report on stdout, exit 0 or 1",
-          {"asset": {"type": "string",
-                     "description": "path to the asset document"}},
+          {"asset": _p("string", "path to the asset document", path=True)},
           ["asset"]),
     _tool("render",
           "render an asset to frames, a spritesheet, an atlas and a preview PNG",
-          {"asset": {"type": "string",
-                     "description": "path to the asset document"},
-           "out": {"type": "string", "description": "output directory",
-                   "default": "out"},
+          {"asset": _p("string", "path to the asset document", path=True),
+           "out": _p("string", "output directory", path=True, default="out"),
            "scale": {"type": "integer",
                      "description": "preview scale factor", "default": 8}},
           ["asset"]),
     _tool("test",
           "validate, render and run the asset's assertions in one run",
-          {"asset": {"type": "string",
-                     "description": "path to the asset document"}},
+          {"asset": _p("string", "path to the asset document", path=True)},
           ["asset"]),
     _tool("golden",
           "compare the asset's frame hashes with tests/golden; update=true "
           "rewrites them",
-          {"asset": {"type": "string",
-                     "description": "path to the asset document"},
+          {"asset": _p("string", "path to the asset document", path=True),
            "update": {"type": "boolean",
                       "description":
                           "rewrite tests/golden/<id>.json with this asset's "
@@ -227,19 +246,17 @@ TOOLS = [
     _tool("patch",
           "apply an RFC 6902 JSON Patch document to the asset; the patched "
           "document on stdout",
-          {"asset": {"type": "string",
-                     "description": "path to the asset document"},
-           "patchfile": {"type": "string",
-                         "description":
-                             "path to the RFC 6902 JSON Patch document"}},
+          {"asset": _p("string", "path to the asset document", path=True),
+           "patchfile": _p("string",
+                           "path to the RFC 6902 JSON Patch document",
+                           path=True)},
           ["asset", "patchfile"]),
     _tool("lint",
           "lint the whole registry: archetypes, recipes, styles, clipping "
           "and sweeps"),
     _tool("sweep",
           "sweep an archetype's parameter space into out/sweep/<name>.table.json",
-          {"path": {"type": "string",
-                    "description": "path to the archetype document"}},
+          {"path": _p("string", "path to the archetype document", path=True)},
           ["path"]),
     _tool("list",
           "list the archetypes, recipes or styles in the registry",
@@ -299,7 +316,11 @@ A_EXPECT = [
     err(10, -32602, "unknown tool: mcp"),
     err(11, -32602, "unknown argument: bogus"),
     err(12, -32602, "invalid type for argument: scale"),
-    ok(13, {"content": [{"type": "text", "text": ""}], "isError": True}),
+    # M5.2b: stdout is empty (a usage error), so the text is the first
+    # line of stderr -- the reason the CLI printed, verbatim.
+    ok(13, {"content": [{"type": "text",
+                         "text": "usage: arcforge validate ASSET.json"}],
+            "isError": True}),
     err(14, -32602, "invalid params"),
     err(15, -32602, "invalid params"),
 ]
@@ -355,7 +376,7 @@ B_LINES, B_EXPECT = [], []
 c_rc = {}
 py_bad = []
 for i, (label, argv, arguments) in enumerate(VECTORS, start=100):
-    rc1, out1, _ = run(argv)
+    rc1, out1, err1 = run(argv)
     c_rc[label] = (rc1, out1)
     # the oracle leg: lint's oracle parity is pinned by m43 section 2
     # (the oracle's lint costs ~17 s, the C one 2 s)
@@ -366,8 +387,16 @@ for i, (label, argv, arguments) in enumerate(VECTORS, start=100):
                           f"c=({rc1},{len(out1)}B)")
     B_LINES.append(req(i, "tools/call",
                        {"name": argv[0], "arguments": arguments}))
-    B_EXPECT.append(ok(i, {"content": [{"type": "text",
-                                        "text": out1.decode()}],
+    # M5.2b rule 3: payload == CLI stdout whenever stdout is non-empty
+    # (rule 8, byte for byte); only an EMPTY stdout falls back to the
+    # first line of stderr, where the CLI put the reason.
+    if out1:
+        text = out1.decode()
+    elif rc1 != 0:
+        text = first_line(err1) or f"command failed with exit code {rc1}"
+    else:
+        text = ""
+    B_EXPECT.append(ok(i, {"content": [{"type": "text", "text": text}],
                            "isError": rc1 != 0}))
 check("CLI stdout == oracle stdout (except lint)", not py_bad,
       "; ".join(py_bad[:4]) or f"{len(VECTORS) - 1} vectors")

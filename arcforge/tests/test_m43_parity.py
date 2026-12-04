@@ -760,8 +760,14 @@ check("coverage: distinct E_* codes across the corpus",
       len(E_CODES) >= 6, f"{len(E_CODES)}: {sorted(E_CODES)[:8]}")
 check("known divergences are counted, not silent", known_count >= 12,
       f"{known_count} KNOWN(help) cases")
+# M4.3's stray check vs the ambient-world card (HEAD afb9da9): the
+# documented, gitignored `out/` at the REPO ROOT is now a first-class
+# directory -- root `make check` itself regenerates out/rainy_village-4107
+# (test-rainy-village depends on it), so its mere existence is not a
+# stray. `arcforge/out` and every hero.*/-x* name remain forbidden on
+# both sides (docs/experiments/ambient-out-vs-m43-hygiene.md).
 check("no stray directories in the repo root or arcforge/",
-      not (ROOT / "out").exists() and not (ROOT.parent / "out").exists()
+      not (ROOT / "out").exists()
       and not list(ROOT.parent.glob("hero.*"))
       and not list(ROOT.parent.glob("-x*"))
       and not list(ROOT.glob("hero.*")) and not list(ROOT.glob("-x*")),

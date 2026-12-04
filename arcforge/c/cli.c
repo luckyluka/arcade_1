@@ -319,8 +319,10 @@ static int parse_int64(const char *s, int64_t *out) {
  * did (parse_pos for the positional subcommands, the render loop for
  * render -- the two agreed token by token):
  *
- *   - a 0/0 row (lint, --registry-list, mcp) takes no tokens at all
- *     after its name, not even `--`;
+ *   - a 0/0 row with no options (lint, --registry-list) takes no
+ *     tokens at all after its name, not even `--`; a 0-positional row
+ *     WITH options (mcp) parses its options and rejects every
+ *     positional (and `--`, which would only produce positionals);
  *   - `--` (once) switches to "everything after this is positional";
  *   - a long option matches its row's option by unique prefix of at
  *     least 3 characters (`--up` -> `--update`), STR/INT accept
@@ -340,12 +342,16 @@ static int parse_args(const af_cmd_spec *c, int argc, char **argv, int i0,
         if (c->opts[k].type == AF_OPT_STR) a->opt[k].s = c->opts[k].sdef;
         else if (c->opts[k].type == AF_OPT_INT) a->opt[k].i = c->opts[k].idef;
     }
-    if (c->pos_max == 0) return i0 < argc ? -1 : 0;
+    /* 0 positionals and no options: no tokens at all after the name.
+     * 0 positionals WITH options (mcp --root): fall through -- the
+     * positional branch below rejects every positional (npos >= 0). */
+    if (c->pos_max == 0 && c->nopts == 0) return i0 < argc ? -1 : 0;
     int dd = 0, npos = 0;
     for (int i = i0; i < argc; i++) {
         const char *t = argv[i];
         if (dd) goto positional;
         if (!strcmp(t, "--")) {
+            if (c->pos_max == 0) return -1; /* positionals impossible */
             dd = 1;
             continue;
         }
@@ -472,8 +478,7 @@ static int h_registry_list(const af_args *a, const char *argv0) {
     return cmd_registry_list();
 }
 static int h_mcp(const af_args *a, const char *argv0) {
-    (void)a;
-    return af_mcp_server(argv0);
+    return af_mcp_server(argv0, a->opt[0].s);
 }
 /* M5.5: a positional would be argparse's "unrecognized arguments" --
  * the row's placeholder slot exists only because pos_max == 0 rejects
@@ -490,19 +495,29 @@ static int h_gen(const af_args *a, const char *argv0) {
  * pos_min, pos_max, pos[], opts, nopts, fn. */
 
 static const af_opt_spec RENDER_OPTS[] = {
-    {"out",   AF_OPT_STR, "DIR", "output directory", "out", 0},
-    {"scale", AF_OPT_INT, "N",   "preview scale factor", NULL, 8},
+    {"out",   AF_OPT_STR, "DIR", "output directory", "out", 0, AF_PATH_OUT},
+    {"scale", AF_OPT_INT, "N",   "preview scale factor", NULL, 8, AF_PATH_NO},
 };
 static const af_opt_spec GOLDEN_OPTS[] = {
     {"update", AF_OPT_FLAG, NULL,
-     "rewrite tests/golden/<id>.json with this asset's hashes", NULL, 0},
+     "rewrite tests/golden/<id>.json with this asset's hashes", NULL, 0,
+     AF_PATH_NO},
 };
 /* M5.5 `gen`: option order = handler index order (h_gen). */
 static const af_opt_spec GEN_OPTS[] = {
-    {"n",         AF_OPT_INT, "N",    "candidates to try", NULL, 100},
-    {"seed",      AF_OPT_INT, "S",    "PRNG seed", NULL, 1},
-    {"archetype", AF_OPT_STR, "NAME", "restrict to one archetype", NULL, 0},
-    {"out",       AF_OPT_STR, "DIR",  "output directory", "out/gen", 0},
+    {"n",         AF_OPT_INT, "N",    "candidates to try", NULL, 100,
+     AF_PATH_NO},
+    {"seed",      AF_OPT_INT, "S",    "PRNG seed", NULL, 1, AF_PATH_NO},
+    {"archetype", AF_OPT_STR, "NAME", "restrict to one archetype", NULL, 0,
+     AF_PATH_NO},
+    {"out",       AF_OPT_STR, "DIR",  "output directory", "out/gen", 0,
+     AF_PATH_OUT},
+};
+/* M5.2b `mcp`: the containment root (h_mcp passes it to the server). */
+static const af_opt_spec MCP_OPTS[] = {
+    {"root", AF_OPT_STR, "DIR", "containment root for path arguments "
+     "(default: the directory the server was started in)", NULL, 0,
+     AF_PATH_NO},
 };
 
 static const char *const LIST_KINDS[] = {"archetypes", "recipes", "styles",
@@ -515,66 +530,76 @@ static const af_cmd_spec COMMANDS[] = {
      "validate an asset against the schema and the registry; PASS/FAIL "
      "report on stdout, exit 0 or 1",
      1, 1, 1,
-     {{"asset", "ASSET.json", "path to the asset document", NULL}},
+     {{"asset", "ASSET.json", "path to the asset document", NULL,
+       AF_PATH_IN}},
      NULL, 0, h_validate},
     {"render",
      "render an asset to frames, a spritesheet, an atlas and a preview PNG",
      1, 1, 1,
-     {{"asset", "ASSET.json", "path to the asset document", NULL}},
+     {{"asset", "ASSET.json", "path to the asset document", NULL,
+       AF_PATH_IN}},
      RENDER_OPTS, 2, h_render},
     {"test",
      "validate, render and run the asset's assertions in one run",
      1, 1, 1,
-     {{"asset", "ASSET.json", "path to the asset document", NULL}},
+     {{"asset", "ASSET.json", "path to the asset document", NULL,
+       AF_PATH_IN}},
      NULL, 0, h_test},
     {"golden",
      "compare the asset's frame hashes with tests/golden; update=true "
      "rewrites them",
      1, 1, 1,
-     {{"asset", "ASSET.json", "path to the asset document", NULL}},
+     {{"asset", "ASSET.json", "path to the asset document", NULL,
+       AF_PATH_IN}},
      GOLDEN_OPTS, 1, h_golden},
     {"patch",
      "apply an RFC 6902 JSON Patch document to the asset; the patched "
      "document on stdout",
      1, 2, 2,
-     {{"asset", "ASSET.json", "path to the asset document", NULL},
+     {{"asset", "ASSET.json", "path to the asset document", NULL,
+       AF_PATH_IN},
       {"patchfile", "PATCHFILE", "path to the RFC 6902 JSON Patch document",
-       NULL}},
+       NULL, AF_PATH_IN}},
      NULL, 0, h_patch},
     {"lint",
      "lint the whole registry: archetypes, recipes, styles, clipping "
      "and sweeps",
-     1, 0, 0, {{NULL, NULL, NULL, NULL}}, NULL, 0, h_lint},
+     1, 0, 0, {{NULL, NULL, NULL, NULL, AF_PATH_NO}}, NULL, 0, h_lint},
     {"sweep",
      "sweep an archetype's parameter space into out/sweep/<name>.table.json",
      1, 1, 1,
-     {{"path", "ARCHETYPE.json", "path to the archetype document", NULL}},
+     {{"path", "ARCHETYPE.json", "path to the archetype document", NULL,
+       AF_PATH_IN}},
      NULL, 0, h_sweep},
     {"list",
      "list the archetypes, recipes or styles in the registry",
      1, 0, 1,
-     {{"kind", NULL, NULL, LIST_KINDS}},
+     {{"kind", NULL, NULL, LIST_KINDS, AF_PATH_NO}},
      NULL, 0, h_list},
     {"describe",
      "show one recipe's, archetype's or style's parameters, ranges, "
      "anchors and slots",
      1, 2, 2,
-     {{"kind", NULL, NULL, DESCRIBE_KINDS},
-      {"name", "NAME", "the registry name to describe", NULL}},
+     {{"kind", NULL, NULL, DESCRIBE_KINDS, AF_PATH_NO},
+      {"name", "NAME", "the registry name to describe", NULL, AF_PATH_NO}},
      NULL, 0, h_describe},
     /* M5.5: not a tool (owner call: tools/list stays nine rows), no
      * oracle subcommand name to mirror in usage. pos_max == 1 is the
-     * placeholder slot h_gen rejects (pos_max == 0 would reject the
-     * options too); usage() skips a positional with no meta/choices. */
+     * placeholder slot h_gen rejects (a positional with no meta/choices
+     * is never valid here); usage() skips a positional with no
+     * meta/choices. */
     {"gen",
      NULL, 0, 0, 1,
-     {{NULL, NULL, NULL, NULL}},
+     {{NULL, NULL, NULL, NULL, AF_PATH_NO}},
      GEN_OPTS, 4, h_gen},
     {"--schema-check", NULL, 0, 1, 1,
-     {{"jobs", "JOBS.json", NULL, NULL}}, NULL, 0, h_schema_check},
-    {"--registry-list", NULL, 0, 0, 0, {{NULL, NULL, NULL, NULL}}, NULL, 0,
-     h_registry_list},
-    {"mcp", NULL, 0, 0, 0, {{NULL, NULL, NULL, NULL}}, NULL, 0, h_mcp},
+     {{"jobs", "JOBS.json", NULL, NULL, AF_PATH_IN}}, NULL, 0,
+     h_schema_check},
+    {"--registry-list", NULL, 0, 0, 0,
+     {{NULL, NULL, NULL, NULL, AF_PATH_NO}}, NULL, 0, h_registry_list},
+    /* M5.2b: mcp takes --root (the containment root) and no positional. */
+    {"mcp", NULL, 0, 0, 0, {{NULL, NULL, NULL, NULL, AF_PATH_NO}}, MCP_OPTS,
+     1, h_mcp},
 };
 
 const af_cmd_spec *af_cmd_table(size_t *n) {

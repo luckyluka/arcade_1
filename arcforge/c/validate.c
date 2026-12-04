@@ -47,6 +47,12 @@
 static int g_crash;
 static char g_why[128];
 static char g_root[1024];        /* the arcforge dir; set by af_validate() */
+/* M5.2b: the MCP containment root. Empty = unconfined, which is what
+ * the plain CLI always is; `arcforge mcp` sets it once at startup and
+ * af_state_reset() deliberately leaves it alone (one session, one
+ * root). 1024 keeps it in the same league as g_root; a longer root is
+ * refused at startup rather than truncated. */
+static char g_conf[1024];
 
 static void crash(const char *why) {
     if (!g_crash) {
@@ -4297,6 +4303,41 @@ static int is_inside(const char *target, const char *root) {
     return target[rl] == '/';
 }
 
+/* ---- M5.2b: the MCP containment root ----------------------------------- */
+
+int af_set_confine(const char *root) {
+    if (!root || !root[0]) {
+        g_conf[0] = 0;
+        return 0;
+    }
+    if (strlen(root) >= sizeof g_conf) return -1; /* fail closed */
+    snprintf(g_conf, sizeof g_conf, "%s", root);
+    return 0;
+}
+
+const char *af_confine(void) { return g_conf; }
+
+/* 1 when unconfined, else 1 iff resolve_path(p) lands inside g_conf.
+ * `p` longer than the buffer is refused rather than truncated: a
+ * truncated path could resolve somewhere unexpected and pass. */
+static int path_in_confine(const char *p) {
+    if (!g_conf[0]) return 1;
+    if (!p || strlen(p) >= 1400) return 0;
+    char buf[1400];
+    snprintf(buf, sizeof buf, "%s", p);
+    resolve_path(buf, sizeof buf); /* symlinks followed, then normalised */
+    return is_inside(buf, g_conf);
+}
+
+int af_path_inside(const char *p) { return path_in_confine(p); }
+
+int af_write_allowed(const char *p) {
+    if (path_in_confine(p)) return 1;
+    fprintf(stderr, "arcforge: write outside the MCP root (%s): %s\n", g_conf,
+            p ? p : "");
+    return 0;
+}
+
 static const char *base_name(const char *p) {
     const char *sl = strrchr(p, '/');
     return sl ? sl + 1 : p;
@@ -4465,6 +4506,19 @@ static af_json *resolve_extends(const af_json *doc, const char *file_path,
             snprintf(m, sizeof m,
                      "extends target '%s' escapes the repo root%s", ref, where);
             snprintf(ebuf, sizeof ebuf, "a path inside %s", g_root);
+            extends_path_diag(diags, m, ref, ebuf, 1);
+            af_json_free(owned);
+            return NULL;
+        }
+        /* M5.2b: the MCP root is a second, tighter root. `target` is
+         * already resolved (join_resolve -> resolve_path), so a symlink
+         * under the repo root pointing outside the MCP root is caught
+         * here. Unconfined (the plain CLI) this never fires. */
+        if (g_conf[0] && !is_inside(target, g_conf)) {
+            char m[1400], ebuf[1200];
+            snprintf(m, sizeof m,
+                     "extends target '%s' escapes the MCP root%s", ref, where);
+            snprintf(ebuf, sizeof ebuf, "a path inside %s", g_conf);
             extends_path_diag(diags, m, ref, ebuf, 1);
             af_json_free(owned);
             return NULL;

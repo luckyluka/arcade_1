@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "png.h"
+#include "validate.h" /* M5.2b: af_write_allowed() -- the PNG chokepoint */
 
 /* ---- CRC-32 (IEEE 802.3, as in PNG) ---------------------------------- */
 
@@ -125,6 +126,7 @@ static int put_chunk(FILE *f, const char *type, const unsigned char *data,
 int af_png_write(const char *path, int64_t w, int64_t h,
                  const unsigned char *rgba, int64_t scale,
                  const unsigned char bg[3]) {
+    if (!af_write_allowed(path)) return -1; /* M5.2b: every PNG written */
     if (w < 0 || h < 0 || scale < 0) return -1;
     if (scale && (w > INT64_MAX / scale || h > INT64_MAX / scale)) return -1;
     int64_t sw = w * scale, sh = h * scale;

@@ -25,8 +25,39 @@ const char *af_validate_why(void);
  * process per command, so the latch starts clear every run; af_cli_run()
  * calls this before dispatch so `arcforge mcp` (M5.2, one process, many
  * commands) behaves exactly like repeated standalone runs. A standalone
- * run is unaffected: its process already starts with the latch clear. */
+ * run is unaffected: its process already starts with the latch clear.
+ * It does NOT touch the M5.2b containment root: that one is set once
+ * when the MCP server starts and lives for the whole session. */
 void af_state_reset(void);
+
+/* ---- M5.2b: MCP containment (path confinement) --------------------------
+ * The plain CLI never sets a root and every function below is a no-op
+ * returning "allowed" -- CLI behaviour is byte-identical (rule 8).
+ * `arcforge mcp` resolves its root once at startup (realpath of --root
+ * or of the cwd) and passes it here; from then on every path argument
+ * and every write target must resolve inside it. */
+
+/* Set (or, with NULL/"" clear) the containment root. Returns 0, or -1
+ * when `root` does not fit -- the caller must refuse to start (fail
+ * closed: an unrepresentable root is not a permissive root). */
+int af_set_confine(const char *root);
+
+/* The containment root, or "" when unconfined. */
+const char *af_confine(void);
+
+/* 1 when `path` resolves inside the containment root (or when there is
+ * no root). Resolution matches `extends`: realpath over the existing
+ * part, lexical normalisation plus realpath(parent) for the rest, so
+ * symlinks are followed before the check and a not-yet-existing target
+ * is judged by where it would land. Paths that do not fit the internal
+ * buffer are refused (fail closed). */
+int af_path_inside(const char *path);
+
+/* Like af_path_inside(), but for a WRITE: on refusal it prints
+ * `arcforge: write outside the MCP root (<root>): <path>` to stderr and
+ * returns 0, so a write chokepoint can refuse before opening anything.
+ * Unconfined: always 1, no output. */
+int af_write_allowed(const char *path);
 
 /* ---- M4.3: the report-building pieces c/cmd.c shares with validate ----
  * The oracle builds every command's report from the same three

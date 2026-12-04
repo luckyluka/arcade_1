@@ -12,9 +12,80 @@ The AI drives ArcForge through a small tool surface (CLI and MCP server since M5
 | test | `test ASSET` | validate + render + assertions |
 | golden | `golden ASSET [--update]` | regression hashes |
 | patch | `patch ASSET PATCHFILE` | apply an RFC 6902 JSON Patch to the asset; the patched document on stdout (first failing op = stage-`patch` report, exit 1) — apply a `fix` from a diagnostic, or any edit an agent composes |
-| mcp (M5.2) | `arcforge mcp` | the whole tool surface over JSON-RPC 2.0 stdio: `initialize` (pinned protocol), `tools/list`, `tools/call`; every payload byte-identical to the CLI's stdout |
+| mcp (M5.2/M5.2b) | `arcforge mcp [--root DIR]` | the whole tool surface over JSON-RPC 2.0 stdio: `initialize` (pinned protocol), `tools/list`, `tools/call`; every payload byte-identical to the CLI's stdout; `--root` fences path arguments and writes to one directory (see below) |
 | gen (M5.5) | `build/arcforge gen [--n N] [--seed S] [--archetype NAME] [--out DIR]` | sample valid assets from the registry + a `sheet.png` contact sheet; spec'd PRNG, deterministic (`tools/gen_assets.py` remains the differential oracle) |
 | import_px (M2) | PNG → `.px` | produce fragments |
+
+## MCP server: root, limits, error text (M5.2b)
+
+**stdio, local only.** `arcforge mcp` speaks JSON-RPC 2.0 over its own
+stdin/stdout. It has no network transport, no authentication and no
+listeners: **it is not for exposure to the internet**. Run it as a
+subprocess of your agent, on your machine, and nothing else.
+
+**The root.** The server resolves **one** containment root at startup:
+
+* default = the directory the server was started in, resolved with
+  `realpath`;
+* override = `arcforge mcp --root DIR` (also resolved with `realpath`,
+  once; a missing path or a non-directory is a fatal `exit 2` with a
+  message naming the problem).
+
+Every path-typed argument — the ones `tools/list` marks
+`"format": "path"` (`asset`, `out`, `patchfile`, `path`) — must resolve
+**inside** the root, symlinks followed first, before the command runs.
+The same holds for the directories a tool derives for itself
+(`golden --update` → `tests/golden`, `sweep` → `out/sweep`), for
+`extends` targets reached through an asset, and at every write
+chokepoint, so a write never lands outside the root and never follows a
+symlink out of it. Refusals are `isError:true` with the reason in
+`text`; nothing is written, not even partially.
+
+The plain CLI (`arcforge validate …`) has **no** root and behaves
+exactly as it always has (arcforge AGENTS rule 8): containment is an
+MCP-only control.
+
+**Limits** — three named constants, one comment block in `c/mcp.c`:
+
+| limit | value | what happens |
+|---|---|---|
+| `AF_MCP_MAX_LINE` | 1 MiB | JSON-RPC `-32600` `request line too long (limit 1 MiB)`, the rest of the line is discarded unbuffered, the next line is served |
+| `AF_MCP_MAX_FILE` | 4 MiB | tool error: `file argument '<key>' is too large: …` (checked before the command runs) |
+| `AF_MCP_MAX_TEXT` | 4 MiB | tool error: `tool output too large: <n> bytes exceeds the 4 MiB limit -- narrow the request` — output is never truncated |
+
+**Error text.** Every `isError:true` result carries a short human reason
+in `content[0].text`: what failed, which argument, what to do. When the
+CLI produced stdout the bytes are verbatim (rule 8 — payload == CLI
+stdout); only when stdout is **empty** does the text become the first
+line of the CLI's stderr, which is where the CLI put the reason.
+
+**Config.** Pass `--root` explicitly: a desktop launcher's working
+directory is whatever the launcher decided. Point it at a scratch
+directory you prepared for the agent — a copy of the repo's `schema/`,
+`registry/`, `examples/` and `tests/` — and the agent can read and write
+only there.
+
+Claude Desktop (`claude_desktop_config.json`):
+
+```json
+{
+  "mcpServers": {
+    "arcforge": {
+      "command": "/ABSOLUTE/PATH/TO/arcade1/arcforge/build/arcforge",
+      "args": ["mcp", "--root", "/ABSOLUTE/PATH/TO/arcforge-scratch"]
+    }
+  }
+}
+```
+
+Claude Code:
+
+```sh
+claude mcp add arcforge -- /ABSOLUTE/PATH/TO/arcade1/arcforge/build/arcforge mcp --root /ABSOLUTE/PATH/TO/arcforge-scratch
+```
+
+Omit `--root` only when you know the server's working directory is the
+directory you want fenced off.
 
 ## Diagnostic contract
 ```json

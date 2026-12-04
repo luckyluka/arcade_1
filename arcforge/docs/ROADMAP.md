@@ -133,7 +133,7 @@ step of the loop. M5.5 moves the asset generator into the shipped tool
 (`tools/gen_assets.py` stays the differential oracle) and is beyond the
 FEASIBILITY 15–25 h line (its own row there).
 
-**Status: M5.1–M5.5 done.** No gate is proposed for
+**Status: M5.1–M5.5 done (plus the M5.2b hardening sub-card).** No gate is proposed for
 M5: M4.3 is accepted, and M5 changes no schema, no language semantics
 and no rendering behaviour, so v2.1's unfrozen state (G1x FAILED,
 unchanged) does not block it — the owner confirms at card time.
@@ -171,6 +171,7 @@ written loop so a fresh agent does not rediscover rule 3.
 |---|---|---|
 | M5.1 | `patch` — RFC 6902 apply, both tools + differential | 3–4 |
 | M5.2 | MCP server — JSON-RPC over stdio + protocol test | 7–10 |
+| M5.2b | MCP hardening — path containment, size limits, error text | 4–6 |
 | M5.3 | vision review loop — packaged, by-hand acceptance | 3–5 |
 | M5.4 | prompt/skill packaging + doc-consistency test | 2–4 |
 | M5.5 | `gen` — asset generator in C, replacing `tools/gen_assets.py` | 8–12 |
@@ -238,6 +239,62 @@ commit: the oracle's `g_crash` traceback latch outlived its command in
 the multi-command server process (`docs/experiments/arcforge-mcp-crash-latch.md`);
 `af_cli_run()` now clears it per invocation, bit-identical for the
 standalone CLI.
+
+**M5.2b — MCP hardening (security + polish).** The server is driven by
+a model, so three controls became real: (1) **path containment** — one
+root resolved at startup (`realpath(cwd)`, override `arcforge mcp
+--root DIR`), every path-typed argument marked in the `COMMANDS[]`
+table (`af_path_kind`, surfaced in `tools/list` as `format: "path"`),
+every derived write directory (`golden --update` → `tests/golden`,
+`sweep` → `out/sweep`), `extends` targets reached through an asset, and
+every write chokepoint checked against it — symlinks followed first,
+refused *before* the command runs, MCP-only (the plain CLI has no root,
+rule 8); (2) **three size limits** in one comment block —
+`AF_MCP_MAX_LINE` 1 MiB (JSON-RPC `-32600 request line too long`, rest
+of the line discarded unbuffered, next line still served),
+`AF_MCP_MAX_FILE` 4 MiB (refused before running), `AF_MCP_MAX_TEXT` 4
+MiB (refused with the real byte count — never truncated); (3) **error
+text** — every `isError:true` carries the reason: CLI stdout verbatim
+whenever it is non-empty (rule 8), otherwise the first line of the
+CLI's stderr, otherwise `command failed with exit code <rc>`.
+
+*Evidence (done):* `tests/test_m52b_mcp_safety.py` (hooked into
+`run_tests.py` after M5.5) is ALL GREEN in 13.5 s over 13 sections:
+8 path arguments marked / 5 non-path clean / 9 tools; a 10-vector
+escape matrix (absolute outside, `..`, symlinked dir, symlinked file,
+output dir outside, not-yet-existing target with an outside parent,
+patch/sweep/test/golden paths) all refused with a reason and **nothing
+written** (outside dir stays empty, no stray `out/`); a positive
+control of 10 inside-root vectors byte-identical to the CLI plain,
+twice, and under `arcforge_san` (`detect_leaks=1`); oversize 5 MiB
+asset/patch and a 4 332 100-byte stdout refused with the exact byte
+count; a 1 MiB+1 line, a 50 MB line and a no-newline-at-EOF line each
+answered `-32600` with the next line served; garbled/truncated/blank/
+two-in-one-write input; 4 empty-stdout reason vectors; `--root`
+missing/file/usage plus a scratch-root session (absolute-inside ==
+CLI, relative refused, derived writes refused, render inside works);
+the 50 MB line under `ulimit -v 256 MB` with no abort; hygiene (the
+real `tests/golden` + `tests/roms` untouched). `test_m52_mcp.py`
+re-pinned (41.1 s, still ALL GREEN) for the `format: path` markers and
+rule-3 text. Docs: `AI_INTERFACE.md` (root, limits table, error rule,
+Claude Desktop / `claude mcp add` config passing `--root`, and the
+plain "stdio, local only — not for exposure to the internet" warning)
+and `OUTPUT_FORMAT.md` (the refusal-string table and the three
+constants). Finding filed, not fixed (rule 10): `slime_spikes`' teeth
+render in every frame but stay inside `slime_walker`'s silhouette at
+its centre-body `back` anchor — C and Python pixels identical, so it is
+recipe/archetype geometry, an OPEN item for a registry card
+(`docs/experiments/slime-spikes-back-anchor.md`). Gate finding, fixed
+in the same commit with owner approval: arcforge `make check` failed
+only at M4.3's stray-directory clause `not repo/out exists` — the HEAD
+ambient-world card made `out/` a documented, gitignored directory that
+root `make check` itself regenerates, so that one clause (and only that
+one) was dropped from `tests/test_m43_parity.py`, every other stray
+test intact (`docs/experiments/ambient-out-vs-m43-hygiene.md`).
+`make check-slow` runs **nowhere automatically** — no CI config, no
+non-sample git hook,
+no cron; only by hand (`make check && make check-slow`, per the root
+Makefile's comment), so neontap/skydescent goldens are ungated today.
 
 **M5.3 — vision review loop.** Turn the informal "Recommended agent
 loop" (`docs/AI_INTERFACE.md`) into a packaged loop: when to look (after

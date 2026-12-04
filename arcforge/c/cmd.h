@@ -62,11 +62,27 @@ int af_cmd_gen(int64_t n, int64_t seed, const char *archetype,
  *                            options in table order, a flag only when
  *                            true).
  *
- * A row with pos_max == 0 takes NO tokens at all after its name (not
- * even `--`): lint, --registry-list and mcp. */
+ * A row with pos_max == 0 and no options takes NO tokens at all after
+ * its name (not even `--`): lint and --registry-list. A 0-positional
+ * row WITH options (mcp) accepts its options and rejects any
+ * positional -- argparse's "unrecognized arguments", exit 2.
+ *
+ * M5.2b: every path-typed argument is marked in the table (one place)
+ * with an af_path_kind, so the MCP server's containment check cannot be
+ * forgotten for a new tool and tools/list can say which arguments are
+ * paths. */
 
 #define AF_MAX_POS 3
 #define AF_MAX_OPTS 4
+
+/* How an argument is used as a filesystem path (M5.2b). AF_PATH_NO:
+ * not a path. AF_PATH_IN: a file the command READS -- the MCP server
+ * requires it inside the MCP root and caps its size. AF_PATH_OUT: a
+ * file or directory the command WRITES -- required inside the MCP root
+ * and gated at every write chokepoint. Both kinds are resolved with the
+ * same containment logic as `extends` (symlinks followed, existing
+ * prefix realpath'd, nonexistent tail normalised lexically). */
+typedef enum { AF_PATH_NO = 0, AF_PATH_IN, AF_PATH_OUT } af_path_kind;
 
 /* An option's parsed value, addressed by the option's index in its row.
  * parse_args() pre-fills every slot with the row's default. */
@@ -90,6 +106,7 @@ typedef struct {
     const char *desc;   /* inputSchema description                     */
     const char *sdef;   /* AF_OPT_STR default (NULL when there is none)*/
     int64_t idef;       /* AF_OPT_INT default                          */
+    af_path_kind path;  /* M5.2b: filesystem-path kind (AF_PATH_NO)     */
 } af_opt_spec;
 
 typedef struct {
@@ -97,6 +114,7 @@ typedef struct {
     const char *meta;   /* usage metavar; the choice list overrides it */
     const char *desc;   /* inputSchema description, or NULL            */
     const char *const *choices; /* NULL-terminated allowed values, or NULL */
+    af_path_kind path;  /* M5.2b: filesystem-path kind (AF_PATH_NO)     */
 } af_pos_spec;
 
 typedef int (*af_cmd_fn)(const af_args *a, const char *argv0);
@@ -124,7 +142,10 @@ int af_cli_run(int argc, char **argv);
 
 /* M5.2: the MCP server -- JSON-RPC 2.0 over stdio, one message per
  * line, serving initialize / tools/list / tools/call until EOF (then
- * exit 0). argv0 is the binary path handed to every command it runs. */
-int af_mcp_server(const char *argv0);
+ * exit 0). argv0 is the binary path handed to every command it runs.
+ * M5.2b: root is the containment root (realpath'd once at startup;
+ * NULL means "the directory the server was started in"; see
+ * validate.c's af_set_confine). */
+int af_mcp_server(const char *argv0, const char *root);
 
 #endif /* ARCFORGE_CMD_H */

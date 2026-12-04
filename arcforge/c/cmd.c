@@ -426,6 +426,12 @@ int af_cmd_golden(const char *asset, int update, const char *argv0) {
             char *text = af_json_write(doc, 2);
             af_json_free(doc);
             if (!text) { af_json_free(hashes); bad = 1; break; }
+            if (!af_write_allowed(gpath)) { /* M5.2b: id traversal */
+                free(text);
+                af_json_free(hashes);
+                bad = 1;
+                break;
+            }
             FILE *f = fopen(gpath, "wb");
             if (!f) { free(text); af_json_free(hashes); bad = 1; break; }
             fputs(text, f);
@@ -714,8 +720,11 @@ static char *path_join(const char *dir, const char *name) {
 
 /* mkdir -p (the oracle's Path.mkdir(parents=True, exist_ok=True)): an
  * existing directory is fine, an existing file or any other error fails.
- * `path` is not modified. */
+ * `path` is not modified. M5.2b: also a write chokepoint -- every
+ * output directory the CLI creates passes the containment check first
+ * (a no-op when unconfined, i.e. always, for the plain CLI). */
 static int mkdir_p(const char *path) {
+    if (!af_write_allowed(path)) return -1;
     size_t n = strlen(path);
     char *buf = (char *)malloc(n + 1);
     if (!buf) return -1;
@@ -962,6 +971,7 @@ static int render_one(af_json *ir, const char *aid, const char *out,
     if (!text) goto done;
     char *ap = cat2(dir, "/atlas.json");
     if (!ap) goto done;
+    if (!af_write_allowed(ap)) { free(ap); goto done; } /* M5.2b */
     FILE *af = fopen(ap, "wb");
     free(ap);
     if (!af) goto done;
@@ -2501,6 +2511,7 @@ static af_json *sweep_archetype(const af_json *arch, const af_json *reg,
         char *text = af_json_write(table, 2);
         if (!text) goto fail;
         size_t tn = strlen(text);
+        if (!af_write_allowed(tpath)) { free(text); goto fail; } /* M5.2b */
         FILE *f = fopen(tpath, "wb");
         int wok = f && fwrite(text, 1, tn, f) == tn;
         if (f && fputc('\n', f) == EOF) wok = 0;
@@ -4256,6 +4267,7 @@ int af_cmd_gen(int64_t n, int64_t seed, const char *archetype,
         free(p1);
         char *text = p2 ? af_json_write(doc, 2) : NULL;
         int wfail = !p2 || !text;
+        if (!wfail && !af_write_allowed(p2)) wfail = 1; /* M5.2b */
         if (!wfail) {
             FILE *f = fopen(p2, "wb");
             if (!f) {
