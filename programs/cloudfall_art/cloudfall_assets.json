@@ -1,0 +1,118 @@
+{
+  "format": 1,
+  "palettes": {
+    "cloudfall": {
+      "bank": 3,
+      "colors": [
+        "#000000",
+        "#18141C",
+        "#3A3E4A",
+        "#70788C",
+        "#BEC6D6",
+        "#781420",
+        "#E63036",
+        "#FF8C78",
+        "#183278",
+        "#306EE6",
+        "#8CBEFF",
+        "#8C6014",
+        "#E6AA28",
+        "#FFE682"
+      ]
+    }
+  },
+  "sprites": [
+    {
+      "name": "player",
+      "file": "rendered/cloudfall.player/base.png",
+      "palette": "cloudfall",
+      "frames": 1,
+      "origin": [12, 16],
+      "collision": [4, 4, 16, 24]
+    },
+    {
+      "name": "enemy_scout",
+      "file": "rendered/cloudfall.enemy_scout/base.png",
+      "palette": "cloudfall",
+      "frames": 1,
+      "origin": [8, 8],
+      "collision": [2, 2, 12, 12]
+    },
+    {
+      "name": "enemy_interceptor",
+      "file": "rendered/cloudfall.enemy_interceptor/base.png",
+      "palette": "cloudfall",
+      "frames": 1,
+      "origin": [10, 8],
+      "collision": [2, 2, 16, 12]
+    },
+    {
+      "name": "enemy_bomber",
+      "file": "rendered/cloudfall.enemy_bomber/base.png",
+      "palette": "cloudfall",
+      "frames": 1,
+      "origin": [12, 10],
+      "collision": [3, 3, 18, 14]
+    },
+    {
+      "name": "boss",
+      "file": "rendered/cloudfall.boss/base.png",
+      "palette": "cloudfall",
+      "frames": 1,
+      "origin": [32, 24],
+      "collision": [7, 5, 50, 36]
+    },
+    {
+      "name": "player_bullet",
+      "file": "rendered/cloudfall.player_bullet/base.png",
+      "palette": "cloudfall",
+      "frames": 1,
+      "origin": [4, 4],
+      "collision": [2, 1, 4, 6]
+    },
+    {
+      "name": "enemy_bullet",
+      "file": "rendered/cloudfall.enemy_bullet/base.png",
+      "palette": "cloudfall",
+      "frames": 1,
+      "origin": [4, 4],
+      "collision": [2, 1, 4, 6]
+    },
+    {
+      "name": "burst",
+      "file": "explosion_strip.png",
+      "palette": "cloudfall",
+      "frames": 4,
+      "origin": [8, 8]
+    },
+    {
+      "name": "cloud_far",
+      "file": "rendered/cloudfall.cloud_far/base.png",
+      "palette": "cloudfall",
+      "frames": 1,
+      "origin": [16, 12]
+    },
+    {
+      "name": "cloud_near",
+      "file": "rendered/cloudfall.cloud_near/base.png",
+      "palette": "cloudfall",
+      "frames": 1,
+      "origin": [16, 12]
+    },
+    {
+      "name": "digits",
+      "file": "digits_strip.png",
+      "palette": "cloudfall",
+      "frames": 10,
+      "origin": [4, 6]
+    }
+  ],
+  "animations": [
+    {
+      "name": "explosion",
+      "sprite": "burst",
+      "frames": [0, 1, 2, 3],
+      "ms": 70
+    }
+  ]
+}

@@ -1,0 +1,34 @@
+px 1
+name enemy_interceptor
+size 20 16
+anchor attach 10 8
+legend
+  . transparent
+  o outline
+  s steel.shadow
+  m steel.base
+  l steel.light
+  b blue.base
+  c blue.light
+  r red.base
+  p red.light
+  G gold.shadow
+  g gold.base
+  y gold.light
+rows
+  .........oo.........
+  ........orpo........
+  .......orrppo.......
+  ......orrppppo......
+  .....orrppppppo.....
+  ....orrppppppppo....
+  ooorrmmrrmmrrpppooo.
+  orrmmrrpppprrmmrrppo
+  .orrmmrrrrrrmmrrppo.
+  .orrmmmrrrrmmmrrppo.
+  orrmmmrrppprrmmrrppo
+  orrmmrrpppprrmmrrppo
+  ..orrpppooorrpppo...
+  ...orrppo..orrppo...
+  ....orpo....orpo....
+  .....oo......oo.....

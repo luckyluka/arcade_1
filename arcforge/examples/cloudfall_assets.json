@@ -1,0 +1,1129 @@
+{
+  "arcforge": "2.1",
+  "asset": {
+    "id": "cloudfall.player",
+    "type": "character",
+    "version": "1.0.0",
+    "description": "32px-tall player aircraft, authored as a palette-role pixel fragment."
+  },
+  "target": {
+    "profile": "arcade1-draft",
+    "canvas": [24, 32]
+  },
+  "style_pack": "arcade_16",
+  "archetype": {
+    "name": "pixel_sprite",
+    "size": {
+      "width": 24,
+      "height": 32
+    }
+  },
+  "features": [],
+  "custom": [
+    {
+      "id": "art",
+      "type": "px_fragment",
+      "file": "fragments/cloudfall/player.px",
+      "anchor": "origin",
+      "layer": "sprite"
+    }
+  ],
+  "animations": {},
+  "tests": [
+    {
+      "assert": "dimensions",
+      "expected": [24, 32]
+    },
+    {
+      "assert": "palette_size",
+      "max": 16
+    },
+    {
+      "assert": "anchor_inside_canvas",
+      "anchor": "origin"
+    },
+    {
+      "assert": "bbox_margin",
+      "min": 0
+    }
+  ],
+  "export": {
+    "formats": ["png", "spritesheet"]
+  },
+  "variants": [
+    {
+      "id": "cloudfall.enemy_scout",
+      "override": {
+        "asset": {
+          "id": "cloudfall.enemy_scout",
+          "type": "enemy",
+          "description": "Small fast cloud raider."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [16, 16]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 16,
+            "height": 16
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/enemy_scout.px",
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [16, 16]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.enemy_interceptor",
+      "override": {
+        "asset": {
+          "id": "cloudfall.enemy_interceptor",
+          "type": "enemy",
+          "description": "Angled interceptor with broad wings."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [20, 16]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 20,
+            "height": 16
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/enemy_interceptor.px",
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [20, 16]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.enemy_bomber",
+      "override": {
+        "asset": {
+          "id": "cloudfall.enemy_bomber",
+          "type": "enemy",
+          "description": "Armoured bomber carrying a bright nose light."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [24, 20]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 24,
+            "height": 20
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/enemy_bomber.px",
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [24, 20]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.boss",
+      "override": {
+        "asset": {
+          "id": "cloudfall.boss",
+          "type": "boss",
+          "description": "Large storm carrier with twin engines and a central core."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [64, 48]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 64,
+            "height": 48
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/boss.px",
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [64, 48]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.player_bullet",
+      "override": {
+        "asset": {
+          "id": "cloudfall.player_bullet",
+          "type": "projectile",
+          "description": "Bright upward player shot."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [8, 8]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 8,
+            "height": 8
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/player_bullet.px",
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [8, 8]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.enemy_bullet",
+      "override": {
+        "asset": {
+          "id": "cloudfall.enemy_bullet",
+          "type": "projectile",
+          "description": "Red-orange enemy energy bolt."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [8, 8]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 8,
+            "height": 8
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/enemy_bullet.px",
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [8, 8]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.explosion_0",
+      "override": {
+        "asset": {
+          "id": "cloudfall.explosion_0",
+          "type": "effect",
+          "description": "First authored frame of the explosion."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [16, 16]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 16,
+            "height": 16
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/explosion.px",
+            "frame": 0,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [16, 16]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.explosion_1",
+      "override": {
+        "asset": {
+          "id": "cloudfall.explosion_1",
+          "type": "effect",
+          "description": "Second authored frame of the explosion."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [16, 16]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 16,
+            "height": 16
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/explosion.px",
+            "frame": 1,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [16, 16]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.explosion_2",
+      "override": {
+        "asset": {
+          "id": "cloudfall.explosion_2",
+          "type": "effect",
+          "description": "Third authored frame of the explosion."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [16, 16]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 16,
+            "height": 16
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/explosion.px",
+            "frame": 2,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [16, 16]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.explosion_3",
+      "override": {
+        "asset": {
+          "id": "cloudfall.explosion_3",
+          "type": "effect",
+          "description": "Final authored frame of the explosion."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [16, 16]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 16,
+            "height": 16
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/explosion.px",
+            "frame": 3,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [16, 16]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.cloud_far",
+      "override": {
+        "asset": {
+          "id": "cloudfall.cloud_far",
+          "type": "tile",
+          "description": "Soft, low-contrast distant cloud field."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [32, 24]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 32,
+            "height": 24
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/cloud_far.px",
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [32, 24]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          },
+          {
+            "assert": "seamless",
+            "axes": ["x", "y"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.cloud_near",
+      "override": {
+        "asset": {
+          "id": "cloudfall.cloud_near",
+          "type": "tile",
+          "description": "Transparent near-cloud shapes for parallax overlay."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [32, 24]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 32,
+            "height": 24
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/cloud_near.px",
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [32, 24]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.digit_0",
+      "override": {
+        "asset": {
+          "id": "cloudfall.digit_0",
+          "type": "ui",
+          "description": "HUD digit 0."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [8, 12]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 8,
+            "height": 12
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/digits.px",
+            "frame": 0,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [8, 12]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.digit_1",
+      "override": {
+        "asset": {
+          "id": "cloudfall.digit_1",
+          "type": "ui",
+          "description": "HUD digit 1."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [8, 12]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 8,
+            "height": 12
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/digits.px",
+            "frame": 1,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [8, 12]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.digit_2",
+      "override": {
+        "asset": {
+          "id": "cloudfall.digit_2",
+          "type": "ui",
+          "description": "HUD digit 2."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [8, 12]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 8,
+            "height": 12
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/digits.px",
+            "frame": 2,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [8, 12]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.digit_3",
+      "override": {
+        "asset": {
+          "id": "cloudfall.digit_3",
+          "type": "ui",
+          "description": "HUD digit 3."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [8, 12]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 8,
+            "height": 12
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/digits.px",
+            "frame": 3,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [8, 12]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.digit_4",
+      "override": {
+        "asset": {
+          "id": "cloudfall.digit_4",
+          "type": "ui",
+          "description": "HUD digit 4."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [8, 12]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 8,
+            "height": 12
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/digits.px",
+            "frame": 4,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [8, 12]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.digit_5",
+      "override": {
+        "asset": {
+          "id": "cloudfall.digit_5",
+          "type": "ui",
+          "description": "HUD digit 5."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [8, 12]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 8,
+            "height": 12
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/digits.px",
+            "frame": 5,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [8, 12]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.digit_6",
+      "override": {
+        "asset": {
+          "id": "cloudfall.digit_6",
+          "type": "ui",
+          "description": "HUD digit 6."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [8, 12]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 8,
+            "height": 12
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/digits.px",
+            "frame": 6,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [8, 12]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.digit_7",
+      "override": {
+        "asset": {
+          "id": "cloudfall.digit_7",
+          "type": "ui",
+          "description": "HUD digit 7."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [8, 12]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 8,
+            "height": 12
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/digits.px",
+            "frame": 7,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [8, 12]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.digit_8",
+      "override": {
+        "asset": {
+          "id": "cloudfall.digit_8",
+          "type": "ui",
+          "description": "HUD digit 8."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [8, 12]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 8,
+            "height": 12
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/digits.px",
+            "frame": 8,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [8, 12]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    },
+    {
+      "id": "cloudfall.digit_9",
+      "override": {
+        "asset": {
+          "id": "cloudfall.digit_9",
+          "type": "ui",
+          "description": "HUD digit 9."
+        },
+        "target": {
+          "profile": "arcade1-draft",
+          "canvas": [8, 12]
+        },
+        "archetype": {
+          "name": "pixel_sprite",
+          "size": {
+            "width": 8,
+            "height": 12
+          }
+        },
+        "custom": [
+          {
+            "id": "art",
+            "type": "px_fragment",
+            "file": "fragments/cloudfall/digits.px",
+            "frame": 9,
+            "anchor": "origin",
+            "layer": "sprite"
+          }
+        ],
+        "tests": [
+          {
+            "assert": "dimensions",
+            "expected": [8, 12]
+          },
+          {
+            "assert": "palette_size",
+            "max": 16
+          },
+          {
+            "assert": "anchor_inside_canvas",
+            "anchor": "origin"
+          },
+          {
+            "assert": "bbox_margin",
+            "min": 0
+          }
+        ]
+      }
+    }
+  ]
+}

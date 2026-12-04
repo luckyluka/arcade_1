@@ -1,0 +1,42 @@
+px 1
+name cloud_far
+size 32 24
+anchor attach 16 12
+legend
+  . transparent
+  o outline
+  s steel.shadow
+  m steel.base
+  l steel.light
+  b blue.base
+  c blue.light
+  r red.base
+  p red.light
+  G gold.shadow
+  g gold.base
+  y gold.light
+rows
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbssssssssssssbbbbbbbbbbbbbbbbbb
+  bmmmmmmmmmmmmmmmbbbbbbbbbbbbbbbb
+  bbbllllllllllbbbbbbbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbsssssssssssssbb
+  bbbbbbbbbbbbbbbbmmmmmmmmmmmmmmmb
+  bbbbbbbbbbbbbbbbbbbllllllllllbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbbbbssssssssssssssssbbbbbbbbbbb
+  bbbmmmmmmmmmmmmmmmmmmmmbbbbbbbbb
+  bbbbbbbllllllllllllbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb

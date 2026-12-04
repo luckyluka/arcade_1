@@ -1,0 +1,22 @@
+{
+  "cell": [
+    64,
+    48
+  ],
+  "facing": "right",
+  "pivot": [
+    32,
+    24
+  ],
+  "animations": {},
+  "hitboxes": [],
+  "anchors": {
+    "origin": {
+      "part": "root",
+      "at": [
+        32,
+        24
+      ]
+    }
+  }
+}

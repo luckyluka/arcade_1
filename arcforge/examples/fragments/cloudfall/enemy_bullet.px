@@ -1,0 +1,26 @@
+px 1
+name enemy_bullet
+size 8 8
+anchor attach 4 4
+legend
+  . transparent
+  o outline
+  s steel.shadow
+  m steel.base
+  l steel.light
+  b blue.base
+  c blue.light
+  r red.base
+  p red.light
+  G gold.shadow
+  g gold.base
+  y gold.light
+rows
+  ...oo...
+  ..oro...
+  ..opro..
+  ..opro..
+  ..oro...
+  ..oro...
+  ...oo...
+  ........

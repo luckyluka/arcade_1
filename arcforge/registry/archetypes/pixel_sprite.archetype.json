@@ -1,0 +1,41 @@
+{
+  "archetype": "pixel_sprite",
+  "version": "1.0.0",
+  "description": "A reusable, canvas-sized host for authored pixel fragments.",
+  "view": "top",
+  "canvas": {
+    "default": [32, 32],
+    "supported": [[32, 32]]
+  },
+  "params": {},
+  "layers": ["sprite"],
+  "parts": {
+    "root": {
+      "shapes": []
+    }
+  },
+  "anchors": {
+    "origin": {
+      "part": "root",
+      "at": ["$cx", "$cy"]
+    }
+  },
+  "animations": {},
+  "size": {
+    "width": {
+      "min": 6,
+      "max": 128,
+      "default": 32
+    },
+    "height": {
+      "min": 6,
+      "max": 128,
+      "default": 32
+    }
+  },
+  "metrics": [
+    ["cx", "$width // 2"],
+    ["cy", "$height // 2"]
+  ],
+  "min_cell": ["$width", "$height"]
+}
