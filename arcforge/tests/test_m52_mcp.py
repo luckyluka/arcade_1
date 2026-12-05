@@ -439,7 +439,10 @@ check("the real tests/golden + tests/roms are untouched",
       p.stdout == b"" and p2.stdout == b"",
       (p.stdout + p2.stdout).decode(errors="replace")[:200])
 sb_goldens = list((SB / "tests" / "golden").glob("*.json"))
-check("golden --update wrote the sandbox tree", len(sb_goldens) == 14,
+# 37 = 14 pre-Cloudfall goldens + the 23 cloudfall.* files ed82031
+# added; repinned by REVIEW-1 (the pin counts golden-writing over the
+# corpus, so a content commit must update it knowingly).
+check("golden --update wrote the sandbox tree", len(sb_goldens) == 37,
       f"{len(sb_goldens)} files under {SB}/tests/golden")
 
 print(f"\n{'ALL GREEN' if not fails else str(fails) + ' FAILED'} "

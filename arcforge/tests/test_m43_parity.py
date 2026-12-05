@@ -271,7 +271,10 @@ EXAMPLES = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "examples").glob("*
             if not p.name.startswith("library_humanoid_")]
 INVALID = [str(p.relative_to(ROOT)) for p in sorted((ROOT / "tests" / "invalid").glob("*.json"))]
 CORPUS = EXAMPLES + INVALID
-check("corpus", len(EXAMPLES) == 9 and len(INVALID) == 40,
+# Content pins: they deliberately fail when examples/registry/goldens
+# change without the gate knowing -- ed82031 (Cloudfall set) tripped all
+# four; REVIEW-1 repinned them to the verified current counts.
+check("corpus", len(EXAMPLES) == 10 and len(INVALID) == 40,
       f"{len(EXAMPLES)} examples + {len(INVALID)} invalid = {len(CORPUS)}")
 
 # --------------------------------------------------------------------------
@@ -741,9 +744,9 @@ codes = sorted(set(c.decode() for c in re.findall(rb'"code": "([A-Z_]+)"', LINT_
 check("lint report diagnostics", "W_CLIPPED" in codes, str(codes))
 check("lint stats (archetypes, recipes, styles)",
       (stats.get("archetypes"), stats.get("recipes"), stats.get("styles"))
-      == (13, 24, 8),
+      == (14, 24, 8),
       str({k: stats.get(k) for k in ("archetypes", "recipes", "styles")}))
-check("lint sweeps 4 sized archetypes", len(stats.get("sweep", {})) == 4,
+check("lint sweeps 5 sized archetypes", len(stats.get("sweep", {})) == 5,
       str(sorted(stats.get("sweep", {}))))
 check("coverage: sweep cases", COV.get("sweep_pass", 0) >= 3
       and COV.get("sweep_fail", 0) >= 4,
