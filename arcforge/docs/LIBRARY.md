@@ -132,7 +132,7 @@ should remain a separate quality tier.
 | warrior | present | present | byte-identical |
 | wizard | present | present | byte-identical |
 
-No staging-only asset appears in [arcforge/output/accepted.txt](/home/luka/Documents/arcade1/arcforge/output/accepted.txt);
+No staging-only asset appears in [arcforge/output/accepted.txt](../output/accepted.txt);
 it lists `warrior`, `ranger`, and `wizard`. L0 proposes no merge or deletion.
 The staged ranger/warrior/wizard work may still be owner-controlled output,
 so it remains untouched.
