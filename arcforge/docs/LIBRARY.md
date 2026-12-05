@@ -396,15 +396,22 @@ Pilot evidence:
 - 36 sampled combinations: PASS with no recorded E_* or clipping failures.
 - Three proportion presets: chibi 24 px, heroic 36 px, stocky 48 px.
 - Three new library goldens: `tests/golden_lib/library.humanoid.*.json`.
-- Contact sheets:
+- Contact sheets (every sheet at 4x **and** 1x; regenerate with
+  `python3 tests/test_l1_pilot.py`, how-to in `docs/LIBRARY_REVIEW.md`):
   `out/sweep/humanoid_front_pilot.contact_sheet.png`,
-  `out/library/l1_parts_3x15.png`,
-  `out/library/l1_combinations_seed4107.png`.
+  `out/library/l1_parts_3x15{,_1x}.png`,
+  `out/library/l1_prop_{chibi,heroic,stocky}{,_1x}.png`,
+  `out/library/l1_combinations_seed4107{,_1x}.png`.
 - Reuse rate: 15 reused recipe files / 15 pilot-relevant files / 0 new recipe
   files.
-- Per-block round and wall-time metrics are not instrumented in L1.
+- Per-block wall time is printed by `tests/test_l1_pilot.py` as `timing`
+  lines (REVIEW-1 item 3). Rounds and first-try pass rate remain **not
+  machine-observable** — the compiler has no hook for them — and stay
+  recorded as such in `docs/library_review.json`.
 - Owner/designer accept/reject data remains pending in
-  `docs/library_review.json`; automated code does not judge taste.
+  `docs/library_review.json` (now enumerating all 36 combinations with
+  their seed-4107 parts); `docs/LIBRARY_REVIEW.md` documents how to
+  review. Automated code does not judge taste.
 
 The pilot does not change compiler, renderer, validator, or CLI behavior.
 
@@ -442,3 +449,55 @@ The pilot does not change compiler, renderer, validator, or CLI behavior.
   until future work records them.
 - Taste acceptance remains owner/designer evidence-driven; no visual
   judgment is recorded in L0.
+
+## 11. REVIEW-1 proposals (prepare-only — not implemented)
+
+Both items below are measurements and design notes for an owner call
+(REVIEW-1 item 3). Nothing here changes the compiler, the registry or
+the CLI.
+
+### 11.1 Geometry-once: one geometry per recipe, not per body plan
+
+Today 15 of 24 recipe files carry per-plan geometry (`geometry` keyed by
+archetype name): 42 (recipe × plan) blocks, 159 primitives, 679 geometry
+LOC — 16.2 LOC per pair. The 9 single-shared-array recipes average
+23.4 LOC/file and serve every member of `applies_to` from one array, so
+the language already supports geometry-once within one vocabulary.
+
+Two blockers keep the 15 on the per-plan form; both are language-level,
+owner calls:
+
+1. **Anchor vocabulary divergence** (known issue 2): the side plan says
+   `hand_f/b`, `foot_f/b`, `hat`; the front plans say `hand_l/r`,
+   `foot_l/r`, `head_center`, `head_top`, `neck`; the pilot says
+   `headgear`. `helmet_closed`'s pilot block and hero block share
+   neither anchor nor coordinates — they are two drawings, not one
+   drawing with parameters.
+2. **Metric contract**: pilot blocks are expressions over
+   `$pilot_head_w`/`$head_h`; hero/scalable blocks are hand-pixelated
+   constants tuned to each plan's fixed metrics. A single geometry needs
+   every plan to declare the same metric names (or `percent`), which
+   only the scalable path does today.
+
+Cost of not doing it, at first-release scale (45–60 blocks, the L1+L2
+plan set ≈ 10): ≈ 400 (recipe × plan) pairs × 11–16 LOC ≈
+**4,400–6,500 LOC** of geometry under the per-plan form, against
+≈ 40 × 23 ≈ **940 LOC** under geometry-once (today's list-form
+average). Maintenance, not runtime, is the argument. Proposal: fix the
+anchor vocabulary and declare the metric contract first (both are OPEN
+language work); convert recipes only after.
+
+### 11.2 Registry index / lazy load — deferred by measurement
+
+`arcforge list` over the full registry with the shipped binary:
+**median 11.10 ms** (n=20, 5 warm-ups, 2026-12-05; 14 archetypes /
+24 recipes / 8 styles — 10.62 ms at REVIEW-1 start, before the
+Cloudfall set added an archetype). CARD-L1 recorded a 16.73 ms L1 median
+against a 23.86 ms threshold; load scales linearly in file count, so
+first-release scale (~100–150 registry files) projects to ~25–40 ms.
+
+Proposal: **do nothing until a measurement crosses the threshold.** A
+prebuilt index or lazy per-kind load would add a build step, an
+invalidation rule and a second source of truth to save 11 ms. Re-measure
+when the registry reaches the 45–60-block first release; implement only
+if the median approaches the threshold then.
