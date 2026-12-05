@@ -505,7 +505,13 @@ test-agents-md: tests/test_agents_md.sh
 # the edge-trigger trap. The probe guest (tests/guests/probe_edge.c) is the
 # smallest guest that shows the trap: a held A is one edge, spent on the
 # restart; the fix releases for one frame.
-test-pad-trace: $(CLI_BIN) $(GUEST_BUILD)/probe_edge.bin tests/test_pad_trace.sh
+# The .elf is a prerequisite in its own right, not just a build detail: the
+# script nm's it for the probe's symbols. A file reached only through the
+# .bin's implicit chain is an intermediate -- make deletes it when the run
+# ends and does not rebuild it while the .bin is up to date, so the NEXT
+# `make check` dies in nm (docs/experiments/gate-health-second-run.md).
+test-pad-trace: $(CLI_BIN) $(GUEST_BUILD)/probe_edge.bin \
+        $(GUEST_BUILD)/probe_edge.elf tests/test_pad_trace.sh
 	sh tests/test_pad_trace.sh $(CLI_BIN) $(GUEST_BUILD) $(RISCV_NM)
 
 # Wave 8 card 8.1 (ROADMAP_V4 §5): the WAV dump (`arcade1 run --audio`).
