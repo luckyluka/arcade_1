@@ -11,7 +11,7 @@ AI ── semantic JSON ──▶ validate ──▶ compile ──▶ rasterize
 ```
 
 ## Status
-M0 done: spec + executable reference implementation (Python) rendering a 32×32 hero with idle/walk/attack frames, deterministic, golden-tested. See `docs/FEASIBILITY.md` for the honest assessment and `docs/ROADMAP.md` for what is next.
+M0 delivered the spec, the reference implementation and a 32×32 hero with idle/walk/attack frames, deterministic and golden-tested. **The shipped tool is the C binary `build/arcforge`** — rule 8: it reproduces `tools/arcforge_ref.py` byte-for-byte, and Python stays as the oracle the differentials are written against. M4.3 gave the C tool full CLI parity (render/test/golden/lint/sweep/list/describe); M5 added `patch`, `mcp` (JSON-RPC over stdio), the packaged `SKILL.md`/`LOOP.md` and `gen`. See `docs/FEASIBILITY.md` for the honest assessment and `docs/ROADMAP.md` for what is next.
 
 `spec-next/` holds the **PROPOSED** v2.1 extended spec (variable size, language extensions, level-1 slice). X0 and X1 implemented the subsets marked in `spec-next/01_VARIABLE_SIZE.md` and `02_LANGUAGE_EXTENSIONS.md`; X2 added the `humanoid_side` archetype, the `platformer_24` style pack, six humanoid recipes and the one-file hero `examples/hero.knight.json` (`small`/`big`/`fire` via `variants`), marked in `spec-next/03_ARCHETYPES.md`. The rest is not implemented. Run `make spec-check` to check its internal consistency.
 
@@ -20,7 +20,7 @@ M0 done: spec + executable reference implementation (Python) rendering a 32×32 
 ## Quickstart
 ```bash
 pip install jsonschema
-make check            # lint registry, run assertions, golden hashes, negative fixtures
+make check            # lint registry, assertions, golden hashes, negative fixtures, C/Python parity
 make render           # out/hero.iron_knight/preview.png (+ frames, spritesheet, atlas.json)
 python3 tools/arcforge_ref.py list recipes
 python3 tools/arcforge_ref.py describe recipe energy_sword
@@ -36,13 +36,14 @@ python3 tools/arcforge_ref.py validate tests/invalid/unknown_recipe.json   # see
 
 ## Layout
 ```
-docs/        FEASIBILITY, ARCHITECTURE, LANGUAGE, RECIPES, PX_FORMAT, OUTPUT_FORMAT, AI_INTERFACE, SKILL, LOOP, TESTING, ROADMAP, DECISIONS
-schema/      asset (strict, AI-facing), recipe, archetype, style_pack, diagnostics
-registry/    archetypes/, recipes/<category>/, styles/   <- the content; this is the product
-examples/    hero.iron_knight.json + fragments/claw.px
-tests/       run_tests.py, invalid/ (negative fixtures), golden/ (pixel hashes)
-tools/       arcforge_ref.py  (reference implementation = executable spec)
-AGENTS.md    rules for AI coding agents working in this repo
+c/          the shipped C tool; builds to build/arcforge (rule 8 parity)
+docs/       FEASIBILITY, ARCHITECTURE, LANGUAGE, RECIPES, PX_FORMAT, OUTPUT_FORMAT, AI_INTERFACE, SKILL, LOOP, TESTING, ROADMAP, DECISIONS, LIBRARY, RIG, ARCFORGE_ANALYSIS
+schema/     asset (strict, AI-facing), recipe, archetype, style_pack, diagnostics
+registry/   archetypes/, recipes/<category>/, styles/   <- the content; this is the product
+examples/   hero.iron_knight.json + fragments/claw.px (plus the hero/scalable/library sets)
+tests/      run_tests.py + the test_*.py suite, invalid/ (negative fixtures), golden/ (pixel hashes)
+tools/      arcforge_ref.py (the oracle = executable spec), gen_assets.py/gen_prng.py (gen's differential)
+AGENTS.md   rules for AI coding agents working in this repo
 ```
 
 ## Reading order

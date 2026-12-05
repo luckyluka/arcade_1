@@ -5,16 +5,18 @@ The AI drives ArcForge through a small tool surface (CLI and MCP server since M5
 ## Tools
 | tool | CLI today | purpose |
 |---|---|---|
-| list_vocabulary | `list [archetypes\|recipes\|styles]` | discover what exists |
+| list | `list [archetypes\|recipes\|styles]` | discover what exists |
 | describe | `describe recipe\|archetype\|style NAME` | parameters, ranges, anchors, slots |
 | validate | `validate ASSET` | schema + registry checks, no rendering; also accepts a style-pack document (detected by `style_pack` + `ramps` without `arcforge`) to check `outline.inner.parts` against the registry |
 | render | `render ASSET --out D` | frames, spritesheet, atlas, preview PNG for visual review |
 | test | `test ASSET` | validate + render + assertions |
 | golden | `golden ASSET [--update]` | regression hashes |
 | patch | `patch ASSET PATCHFILE` | apply an RFC 6902 JSON Patch to the asset; the patched document on stdout (first failing op = stage-`patch` report, exit 1) — apply a `fix` from a diagnostic, or any edit an agent composes |
-| mcp (M5.2/M5.2b) | `arcforge mcp [--root DIR]` | the whole tool surface over JSON-RPC 2.0 stdio: `initialize` (pinned protocol), `tools/list`, `tools/call`; every payload byte-identical to the CLI's stdout; `--root` fences path arguments and writes to one directory (see below) |
-| gen (M5.5) | `build/arcforge gen [--n N] [--seed S] [--archetype NAME] [--out DIR]` | sample valid assets from the registry + a `sheet.png` contact sheet; spec'd PRNG, deterministic (`tools/gen_assets.py` remains the differential oracle) |
-| import_px (M2) | PNG → `.px` | produce fragments |
+| lint | `lint` | whole-registry lint (clipping, examples, sweeps) |
+| sweep | `sweep ARCHETYPE.json` | sweep an archetype's parameter space into `out/sweep/` |
+| mcp (M5.2/M5.2b) | `arcforge mcp [--root DIR]` | the nine tools above over JSON-RPC 2.0 stdio (`tools/list` is pinned to those rows — `gen` is CLI-only): `initialize` (pinned protocol), `tools/list`, `tools/call`; every payload byte-identical to the CLI's stdout; `--root` fences path arguments and writes to one directory (see below) |
+| gen (M5.5) | `build/arcforge gen [--n N] [--seed S] [--archetype NAME] [--out DIR]` | sample valid assets from the registry + a `sheet.png` contact sheet; spec'd PRNG, deterministic (`tools/gen_assets.py` remains the differential oracle). CLI-only — not in `tools/list` |
+| import_px (M2, PROPOSED) | — (no CLI yet) | PNG → `.px` when implemented; planned in `docs/ROADMAP.md` M2, absent from both binaries today |
 
 ## MCP server: root, limits, error text (M5.2b)
 

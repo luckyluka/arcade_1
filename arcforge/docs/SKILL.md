@@ -23,7 +23,8 @@ same stdout for the same arguments.
 | `arcforge patch` | apply an RFC 6902 JSON Patch (a diagnostic's `fix`) | `ASSET.json FIXFILE` |
 | `arcforge lint` | whole-registry lint (clipping, examples, sweeps) | — |
 | `arcforge sweep` | sweep an archetype's parameter space | `ARCHETYPE.json` |
-| `arcforge mcp` | the same tools over JSON-RPC 2.0 stdio (C binary only) | — |
+| `arcforge gen` | sample valid assets from the registry (+ `sheet.png`) | `[--n N] [--seed S] [--archetype NAME] [--out DIR]` |
+| `arcforge mcp` | the nine tool rows above over JSON-RPC 2.0 stdio (C binary only; `gen` is CLI-only) | — |
 
 **Exit codes:** `0` PASS · `1` FAIL report or a traceback (traceback =
 empty stdout, note on stderr) · `2` usage error (usage on stderr, empty

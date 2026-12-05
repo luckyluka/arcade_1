@@ -88,10 +88,14 @@ Existing recipe geometry anchors:
 | `shoulder_l` / `shoulder_r` | shoulder armor |
 | creature-specific `mouth`, `top`, `back`, `head`, `wing_l`, `wing_r` | bat and slime recipes |
 
-No recipe currently declares a generic `requires_anchors` field. Anchor
-compatibility is currently encoded by recipe `applies_to` plus its geometry
-anchor strings. Adding explicit metadata is proposed for L1/L2 catalog
-metadata, not a language/schema change in this card.
+Every recipe declares `requires_anchors`: the field is required by
+`schema/recipe.schema.json`, all 24 recipes carry it, and validation
+fails with `E_MISSING_ANCHOR` when a recipe's required anchor is absent
+from the archetype (C `validate`, oracle parity). Anchor compatibility is
+therefore encoded by recipe `applies_to` + `requires_anchors` plus its
+geometry anchor strings. What is still missing is L1/L2 *catalog*
+metadata (family, tags, size_range … below), not a language/schema change
+in this card.
 
 ### Style packs
 
@@ -268,9 +272,15 @@ direction. Blocks must not introduce unregistered raw RGB ramps.
 
 ## 5. Library metadata and tags
 
-Metadata is currently absent from executable archetype/recipe files and
-should not be invented there in L0. The future catalog entry or sidecar
-index should carry the following minimum agent-facing fields:
+Recipe files already carry structured, executable metadata: all 24
+recipes declare `category`, `applies_to`, `slot` and `requires_anchors`,
+each required by `schema/recipe.schema.json` and enforced by validation
+(`E_MISSING_ANCHOR` for anchors). What is absent is *catalog* metadata —
+none of the fields below exists in any archetype or recipe file today
+(the example's `applies_to`/`requires_anchors` rows are the two
+executable fields that already exist on every recipe). The future catalog
+entry or sidecar index should carry the following minimum agent-facing
+fields:
 
 ```text
 size_range: [min_px, max_px]
@@ -412,13 +422,16 @@ The pilot does not change compiler, renderer, validator, or CLI behavior.
    `knight_front`) are materially larger than the 24-recipe library and
    contain repeated humanoid anatomy. They are migration candidates, not
    near-duplicate templates to copy.
-4. Existing metadata is mostly prose/`description`; it is not searchable
-   structured catalog metadata.
+4. Recipe metadata is structured (`category`, `applies_to`, `slot` on
+   all 24); archetype metadata is mostly prose/`description`. Neither is
+   searchable catalog metadata (no `family`, `tags`, `size_range`, and
+   no `--family`/`--tag` filters — those stay proposed).
 5. Staging and registry are duplicate for ranger, warrior, and wizard.
    No delete or merge is proposed in L0.
-6. Root `make check` is not currently green: the pre-existing C MCP test
-   failure reports byte mismatch for payload id 102. No compiler, CLI,
-   MCP, or test file was changed by L0.
+6. Root `make check` was red at L0 time: the pre-existing C MCP test
+   failure reported a byte mismatch for payload id 102. It is green again
+   as of REVIEW-1 (353870e, 2026-12-04: rc=0, 0 warnings). No compiler,
+   CLI, MCP, or test file was changed by L0.
 
 ### Open items
 
