@@ -16,15 +16,18 @@ approved by this document.
 
 | kind | files | lines | bytes |
 |---|---:|---:|---:|
-| archetypes | 12 | 8,800 | 165,814 |
-| recipes | 24 | 1,417 | 36,243 |
+| archetypes | 14 | 9,005 | 173,494 |
+| recipes | 24 | 1,278 | 45,745 |
 | style packs | 8 | 733 | 12,211 |
 | rig templates | 2 | 87 | 4,749 |
 
-The C tool reports 12 archetypes, 24 recipes, and 8 style packs.
-`build/arcforge lint` exits successfully and reports one registry warning:
-`energy_sword` example 1 clips 34 pixels (`W_CLIPPED`). No other registry
-warning was reported.
+The C tool reports 14 archetypes, 24 recipes, and 8 style packs.
+`build/arcforge lint` exits successfully (rc 0) and reports 16 warnings:
+`energy_sword` example 1 clips 34 pixels (`W_CLIPPED`, the only
+recipe-level warning) and 15 `W_OCCLUDED` cells from the L1
+`humanoid_front_pilot` size sweeps. No `E_*` diagnostic is reported.
+(Counts re-measured 2026-12-05, REVIEW-1: the L0 snapshot predated the
+CARD-L1 pilot archetype and the `pixel_sprite` archetype from `ed82031`.)
 
 The three staged rigs build in 1.08-1.12 seconds each through
 `tools/rig_build.py`, including reference-Python validation and rendering:
@@ -45,16 +48,20 @@ SHA-256 matches. They should not be copied or deleted as part of L0.
 |---|---|---|---|---|---|---|
 | `bat_flyer` | front | 24x16 | fixed | `origin`, `mouth`, `wing_l`, `wing_r` | `idle` | registry; lint clean |
 | `beetle_walker` | front | 24x16 | fixed | `origin`, `top` | `walk` | registry; lint clean |
+| `humanoid_front_pilot` | front | 56x56 | body height 16-48 px (default 32); chibi/heroic/stocky presets | `origin`, `head`, `head_top`, `head_center`, `neck`, `headgear`, `shoulder_l`, `shoulder_r`, `hand_l`, `hand_r`, `hip`, `foot_l`, `foot_r`, `back` | idle_breathe, walk_cycle, attack_slash | registry; CARD-L1 pilot, lint clean |
 | `humanoid_front_scalable` | front | 48x46 | 12-64 px; 3 classes; 3 proportions | `origin`, `head_center`, `hand_r`, `foot_l`, `foot_r` | idle, walk, attack, hurt, death | registry; lint clean |
 | `humanoid_hero` | front | 32x32 | fixed | `origin`, `head_top`, `head_center`, `neck`, `hip`, `shoulder_l`, `shoulder_r`, `hand_l`, `hand_r`, `foot_l`, `foot_r`, `back` | idle, walk, attack, hurt, death | registry; lint clean |
 | `humanoid_side` | side/right | 44x40 | 12-64 px; 4 classes; 4 proportions | `origin`, `head`, `hat`, `hand_f`, `hand_b`, `foot_f`, `foot_b`, `back` | idle, walk, attack, hurt, death | registry; lint clean |
 | `knight_front` | front | 96x96 | fixed; shaded 15 look | `origin`, `head_top`, `hand_r` | idle, walk, attack | registry; lint clean |
 | `mage_front` | front | 96x96 | fixed | `origin`, `head_top`, `hand_r` | idle, walk, attack, hurt, death | registry; lint clean |
+| `pixel_sprite` | top | 32x32 | 6-128 px width/height | `origin` | none | registry; Cloudfall sprite host added by `ed82031` |
 | `ranger` | front | 96x96 | fixed | `origin`, `head_top`, `hand_r` | idle, walk, attack, hurt, death | registry and byte-identical staging copy |
 | `slime_walker` | front | 20x16 | fixed | `origin`, `top`, `back`, `eye_l`, `eye_r` | idle, walk | registry; lint clean |
 | `warrior` | front | 96x96 | fixed | `origin`, `head_top`, `hand_l`, `hand_r` | idle, walk, attack, hurt, death | registry and byte-identical staging copy |
 | `wizard` | front | 96x96 | fixed | `origin`, `head_top`, `hand_l`, `hand_r` | idle, walk, attack, hurt, death | registry and byte-identical staging copy |
 | `x1_showcase` | front | 26x28 | 20-40 px | `origin`, `badge0`, `badge` | idle, walk, attack | inventory/test archetype, not a normal game character |
+| `humanoid_front_pilot` | front | 56x56 | body height 16-48 px (default 32); chibi/heroic/stocky presets | `origin`, `head`, `head_top`, `head_center`, `neck`, `headgear`, `shoulder_l`, `shoulder_r`, `hand_l`, `hand_r`, `hip`, `foot_l`, `foot_r`, `back` | idle_breathe, walk_cycle, attack_slash | registry; CARD-L1 pilot, lint clean |
+| `pixel_sprite` | top | 32x32 | 6-128 px width/height | `origin` | none | registry; Cloudfall sprite host added by `ed82031` |
 
 The two parametric humanoids already demonstrate proportion presets, but
 their head/hand/foot/neck anchors do not share one consistent vocabulary.
@@ -72,7 +79,7 @@ The fixed-size heroes are large, bespoke archetype documents.
 | humanoid/defense | 3 | `shield_round`, `shoulder_armor_heavy`, `shoulder_armor_light` | hero |
 | humanoid/back | 3 | `backpack_small`, `cape_short`, `cape_torn` | hero |
 | humanoid/feet | 3 | `boots_heavy`, `boots_light`, `boots_round` | hero / side / front-scalable |
-| humanoid/body/waist/hands/face | 5 | `belt_buckle`, `gloves`, `moustache_block`, `overalls` | side |
+| humanoid/body/waist/hands/face | 4 | `belt_buckle`, `gloves`, `moustache_block`, `overalls` | side |
 
 These counts overlap because one row can contain several related families;
 the source of truth remains the 24 recipe files, not this summary.
@@ -341,14 +348,14 @@ The new-library fast subset belongs in `make check`; the rest belongs in
 
 ### Current source cost
 
-- 12 archetypes: 8,800 lines / 165,814 bytes.
-- 24 recipes: 1,417 lines / 36,243 bytes.
+- 14 archetypes: 9,005 lines / 173,494 bytes.
+- 24 recipes: 1,278 lines / 45,745 bytes.
 - 8 style packs: 733 lines / 12,211 bytes.
 - The three large staged archetypes are 1,674-1,845 lines each, or roughly
   30-33 KB in formatted JSON.
 
 The cost is not uniform: fixed 96x96 characters are one-off documents,
-while 24 recipes are only 1,090-3,602 bytes and attach to existing plans.
+while 24 recipes are only 1,090-4,540 bytes and attach to existing plans.
 The mega-library design is valid only if new content follows the small
 recipe/part route instead of copying a large hero archetype.
 
