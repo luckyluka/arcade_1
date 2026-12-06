@@ -158,9 +158,15 @@ def compare(label, rel):
 
 
 # --- 3. the real corpus -----------------------------------------------------
+# The four Tier 2 ART-T assets live under library_src/ (the card's
+# allowed paths), not examples/, but their goldens are in
+# tests/golden_lib/ -- they join both the oracle-vs-C corpus and the
+# golden cross-check below, so the differential sees the same document
+# set as the golden directories.
+LIB_SHIP = sorted((ROOT / "library_src" / "ship").glob("example_ship*.json"))
 corpus = [p for p in sorted((ROOT / "examples").glob("*.json"))
           if not p.name.startswith("library_humanoid_")] + \
-         sorted((ROOT / "tests" / "invalid").glob("*.json"))
+         sorted((ROOT / "tests" / "invalid").glob("*.json")) + LIB_SHIP
 oracle_bytes = b""
 for f in corpus:
     rel = str(f.relative_to(ROOT))
@@ -213,7 +219,9 @@ def parse_frames(out):
 
 
 c_docs = {}
-for f in sorted((ROOT / "examples").glob("*.json")):
+# LIB_SHIP (defined with the corpus above) carries the four Tier 2
+# ART-T assets whose goldens live in tests/golden_lib/.
+for f in sorted((ROOT / "examples").glob("*.json")) + LIB_SHIP:
     rel = str(f.relative_to(ROOT))
     o, r, _ = run([HARN, rel], ROOT)
     if r == 0:

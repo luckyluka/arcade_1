@@ -742,9 +742,13 @@ section("12. coverage")
 stats = json.loads(LINT_PY).get("stats", {})
 codes = sorted(set(c.decode() for c in re.findall(rb'"code": "([A-Z_]+)"', LINT_PY)))
 check("lint report diagnostics", "W_CLIPPED" in codes, str(codes))
+# CARD ART-T: 15 = 14 tracked archetypes + registry/archetypes/
+# fighter_top.archetype.json, the card's supplied Tier 2 body plan. The
+# snapshot exists to catch silent registry growth, so it moves with the
+# card that adds the archetype (and only with that).
 check("lint stats (archetypes, recipes, styles)",
       (stats.get("archetypes"), stats.get("recipes"), stats.get("styles"))
-      == (14, 24, 8),
+      == (15, 24, 8),
       str({k: stats.get(k) for k in ("archetypes", "recipes", "styles")}))
 check("lint sweeps 5 sized archetypes", len(stats.get("sweep", {})) == 5,
       str(sorted(stats.get("sweep", {}))))

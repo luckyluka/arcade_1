@@ -8,6 +8,7 @@ check:
 	$(PY) tests/check_rigs.py
 check-slow:
 	$(PY) tests/test_l1_pilot.py --slow
+	$(PY) tests/test_art_t_tier2.py --slow
 spec-check:
 	$(PY) spec-next/check_spec.py
 lint:

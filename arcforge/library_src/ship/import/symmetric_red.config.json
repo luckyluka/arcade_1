@@ -1,0 +1,10 @@
+{
+ "ref": "../fighter_red_ref.png",
+ "transform": "../fighter_red_ref.transform.json",
+ "style_pack": "arcade_16",
+ "size": [48, 66],
+ "id": "ship.import_symmetric_red",
+ "symmetry": "mirror",
+ "swap": {},
+ "description": "ART-T tier 1 run (a): automatic import of fighter_red_ref.png at 48x66 with left-right symmetry enforced in cell space, arcade_16 roles."
+}

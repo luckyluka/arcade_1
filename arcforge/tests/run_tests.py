@@ -24,6 +24,31 @@ p = subprocess.run([sys.executable, str(ROOT / "tests" / "test_l1_pilot.py")],
 check("L1 humanoid front pilot (CARD-L1)", p.returncode == 0,
       "" if p.returncode == 0 else (p.stdout + p.stderr)[-600:])
 
+# CARD ART-T: the silhouette fidelity metric (reference picture -> render).
+p = subprocess.run([sys.executable, str(ROOT / "tests" / "test_sprite_fidelity.py")],
+                   capture_output=True, text=True)
+detail = "" if p.returncode == 0 else \
+    "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
+    or (p.stdout + p.stderr)[-600:]
+check("sprite fidelity metric (ART-T)", p.returncode == 0, detail)
+
+# CARD ART-T task 2: one Tier 2 golden in the fast gate (the rest run in
+# `make check-slow`, same split as L1's library goldens).
+p = subprocess.run([sys.executable, str(ROOT / "tests" / "test_art_t_tier2.py")],
+                   capture_output=True, text=True)
+detail = "" if p.returncode == 0 else \
+    "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
+    or (p.stdout + p.stderr)[-600:]
+check("tier2 fighter_top golden, fast half (ART-T)", p.returncode == 0, detail)
+
+# CARD ART-T task 3: the Tier 1 automatic import (reference -> .px).
+p = subprocess.run([sys.executable, str(ROOT / "tests" / "test_art_t_tier1.py")],
+                   capture_output=True, text=True)
+detail = "" if p.returncode == 0 else \
+    "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
+    or (p.stdout + p.stderr)[-600:]
+check("tier1 reference import (ART-T)", p.returncode == 0, detail)
+
 rc, r = run("lint")
 check("registry lint", r["status"] == "PASS", "" if r["status"] == "PASS" else json.dumps(r["diagnostics"])[:300])
 for ex in sorted((ROOT / "examples").glob("*.json")):

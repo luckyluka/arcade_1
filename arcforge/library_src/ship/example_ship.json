@@ -1,0 +1,29 @@
+{
+ "arcforge": "2.0",
+ "asset": {
+  "id": "ship.fighter_red",
+  "type": "character",
+  "version": "1.0.0",
+  "description": "red fighter"
+ },
+ "target": {
+  "profile": "arcade1-draft",
+  "canvas": [
+   48,
+   66
+  ]
+ },
+ "style_pack": "arcade_16",
+ "archetype": {
+  "name": "fighter_top",
+  "params": {
+   "body_ramp": "red"
+  }
+ },
+ "features": [],
+ "animations": {
+  "idle": {
+   "template": "idle"
+  }
+ }
+}

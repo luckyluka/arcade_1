@@ -1,0 +1,16 @@
+{
+ "image": "fighter_red_ref.png",
+ "image_size": [
+  512,
+  512
+ ],
+ "scale_ref_per_cell": 0.138,
+ "centre_column": 256,
+ "top_row": 23,
+ "background_sample": [
+  5,
+  5
+ ],
+ "foreground_threshold": 60,
+ "note": "CARD ART-T states this picture is 1024x1024 and gives the transform in that space (S=0.069 ref-px per cell-px, reference centre column 512, reference row 47 = top of the ship). The committed file is 512x512 (PNG IHDR), so every reference-space length is halved: S=2*0.069=0.138, centre column 512/2=256, top row = the measured top row of the ship in this file, 23 (47/2=23.5 in the card's space). The block rule (half-open [c-1/(2S), c+1/(2S)) snapped with ceil), the background rule and the >50% majority are fixed by the card and implemented in tools/sprite_fidelity.py. Reproduction of the card's hand-measured baseline is documented in docs/experiments/art-t-fidelity-baseline.md."
+}

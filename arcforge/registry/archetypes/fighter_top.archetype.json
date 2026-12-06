@@ -1,0 +1,644 @@
+{
+ "archetype": "fighter_top",
+ "version": "1.0.0",
+ "description": "Top-down jet fighter (swept wings, twin engines, canopy). Player ship / wingmen / enemy aircraft for a vertical shmup. Nose points up.",
+ "view": "top",
+ "canvas": {
+  "default": [
+   48,
+   66
+  ],
+  "supported": [
+   [
+    48,
+    66
+   ]
+  ]
+ },
+ "params": {
+  "body_ramp": {
+   "type": "ramp",
+   "default": "red",
+   "allow": [
+    "red",
+    "blue",
+    "gold",
+    "steel"
+   ]
+  },
+  "trim_ramp": {
+   "type": "ramp",
+   "default": "steel",
+   "allow": [
+    "steel",
+    "gold",
+    "blue"
+   ]
+  }
+ },
+ "layers": [
+  "back",
+  "body",
+  "foreground",
+  "fx"
+ ],
+ "parts": {
+  "root": {
+   "shapes": []
+  },
+  "fuselage": {
+   "shapes": [
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 23,
+     "y": 1,
+     "w": 2,
+     "h": 4,
+     "fill": "$body_ramp.base"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 22,
+     "y": 5,
+     "w": 4,
+     "h": 4,
+     "fill": "$body_ramp.base"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 21,
+     "y": 9,
+     "w": 6,
+     "h": 6,
+     "fill": "$body_ramp.base"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 20,
+     "y": 15,
+     "w": 8,
+     "h": 8,
+     "fill": "$body_ramp.base"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 19,
+     "y": 23,
+     "w": 10,
+     "h": 23,
+     "fill": "$body_ramp.base"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 20,
+     "y": 46,
+     "w": 8,
+     "h": 8,
+     "fill": "$body_ramp.base"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 23,
+     "y": 1,
+     "w": 1,
+     "h": 4,
+     "fill": "$body_ramp.shadow"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 24,
+     "y": 1,
+     "w": 1,
+     "h": 4,
+     "fill": "$body_ramp.shadow"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 22,
+     "y": 5,
+     "w": 1,
+     "h": 4,
+     "fill": "$body_ramp.shadow"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 25,
+     "y": 5,
+     "w": 1,
+     "h": 4,
+     "fill": "$body_ramp.shadow"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 21,
+     "y": 9,
+     "w": 1,
+     "h": 6,
+     "fill": "$body_ramp.shadow"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 26,
+     "y": 9,
+     "w": 1,
+     "h": 6,
+     "fill": "$body_ramp.shadow"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 20,
+     "y": 15,
+     "w": 1,
+     "h": 8,
+     "fill": "$body_ramp.shadow"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 27,
+     "y": 15,
+     "w": 1,
+     "h": 8,
+     "fill": "$body_ramp.shadow"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 19,
+     "y": 23,
+     "w": 1,
+     "h": 23,
+     "fill": "$body_ramp.shadow"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 28,
+     "y": 23,
+     "w": 1,
+     "h": 23,
+     "fill": "$body_ramp.shadow"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 20,
+     "y": 46,
+     "w": 1,
+     "h": 8,
+     "fill": "$body_ramp.shadow"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 27,
+     "y": 46,
+     "w": 1,
+     "h": 8,
+     "fill": "$body_ramp.shadow"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 23,
+     "y": 17,
+     "w": 2,
+     "h": 24,
+     "fill": "$body_ramp.light"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 22,
+     "y": 35,
+     "w": 4,
+     "h": 7,
+     "fill": "$body_ramp.light"
+    }
+   ]
+  },
+  "canopy": {
+   "shapes": [
+    {
+     "shape": "ellipse",
+     "layer": "foreground",
+     "x": 21,
+     "y": 9,
+     "w": 6,
+     "h": 16,
+     "fill": "$trim_ramp.base"
+    },
+    {
+     "shape": "ellipse",
+     "layer": "foreground",
+     "x": 22,
+     "y": 11,
+     "w": 4,
+     "h": 12,
+     "fill": "$body_ramp.light"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 23,
+     "y": 13,
+     "w": 2,
+     "h": 3,
+     "fill": "$trim_ramp.light"
+    }
+   ]
+  },
+  "wings": {
+   "shapes": [
+    {
+     "shape": "poly",
+     "layer": "body",
+     "points": [
+      [
+       18,
+       28
+      ],
+      [
+       2,
+       44
+      ],
+      [
+       2,
+       52
+      ],
+      [
+       9,
+       46
+      ],
+      [
+       18,
+       42
+      ]
+     ],
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "poly",
+     "layer": "body",
+     "points": [
+      [
+       18,
+       32
+      ],
+      [
+       4,
+       45
+      ],
+      [
+       7,
+       45
+      ],
+      [
+       18,
+       37
+      ]
+     ],
+     "fill": "$body_ramp.light",
+     "mirror": "x"
+    },
+    {
+     "shape": "poly",
+     "layer": "body",
+     "points": [
+      [
+       9,
+       46
+      ],
+      [
+       2,
+       52
+      ],
+      [
+       6,
+       49
+      ]
+     ],
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 7,
+     "y": 33,
+     "w": 1,
+     "h": 5,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 17,
+     "y": 23,
+     "w": 1,
+     "h": 8,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    }
+   ]
+  },
+  "tail": {
+   "shapes": [
+    {
+     "shape": "poly",
+     "layer": "back",
+     "points": [
+      [
+       9,
+       51
+      ],
+      [
+       17,
+       42
+      ],
+      [
+       18,
+       54
+      ],
+      [
+       10,
+       55
+      ]
+     ],
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    }
+   ]
+  },
+  "engines": {
+   "shapes": [
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 17,
+     "y": 36,
+     "w": 5,
+     "h": 12,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 18,
+     "y": 42,
+     "w": 3,
+     "h": 1,
+     "fill": "$trim_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 18,
+     "y": 44,
+     "w": 3,
+     "h": 1,
+     "fill": "$trim_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 17,
+     "y": 48,
+     "w": 5,
+     "h": 6,
+     "fill": "$trim_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 17,
+     "y": 48,
+     "w": 1,
+     "h": 6,
+     "fill": "$trim_ramp.light",
+     "mirror": "x"
+    }
+   ]
+  },
+  "flame": {
+   "shapes": [
+    {
+     "shape": "poly",
+     "layer": "fx",
+     "points": [
+      [
+       24,
+       52
+      ],
+      [
+       21,
+       55
+      ],
+      [
+       21,
+       60
+      ],
+      [
+       24,
+       65
+      ],
+      [
+       27,
+       60
+      ],
+      [
+       27,
+       55
+      ]
+     ],
+     "fill": "gold.base"
+    },
+    {
+     "shape": "poly",
+     "layer": "fx",
+     "points": [
+      [
+       24,
+       53
+      ],
+      [
+       22,
+       56
+      ],
+      [
+       23,
+       60
+      ],
+      [
+       24,
+       63
+      ],
+      [
+       25,
+       60
+      ],
+      [
+       26,
+       56
+      ]
+     ],
+     "fill": "gold.light"
+    },
+    {
+     "shape": "rect",
+     "layer": "fx",
+     "x": 23,
+     "y": 62,
+     "w": 2,
+     "h": 3,
+     "fill": "red.base"
+    },
+    {
+     "shape": "rect",
+     "layer": "fx",
+     "x": 23,
+     "y": 60,
+     "w": 2,
+     "h": 2,
+     "fill": "gold.base"
+    }
+   ]
+  }
+ },
+ "anchors": {
+  "origin": {
+   "part": "root",
+   "at": [
+    24,
+    57
+   ]
+  },
+  "nose": {
+   "part": "fuselage",
+   "at": [
+    24,
+    2
+   ]
+  },
+  "cockpit": {
+   "part": "canopy",
+   "at": [
+    24,
+    17
+   ]
+  },
+  "wing_l": {
+   "part": "wings",
+   "at": [
+    11,
+    41
+   ]
+  },
+  "wing_r": {
+   "part": "wings",
+   "at": [
+    37,
+    41
+   ]
+  },
+  "tip_l": {
+   "part": "wings",
+   "at": [
+    5,
+    47
+   ]
+  },
+  "tip_r": {
+   "part": "wings",
+   "at": [
+    43,
+    47
+   ]
+  },
+  "engine_l": {
+   "part": "engines",
+   "at": [
+    19,
+    51
+   ]
+  },
+  "engine_r": {
+   "part": "engines",
+   "at": [
+    29,
+    51
+   ]
+  },
+  "tail": {
+   "part": "flame",
+   "at": [
+    24,
+    53
+   ]
+  }
+ },
+ "animations": {
+  "idle": {
+   "fps": 12,
+   "loop": true,
+   "frames": [
+    {
+     "offsets": {}
+    },
+    {
+     "offsets": {
+      "flame": [
+       0,
+       1
+      ]
+     }
+    },
+    {
+     "offsets": {
+      "flame": [
+       0,
+       2
+      ]
+     }
+    },
+    {
+     "offsets": {
+      "flame": [
+       0,
+       1
+      ]
+     }
+    }
+   ]
+  }
+ },
+ "collision": {
+  "hurtbox": {
+   "rect": [
+    18,
+    7,
+    12,
+    46
+   ]
+  }
+ }
+}

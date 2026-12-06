@@ -1,0 +1,10 @@
+{
+  "asset": "ship.fighter_blue",
+  "frames": {
+    "base/0": "1d1dd8f79fd965f3b9fc3cdf3f6222c6df8fd170e1586eb5319476f67a65937f",
+    "idle/0": "1d1dd8f79fd965f3b9fc3cdf3f6222c6df8fd170e1586eb5319476f67a65937f",
+    "idle/1": "afceea4adb3ad8d9aab17fb732cbd91640c6dcc80d5ba516017f56bcae385e6c",
+    "idle/2": "d809be265be8a01eb9e4e905e9a59df57991c35bc60220cf598f2a4c39737033",
+    "idle/3": "afceea4adb3ad8d9aab17fb732cbd91640c6dcc80d5ba516017f56bcae385e6c"
+  }
+}

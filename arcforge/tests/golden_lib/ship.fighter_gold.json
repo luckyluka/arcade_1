@@ -1,0 +1,10 @@
+{
+  "asset": "ship.fighter_gold",
+  "frames": {
+    "base/0": "2daf38566703365e340e23db558cc78249bff17f8daeb9a46721a4e198ab2735",
+    "idle/0": "2daf38566703365e340e23db558cc78249bff17f8daeb9a46721a4e198ab2735",
+    "idle/1": "fc1b6537bdc18dda0ca8113c90c674433ff0a709938105eba71b719c191a1fc2",
+    "idle/2": "e2cca993a3b6ee1c082d33c687fec85c6dd9f321be6d6df66d59bd4bd94d08da",
+    "idle/3": "fc1b6537bdc18dda0ca8113c90c674433ff0a709938105eba71b719c191a1fc2"
+  }
+}

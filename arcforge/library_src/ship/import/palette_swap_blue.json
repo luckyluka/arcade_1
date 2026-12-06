@@ -1,0 +1,56 @@
+{
+ "arcforge": "2.1",
+ "asset": {
+  "id": "ship.import_blue",
+  "type": "character",
+  "version": "1.0.0",
+  "description": "ART-T tier 1 run (c): run (a) restyled by a palette-role swap red->blue in the .px legend only; no pixel character changes."
+ },
+ "target": {
+  "profile": "arcade1-draft",
+  "canvas": [
+   48,
+   66
+  ]
+ },
+ "style_pack": "arcade_16",
+ "archetype": {
+  "name": "pixel_sprite",
+  "size": {
+   "width": 48,
+   "height": 66
+  }
+ },
+ "features": [],
+ "custom": [
+  {
+   "id": "art",
+   "type": "px_fragment",
+   "file": "palette_swap_blue.px",
+   "anchor": "origin",
+   "layer": "sprite"
+  }
+ ],
+ "animations": {},
+ "tests": [
+  {
+   "assert": "dimensions",
+   "expected": [
+    48,
+    66
+   ]
+  },
+  {
+   "assert": "palette_size",
+   "max": 16
+  },
+  {
+   "assert": "anchor_inside_canvas",
+   "anchor": "origin"
+  },
+  {
+   "assert": "bbox_margin",
+   "min": 0
+  }
+ ]
+}

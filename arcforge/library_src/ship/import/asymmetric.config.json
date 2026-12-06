@@ -1,0 +1,10 @@
+{
+ "ref": "../fighter_red_ref.png",
+ "transform": "../fighter_red_ref.transform.json",
+ "style_pack": "arcade_16",
+ "size": [48, 66],
+ "id": "ship.import_asymmetric",
+ "symmetry": "none",
+ "swap": {},
+ "description": "ART-T tier 1 run (b): the same automatic import with no symmetry enforcement, so every cell keeps its own majority tone."
+}

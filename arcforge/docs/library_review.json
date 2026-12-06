@@ -107,5 +107,51 @@
     "out/library/l1_prop_stocky_1x.png",
     "out/library/l1_combinations_seed4107.png",
     "out/library/l1_combinations_seed4107_1x.png"
-  ]
+  ],
+  "art_t": {
+    "card": "CARD ART-T",
+    "task": "task 2 (Tier 2 acceptance)",
+    "body_plan": "fighter_top",
+    "reference_picture": "library_src/ship/fighter_red_ref.png",
+    "assets": [
+      {
+        "name": "ship.fighter_red",
+        "source": "library_src/ship/example_ship.json",
+        "golden": "tests/golden_lib/ship.fighter_red.json",
+        "review_status": "pending",
+        "reviewer": null
+      },
+      {
+        "name": "ship.fighter_blue",
+        "source": "library_src/ship/example_ship_blue.json",
+        "golden": "tests/golden_lib/ship.fighter_blue.json",
+        "review_status": "pending",
+        "reviewer": null
+      },
+      {
+        "name": "ship.fighter_gold",
+        "source": "library_src/ship/example_ship_gold.json",
+        "golden": "tests/golden_lib/ship.fighter_gold.json",
+        "review_status": "pending",
+        "reviewer": null
+      },
+      {
+        "name": "ship.fighter_steel",
+        "source": "library_src/ship/example_ship_steel.json",
+        "golden": "tests/golden_lib/ship.fighter_steel.json",
+        "review_status": "pending",
+        "reviewer": null
+      }
+    ],
+    "gate_status": "validate PASS (0 diagnostics) x4; lint PASS (0 fighter_top diagnostics); golden fast PASS; golden slow PASS x3; ASAN detect_leaks=1 clean x4 (validate+render); two-run out/ determinism IDENTICAL",
+    "contact_sheets": [
+      "out/art_t/art_t_tier2_contact_sheet.png",
+      "out/art_t/art_t_tier2_contact_sheet.json"
+    ],
+    "contact_sheet_order": "left to right: reference (1:1), ship.fighter_red, ship.fighter_blue, ship.fighter_gold, ship.fighter_steel (each render at 7:1, foreground bbox aligned to the reference's)",
+    "notes": [
+      "`arcforge test` FAILs on all four assets with E_CLIPPED /animations/idle/2 (2 px): the flame tip at (24, 65) plus the [0, 2] flicker overshoots the 66-row canvas; frames 0/1/3 clip 0 px. See docs/experiments/art-t-tier2-clipping.md -- not fixed here (art decisions are the owner's).",
+      "Silhouette IoU of ship.fighter_red against the reference picture is 0.8494296577946768 (render 1297, reference 1135); the card's hand-measured 0.871 is not reproduced from the committed 512x512 file. See docs/experiments/art-t-fidelity-baseline.md."
+    ]
+  }
 }
