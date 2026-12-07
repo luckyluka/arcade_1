@@ -49,6 +49,17 @@ detail = "" if p.returncode == 0 else \
     or (p.stdout + p.stderr)[-600:]
 check("tier1 reference import (ART-T)", p.returncode == 0, detail)
 
+# CARD ART-T2-lite: the fighter_top idle clip is fixed, so all four
+# ships must pass `test` (rc 0) from both the C CLI and the oracle.
+p = subprocess.run([sys.executable,
+                    str(ROOT / "tests" / "test_art_t_tier2_clip.py")],
+                   capture_output=True, text=True)
+detail = "" if p.returncode == 0 else \
+    "\n".join(l for l in p.stdout.splitlines() if l.startswith("FAIL"))[:900] \
+    or (p.stdout + p.stderr)[-600:]
+check("tier2 ships pass `test`, no clipping (ART-T2-lite)",
+      p.returncode == 0, detail)
+
 rc, r = run("lint")
 check("registry lint", r["status"] == "PASS", "" if r["status"] == "PASS" else json.dumps(r["diagnostics"])[:300])
 for ex in sorted((ROOT / "examples").glob("*.json")):
