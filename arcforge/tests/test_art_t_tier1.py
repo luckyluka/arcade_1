@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """CARD ART-T task 3: the Tier 1 automatic import (reference picture -> .px).
 
-Three runs, each driven by its own config under ``library_src/ship/import/``:
+Four runs, each driven by its own config under ``library_src/ship/import/``:
 
     (a) symmetric_red         -- symmetry enforced, arcade_16 red roles
     (b) asymmetric            -- no symmetry, per-cell majority tones
     (c) palette_swap_blue     -- (a) restyled with the legend swap red->blue
+    (d) enemy                 -- the second reference picture (enemy.png,
+                                 1024x1024), mirror symmetry, arcade_16 roles
 
 What is pinned here:
 
@@ -15,8 +17,10 @@ What is pinned here:
      fragment is foreground in exactly 1135 cells, the fidelity metric's
      reference count, because the importer samples the same blocks with
      the same >50% rule.  This is by construction and is what makes the
-     Tier 1 / Tier 2 IoU comparison meaningful;
-  3. **symmetry** -- (a) and (c) are mirror-symmetric cell for cell,
+     Tier 1 / Tier 2 IoU comparison meaningful.  Run (d) is mirror-merged
+     first, so it lands 884 cells against the metric's 886 for enemy.png
+     -- the union rule of the symmetry pass, not a sampling difference;
+  3. **symmetry** -- (a), (c) and (d) are mirror-symmetric cell for cell,
      (b) is not;
   4. **the palette swap touches roles only** -- (c)'s per-cell roles are
      (a)'s with every ``red.*`` rewritten to ``blue.*``, and the geometry
@@ -24,8 +28,15 @@ What is pinned here:
   5. **the style pack adds an outer outline** -- the render is the
      fragment plus N ``outline.base`` pixels and removes none, which is
      why a pixel-perfect import scores IoU < 1 against the reference;
-  6. **the shipped CLI accepts all three** -- validate PASS, test PASS,
-     no ``E_CLIPPED`` (unlike the Tier 2 fighter_top assets).
+  6. **the shipped CLI accepts all four** -- validate PASS, test PASS,
+     no ``E_CLIPPED``.
+
+Run (d) also carries the second reference's numbers: its outline ring is
+404 cells on an 884-cell fragment (the fighter's is 202 on 1146), so its
+render IoU is 0.687888 against the fighter runs' 0.842.  enemy.png has
+81.4% soft-edged foreground pixels, which makes the >50% cell boundary
+step randomly from cell to cell and the perimeter -- and therefore the
+outline the style pack draws outside it -- nearly twice as long per cell.
 """
 import contextlib
 import io
@@ -52,6 +63,7 @@ RUNS = [
     ("symmetric_red", "ship.import_symmetric_red", 1146, 0.8419881305637982),
     ("asymmetric", "ship.import_asymmetric", 1135, 0.8482810164424515),
     ("palette_swap_blue", "ship.import_blue", 1146, 0.8419881305637982),
+    ("enemy", "ship.import_enemy", 884, 0.687888198757764),
 ]
 REFERENCE_CELLS = 1135        # the fidelity metric's reference count
 SWAP = {"red": "blue"}

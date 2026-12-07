@@ -1,0 +1,10 @@
+{
+ "ref": "../enemy.png",
+ "transform": "../enemy.transform.json",
+ "style_pack": "arcade_16",
+ "size": [48, 66],
+ "id": "ship.import_enemy",
+ "symmetry": "mirror",
+ "swap": {},
+ "description": "Tier 1 import of the second reference picture (enemy.png) at 48x66 with left-right symmetry enforced in cell space, arcade_16 roles."
+}

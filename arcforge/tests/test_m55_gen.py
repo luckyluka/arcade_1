@@ -46,12 +46,15 @@ HELPY = {"-h", "--help", "--h"}
 
 # The fixed differential matrix (no stored corpus: regenerate both
 # sides on every run). The seeds are chosen to exercise the spec'd
-# rejection-counter order: seed 6 = two codes tied at count 1
-# (ASCII ascending); seed 83 = multiple codes in count-descending
-# order; seed 29 = a SILHOUETTE reject; seed 13 is a low-rejection
-# baseline. CARD-L1 changed the pilot archetype pool, so these fixed
-# seeds replace distributions that no longer produce both sort cases.
-SEEDS = (6, 83, 29, 13)
+# rejection-counter order: seed 19 = three codes with a count-1 tie, so
+# one run exercises BOTH rules (count descending, then code ASCII
+# ascending); seed 29 = a multi-code run led by a SILHOUETTE reject;
+# seed 13 = a single-reject baseline; seed 6 = a single DUPLICATE
+# reject. CARD-L1 changed the pilot archetype pool, and ART-T2 route B
+# added enemy_top to it, so these fixed seeds replace distributions
+# that no longer produce both sort cases (seed 83 used to be the
+# multi-code run; under the 16-archetype pool it rejects once).
+SEEDS = (19, 29, 13, 6)
 N = 8
 ARCH = "knight_front"
 ARCH_N, ARCH_SEED = 6, 3

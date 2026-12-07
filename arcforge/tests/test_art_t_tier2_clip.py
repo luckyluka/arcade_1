@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
-"""CARD ART-T2-lite: all four fighter_top ships must pass ``arcforge test``.
+"""CARD ART-T2-lite: every ``library_src/ship/example_ship*.json`` ship
+must pass ``arcforge test``.
 
 Regression for the failure this card fixes: idle frame 2 shifted the
 flame by ``[0, 2]``, pushed the flame tip past the 66-row canvas and made
 ``test`` exit 1 with ``E_CLIPPED /animations/idle/2`` (observed 2) on all
-four ``library_src/ship/example_ship*.json``.  The idle template is now
-``[{}, {flame [0,1]}, {}, {flame [0,1]}]``, so every ship must exit 0
-with status PASS -- from the shipped C CLI *and* from the Python oracle
-(the differential pair arcforge AGENTS rule 8 requires), with no clipping
-diagnostic on either side.
+four ``library_src/ship/example_ship*.json`` fighter_top ships.  The idle
+template is now ``[{}, {flame [0,1]}, {}, {flame [0,1]}]``, so every ship
+must exit 0 with status PASS -- from the shipped C CLI *and* from the
+Python oracle (the differential pair arcforge AGENTS rule 8 requires),
+with no clipping diagnostic on either side.
 
-Runs in the fast gate: 8 subprocess spawns, about 1.5 s.
+The fifth ship, ``example_ship_enemy.json`` (archetype enemy_top, the
+ART-T Tier 2 route-B trace of enemy.png), binds no animation at all; it
+is here so the no-clipping claim is held for every ship the glob finds,
+not only the four with an idle template.
+
+Runs in the fast gate: 10 subprocess spawns, about 2 s.
 """
 import json
 import subprocess
@@ -22,7 +28,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 BIN = ROOT / "build" / "arcforge"
 SHIPS = ("example_ship.json", "example_ship_blue.json",
-         "example_ship_gold.json", "example_ship_steel.json")
+         "example_ship_gold.json", "example_ship_steel.json",
+         "example_ship_enemy.json")
 
 fails = 0
 

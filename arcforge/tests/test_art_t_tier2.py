@@ -6,9 +6,14 @@ other three into `make check-slow`, the same split L1 uses for its
 library goldens.  The four goldens are NEW files under tests/golden_lib/
 (never tests/golden/), written by hand: golden_lib has no --update path.
 
+ship.enemy (the ART-T Tier 2 route-B trace of library_src/ship/enemy.png,
+archetype enemy_top) joins the same table and runs in `make check-slow`
+with its own hand-written golden; it has no idle animation, so its golden
+carries the single `base/0` frame.
+
 What is checked per asset: the asset loads and compiles, its id matches
-the golden, and every frame hash (base + the 4 idle frames) equals the
-recorded one.
+the golden, and every frame hash (base + the 4 idle frames, or just
+`base/0` for an asset with no animations) equals the recorded one.
 """
 import argparse
 import json
@@ -27,9 +32,11 @@ SOURCES = {
     "ship.fighter_blue": "example_ship_blue.json",
     "ship.fighter_gold": "example_ship_gold.json",
     "ship.fighter_steel": "example_ship_steel.json",
+    "ship.enemy": "example_ship_enemy.json",
 }
 FAST = ("ship.fighter_red",)
-SLOW = ("ship.fighter_blue", "ship.fighter_gold", "ship.fighter_steel")
+SLOW = ("ship.fighter_blue", "ship.fighter_gold", "ship.fighter_steel",
+        "ship.enemy")
 
 fails = 0
 

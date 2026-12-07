@@ -1,0 +1,56 @@
+{
+ "arcforge": "2.1",
+ "asset": {
+  "id": "ship.import_enemy",
+  "type": "character",
+  "version": "1.0.0",
+  "description": "Tier 1 import of the second reference picture (enemy.png) at 48x66 with left-right symmetry enforced in cell space, arcade_16 roles."
+ },
+ "target": {
+  "profile": "arcade1-draft",
+  "canvas": [
+   48,
+   66
+  ]
+ },
+ "style_pack": "arcade_16",
+ "archetype": {
+  "name": "pixel_sprite",
+  "size": {
+   "width": 48,
+   "height": 66
+  }
+ },
+ "features": [],
+ "custom": [
+  {
+   "id": "art",
+   "type": "px_fragment",
+   "file": "enemy.px",
+   "anchor": "origin",
+   "layer": "sprite"
+  }
+ ],
+ "animations": {},
+ "tests": [
+  {
+   "assert": "dimensions",
+   "expected": [
+    48,
+    66
+   ]
+  },
+  {
+   "assert": "palette_size",
+   "max": 16
+  },
+  {
+   "assert": "anchor_inside_canvas",
+   "anchor": "origin"
+  },
+  {
+   "assert": "bbox_margin",
+   "min": 0
+  }
+ ]
+}

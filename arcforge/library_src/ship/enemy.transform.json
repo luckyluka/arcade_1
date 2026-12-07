@@ -1,0 +1,16 @@
+{
+ "image": "enemy.png",
+ "image_size": [
+  1024,
+  1024
+ ],
+ "scale_ref_per_cell": 0.087,
+ "centre_column": 517.247126,
+ "top_row": 139.252874,
+ "background_sample": [
+  5,
+  5
+ ],
+ "foreground_threshold": 60,
+ "note": "Second reference picture (enemy.png, 1024x1024, flat black at (5,5)). scale S=0.087 reference pixels per cell pixel, so one cell block spans 1/S = 11.4943 reference pixels -- the ship's foreground box is 486x725 px and at this scale it projects to 42x61 cells inside the 48x66 canvas with margins L3 R3 T2 B3 (the fighter reference sits at L2 R1 T0 B2, so this is the tighter-framed of the two). centre_column = 511.5 + (1/S)/2 = 517.247126: 511.5 is the ship's own vertical symmetry axis (its box is x 269..754, self-mirror IoU 0.9621 about the image centre), and adding half a block puts the CELL GRID's mirror axis on it too, because cell pair (x, W-1-x) mirrors about centre_column - (1/S)/2. With that alignment `ref_import --symmetry mirror` merges true mirror pairs instead of shearing them by half a cell; measured agreement of the un-merged mask with its own mirror is 1576/1584 pairs (99.5%). top_row = 145 - (1/S)/2 = 139.252874: 145 is the topmost foreground row of the ship, so cell row 1's block starts exactly there and row 0 stays empty. background_sample [5,5] reads (0,0,0) -- the background is flat (887563 exact-black pixels), so the metric's background rule holds without a per-image override."
+}

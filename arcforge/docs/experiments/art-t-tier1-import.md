@@ -12,19 +12,25 @@ foreground pixel to its nearest `arcade_16` tone, takes the majority tone
 per cell, and emits a `px 1` fragment plus an asset document that hosts
 it through `custom` on the `pixel_sprite` archetype.
 
-Three runs, one config each under `library_src/ship/import/`:
+Four runs, one config each under `library_src/ship/import/`:
 
 | run | config | symmetry | swap | fragment fg cells | render fg cells | silhouette IoU |
 |---|---|---|---|---|---|---|
 | (a) | `symmetric_red.config.json` | mirror | – | 1146 | 1348 | **0.841988** |
 | (b) | `asymmetric.config.json` | none | – | **1135** | 1338 | **0.848281** |
 | (c) | `palette_swap_blue.config.json` | mirror | `red`→`blue` | 1146 | 1348 | **0.841988** |
+| (d) | `enemy.config.json` | mirror | – | 884 | 1288 | **0.687888** |
 
-All three: `validate` PASS, `test` PASS, **no `E_CLIPPED`**, 0
+Run (d) is the second reference picture, `library_src/ship/enemy.png`
+(1024×1024), imported with the same grid rule and `arcade_16` roles.
+It is the only run whose numbers are driven by the *art* rather than by
+the pipeline — see finding 5.
+
+All four: `validate` PASS, `test` PASS, **no `E_CLIPPED`**, 0
 diagnostics, every colour inside the style pack, ≤ 16 roles.
 Re-running each config reproduces the committed `.px` and `.json` byte
-for byte.  Import wall time ≈ 1.4 s each (measured, never written to a
-committed file -- rule 11).
+for byte.  Import wall time ≈ 1.4 s each for (a)–(c) (measured, never
+written to a committed file -- rule 11).
 
 ## Finding 1: the import reproduces the metric's reference mask exactly
 
@@ -106,6 +112,34 @@ the `PX_FORMAT.md` claim -- "palette-role based (so style packs can
 restyle it)" -- demonstrated end to end without editing a pixel
 character.
 
+## Finding 5: the second reference costs IoU because its edges are soft
+
+Run (d) imports `enemy.png`.  Same importer, same grid rule, same style
+pack — and the IoU drops from 0.842 to **0.687888**, because of one
+property of the picture: **81.4 % of its foreground pixels are
+soft-edged**, so the ">50 % of the block" cell boundary steps by a
+fraction of a pixel from cell to cell instead of following a straight
+line.  The result is a fragment whose perimeter is nearly twice as long
+per cell as the fighter's:
+
+| run | fragment | outline ring the style pack adds | render | IoU |
+|---|---|---|---|---|
+| (a) fighter | 1146 | 202 | 1348 | 0.841988 |
+| (d) enemy | 884 | **404** | **1288** | **0.687888** |
+
+Nothing is removed or recoloured here either: the reference mask is a
+*subset* of the render (0 of 886 reference cells missing), so the score
+is exactly
+
+```
+IoU = |reference| / |render| = 886 / 1288 = 0.687888
+```
+
+i.e. the whole loss is the auto-outline.  A rougher traced silhouette
+means a longer ring, and a longer ring costs more IoU against a
+reference that already contains its own dark edge.  This is the same
+mechanism as finding 2, amplified by the art — not a pipeline defect.
+
 ## Contrast with Tier 2
 
 | | Tier 2 (`fighter_top`) | Tier 1 (import) |
@@ -115,6 +149,10 @@ character.
 
 The clipping belongs to the re-authored flame animation, not to the
 pipeline (see `art-t-tier2-clipping.md`).
+
+For the second reference the same two routes were run side by side and
+are recorded in `art-t-tier2-enemy-archetype.md`: import run (d) scores
+0.687888, the hand-traced archetype scores **0.778169**.
 
 ## Scope
 
