@@ -15,6 +15,10 @@ programs/build/
 __pycache__/
 *.pyc
 
+# Output of composer/composer.py (the local visual editor). It writes
+# only here, never into the library.
+composer_out/
+
 # Editor / OS noise
 *.swp
 *~
