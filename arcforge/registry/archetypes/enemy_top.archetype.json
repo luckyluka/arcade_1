@@ -56,51 +56,6 @@
           "w": 4,
           "h": 4,
           "fill": "outline"
-        },
-        {
-          "shape": "rect",
-          "layer": "body",
-          "x": 23,
-          "y": 2,
-          "w": 2,
-          "h": 7,
-          "fill": "$body_ramp.shadow"
-        },
-        {
-          "shape": "rect",
-          "layer": "body",
-          "x": 22,
-          "y": 3,
-          "w": 1,
-          "h": 6,
-          "fill": "$body_ramp.shadow"
-        },
-        {
-          "shape": "rect",
-          "layer": "body",
-          "x": 25,
-          "y": 3,
-          "w": 1,
-          "h": 6,
-          "fill": "$body_ramp.shadow"
-        },
-        {
-          "shape": "rect",
-          "layer": "body",
-          "x": 21,
-          "y": 8,
-          "w": 1,
-          "h": 3,
-          "fill": "$body_ramp.shadow"
-        },
-        {
-          "shape": "rect",
-          "layer": "body",
-          "x": 26,
-          "y": 8,
-          "w": 1,
-          "h": 3,
-          "fill": "$body_ramp.shadow"
         }
       ]
     },

@@ -1,0 +1,196 @@
+{
+ "recipe": "bow",
+ "version": "1.0.0",
+ "category": "ships/bow",
+ "description": "The centreline bow taper: the stepped nose every ship draws from the `nose` socket. Even stage widths (2, 4, 6 ...) centred on the socket, so the taper is symmetric without mirror. Keyed per ship because the two references stage the taper differently -- fighter_top widens every 4 rows from y1, enemy_top holds a 2-wide core to y8 and flares beside it. `stages` truncates the taper on both ships; `enabled` removes the whole bow.",
+ "applies_to": [
+  "fighter_top",
+  "enemy_top"
+ ],
+ "slot": "bow",
+ "requires_anchors": [
+  "nose"
+ ],
+ "parameters": {
+  "enabled": {
+   "type": "bool",
+   "default": true
+  },
+  "stages": {
+   "type": "int",
+   "min": 1,
+   "max": 3,
+   "default": 3,
+   "unit": "stages"
+  }
+ },
+ "geometry": {
+  "fighter_top": [
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": -1,
+    "y": -1,
+    "w": 2,
+    "h": 4,
+    "fill": "$body_ramp.base",
+    "when": "$enabled"
+   },
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": -1,
+    "y": -1,
+    "w": 1,
+    "h": 4,
+    "fill": "$body_ramp.shadow",
+    "when": "$enabled"
+   },
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": 0,
+    "y": -1,
+    "w": 1,
+    "h": 4,
+    "fill": "$body_ramp.shadow",
+    "when": "$enabled"
+   },
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": -2,
+    "y": 3,
+    "w": 4,
+    "h": 4,
+    "fill": "$body_ramp.base",
+    "when": "$enabled && $stages >= 2"
+   },
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": -2,
+    "y": 3,
+    "w": 1,
+    "h": 4,
+    "fill": "$body_ramp.shadow",
+    "when": "$enabled && $stages >= 2"
+   },
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": 1,
+    "y": 3,
+    "w": 1,
+    "h": 4,
+    "fill": "$body_ramp.shadow",
+    "when": "$enabled && $stages >= 2"
+   },
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": -3,
+    "y": 7,
+    "w": 6,
+    "h": 6,
+    "fill": "$body_ramp.base",
+    "when": "$enabled && $stages >= 3"
+   },
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": -3,
+    "y": 7,
+    "w": 1,
+    "h": 6,
+    "fill": "$body_ramp.shadow",
+    "when": "$enabled && $stages >= 3"
+   },
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": 2,
+    "y": 7,
+    "w": 1,
+    "h": 6,
+    "fill": "$body_ramp.shadow",
+    "when": "$enabled && $stages >= 3"
+   }
+  ],
+  "enemy_top": [
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": -1,
+    "y": 0,
+    "w": 2,
+    "h": 7,
+    "fill": "$body_ramp.shadow",
+    "when": "$enabled"
+   },
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": -2,
+    "y": 1,
+    "w": 1,
+    "h": 6,
+    "fill": "$body_ramp.shadow",
+    "when": "$enabled && $stages >= 2"
+   },
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": 1,
+    "y": 1,
+    "w": 1,
+    "h": 6,
+    "fill": "$body_ramp.shadow",
+    "when": "$enabled && $stages >= 2"
+   },
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": -3,
+    "y": 6,
+    "w": 1,
+    "h": 3,
+    "fill": "$body_ramp.shadow",
+    "when": "$enabled && $stages >= 3"
+   },
+   {
+    "anchor": "nose",
+    "layer": "body",
+    "shape": "rect",
+    "x": 2,
+    "y": 6,
+    "w": 1,
+    "h": 3,
+    "fill": "$body_ramp.shadow",
+    "when": "$enabled && $stages >= 3"
+   }
+  ]
+ },
+ "examples": [
+  {},
+  {
+   "stages": 1
+  },
+  {
+   "stages": 2
+  }
+ ]
+}

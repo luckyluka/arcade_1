@@ -51,33 +51,6 @@
     {
      "shape": "rect",
      "layer": "body",
-     "x": 23,
-     "y": 1,
-     "w": 2,
-     "h": 4,
-     "fill": "$body_ramp.base"
-    },
-    {
-     "shape": "rect",
-     "layer": "body",
-     "x": 22,
-     "y": 5,
-     "w": 4,
-     "h": 4,
-     "fill": "$body_ramp.base"
-    },
-    {
-     "shape": "rect",
-     "layer": "body",
-     "x": 21,
-     "y": 9,
-     "w": 6,
-     "h": 6,
-     "fill": "$body_ramp.base"
-    },
-    {
-     "shape": "rect",
-     "layer": "body",
      "x": 20,
      "y": 15,
      "w": 8,
@@ -101,60 +74,6 @@
      "w": 8,
      "h": 8,
      "fill": "$body_ramp.base"
-    },
-    {
-     "shape": "rect",
-     "layer": "body",
-     "x": 23,
-     "y": 1,
-     "w": 1,
-     "h": 4,
-     "fill": "$body_ramp.shadow"
-    },
-    {
-     "shape": "rect",
-     "layer": "body",
-     "x": 24,
-     "y": 1,
-     "w": 1,
-     "h": 4,
-     "fill": "$body_ramp.shadow"
-    },
-    {
-     "shape": "rect",
-     "layer": "body",
-     "x": 22,
-     "y": 5,
-     "w": 1,
-     "h": 4,
-     "fill": "$body_ramp.shadow"
-    },
-    {
-     "shape": "rect",
-     "layer": "body",
-     "x": 25,
-     "y": 5,
-     "w": 1,
-     "h": 4,
-     "fill": "$body_ramp.shadow"
-    },
-    {
-     "shape": "rect",
-     "layer": "body",
-     "x": 21,
-     "y": 9,
-     "w": 1,
-     "h": 6,
-     "fill": "$body_ramp.shadow"
-    },
-    {
-     "shape": "rect",
-     "layer": "body",
-     "x": 26,
-     "y": 9,
-     "w": 1,
-     "h": 6,
-     "fill": "$body_ramp.shadow"
     },
     {
      "shape": "rect",

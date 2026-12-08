@@ -21,7 +21,11 @@
    "trim_ramp": "steel"
   }
  },
- "features": [],
+ "features": [
+  {
+   "recipe": "bow"
+  }
+ ],
  "animations": {},
  "tests": [
   {
@@ -47,6 +51,10 @@
    "assert": "silhouette_area",
    "min": 0.3,
    "max": 0.45
+  },
+  {
+   "assert": "feature_present",
+   "recipe": "bow"
   }
  ]
 }

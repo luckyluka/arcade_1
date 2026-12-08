@@ -20,10 +20,20 @@
    "body_ramp": "red"
   }
  },
- "features": [],
+ "features": [
+  {
+   "recipe": "bow"
+  }
+ ],
  "animations": {
   "idle": {
    "template": "idle"
   }
- }
+ },
+ "tests": [
+  {
+   "assert": "feature_present",
+   "recipe": "bow"
+  }
+ ]
 }

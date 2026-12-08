@@ -747,9 +747,12 @@ check("lint report diagnostics", "W_CLIPPED" in codes, str(codes))
 # snapshot exists to catch silent registry growth, so it moves with the
 # card that adds the archetype (and only with that).  ART-T2 route B
 # adds enemy_top.archetype.json -> 16.
+# Re-pinned with registry/recipes/ships/bow (first-parts-vocabulary 3.5):
+# a new recipe file legitimately moves `recipes`, and this gate exists to
+# force that change to be seen rather than to forbid it.
 check("lint stats (archetypes, recipes, styles)",
       (stats.get("archetypes"), stats.get("recipes"), stats.get("styles"))
-      == (16, 24, 8),
+      == (16, 25, 8),
       str({k: stats.get(k) for k in ("archetypes", "recipes", "styles")}))
 check("lint sweeps 5 sized archetypes", len(stats.get("sweep", {})) == 5,
       str(sorted(stats.get("sweep", {}))))
