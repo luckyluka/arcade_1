@@ -101,12 +101,21 @@ the unexpressible 23.5 axis documented in `enemy-vocabulary-yield.md`
 §3. This is the one place where the two ships' geometry is *the same
 rule*, not merely the same name.
 
+**Caveat (third reference, `third-ship-reference.md`).** The `+2 per
+stage` step and the symmetry are real; the *even* parity is a sub-cell
+phase artefact. A third reference rasterised with its symmetry axis on
+a cell centre yields widths `3, 5, 7, 9, …` and satisfies the same rule
+— it is the socket's placement *within* a cell, not the ship, that
+decides parity. Its taper is also about twice as gradual (`w2,4,4,6,6,6,8…`
+still widening at row 23 vs fighter's `w2,4,6` done by row 14), which
+is why a cumulative footprint IoU against it is unstable.
+
 *Reusable?* Yes, as a rule — but note what is **not** shared: the stage
 schedule (4,4,6,8 vs 1,5,3 rows) and the fill decomposition (base+shadow
 vs all-shadow+outline). *Socket:* `nose`, identical coordinates on both.
 *Frame:* anchor-relative, `x` from the socket column, `y` from its row;
 requires the socket to sit on the centreline and stage widths to be
-even. *Params:* `stages`, `w0`, `step`, `h` are the natural set, but
+even (parity is a phase choice, see the caveat above). *Params:* `stages`, `w0`, `step`, `h` are the natural set, but
 **neither ship's schedule is uniform**, so parameters alone reproduce
 neither exactly — the variant lives in the archetype key.
 *Representation:* **recipe with keyed geometry.**
@@ -431,7 +440,11 @@ document does not force reuse.
 
 * **Two references.** The 0.5 separator is a reading of five data points,
   not a calibrated threshold. A third ship could move it in either
-  direction.
+  direction. **Tested:** `third-ship-reference.md` measures a third
+  reference and finds the separator is cut-dominated — the same ship
+  scores 0.23–0.65 against these two baselines depending on how much of
+  the taper is called the bow, crossing 0.5 in both directions. Read the
+  data points per stage, not as a cumulative threshold.
 * **Rasterization is approximate** for ellipses; the bow and canopy
   conclusions survive it (both were confirmed against the shape lists
   and the rendered sprites), the wings/fuselage/engine conclusions are
