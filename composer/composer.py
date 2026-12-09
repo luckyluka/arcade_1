@@ -299,6 +299,12 @@ function newAsset(name,style){const a=REG.archetypes.find(x=>x.name===name);cons
  return{arcforge:"2.0",asset:{id:"composer.preview",type:"character",version:"1.0.0",description:"composed in ArcForge Composer"},
  target:{profile:"arcade1-draft",canvas:sized||!a.canvas?{mode:"auto",margin:2,multiple_of:8,align:"pivot_bottom_center"}:a.canvas},
  style_pack:pack,archetype:{name},features:[],animations:anims}}
+function clean(){ // what leaves the page: the same state, minus empty containers
+ const c=JSON.parse(JSON.stringify(S)),e=o=>!!o&&typeof o==='object'&&!Object.keys(o).length;
+ if(c.archetype){if(e(c.archetype.size))delete c.archetype.size;if(e(c.archetype.params))delete c.archetype.params}
+ if(e(c.palette_swap))delete c.palette_swap;
+ if(Array.isArray(c.features))for(const f of c.features)if(f&&e(f.params))delete f.params;
+ return c}
 function setP(obj,key,val,dflt){if(val===dflt||val===undefined)delete obj[key];else obj[key]=val}
 function control(spec,cur,onChange){const d=spec.default;const v=cur===undefined?d:cur;const t=spec.type;
  if(t==='ramp'||t==='enum'){const opts=spec.allow||spec.values||[];return el('select',{on:{change:e=>{const o=opts.find(x=>String(x)===e.target.value);onChange(o,d)}}},opts.map(o=>el('option',{value:String(o),selected:o===v},String(o))))}
@@ -344,7 +350,7 @@ function build(){ // structural UI
    ...paramRows(rec?rec.parameters:{},f.params,()=>{if(!Object.keys(f.params).length)delete f.params;go()}));
   if(!Object.keys(f.params).length)delete f.params;R.append(box)});
  R.append(el('div',{id:'diags'}),el('h3',{},'Asset JSON'),el('textarea',{id:'json',readOnly:true}),
-  el('div',{class:'bar'},el('button',{on:{click:()=>navigator.clipboard.writeText(JSON.stringify(S,null,1))}},'Copy'),
+  el('div',{class:'bar'},el('button',{on:{click:()=>navigator.clipboard.writeText(JSON.stringify(clean(),null,1))}},'Copy'),
    el('input',{type:'text',id:'sname',placeholder:'file name',value:'my_asset'}),
    el('button',{on:{click:save}},'Save to composer_out/'),el('button',{on:{click:dl}},'Download')));
  const bar=$('#bar');bar.replaceChildren(
@@ -355,9 +361,9 @@ function build(){ // structural UI
 }
 function applyFix(ops){for(const op of ops){const p=op.path.split('/').slice(1).map(s=>s.replace(/~1/g,'/').replace(/~0/g,'~'));let o=S;for(let i=0;i<p.length-1;i++)o=o[p[i]];const k=p[p.length-1];
  if(op.op==='remove'){Array.isArray(o)?o.splice(+k,1):delete o[k]}else if(op.op==='replace'||op.op==='add'){if(Array.isArray(o)&&op.op==='add')o.splice(+k,0,op.value);else o[Array.isArray(o)?+k:k]=op.value}}build();go()}
-async function go(){clearTimeout(debounce);debounce=setTimeout(doRender,120);const j=$('#json');if(j)j.value=JSON.stringify(S,null,1)}
+async function go(){clearTimeout(debounce);debounce=setTimeout(doRender,120);const j=$('#json');if(j)j.value=JSON.stringify(clean(),null,1)}
 async function doRender(){const my=++reqId;$('#status').textContent='rendering…';
- let res;try{res=await fetch('/api/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asset:S})}).then(r=>r.json())}catch(e){$('#status').textContent='server error';return}
+ let res;try{res=await fetch('/api/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asset:clean()})}).then(r=>r.json())}catch(e){$('#status').textContent='server error';return}
  if(my!==reqId)return;if(res.error){$('#status').textContent=res.error;return}
  FR=res.frames;const rep=res.report||{};const D=$('#diags');D.replaceChildren();
  const ds=rep.diagnostics||[];$('#status').replaceChildren(el('span',{class:ds.length?'':'ok'},rep.status+(ds.length?' · '+ds.length+' diagnostic(s)':'')));
@@ -401,8 +407,8 @@ async function loadInto(path){let r;try{r=await post('/api/load',{path})}catch(e
  S=d;ANIM='base';SEL=0;
  const sf=$('#sname');if(sf)sf.value=(path.split('/').pop()||'asset').replace(/\.json$/,'');
  closeOvl();build();go()}
-async function save(){const r=await fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asset:S,name:$('#sname').value})}).then(r=>r.json());alert(r.saved?'Saved '+r.saved:r.error)}
-function dl(){const a=el('a',{href:URL.createObjectURL(new Blob([JSON.stringify(S,null,1)],{type:'application/json'})),download:($('#sname').value||'asset')+'.json'});a.click()}
+async function save(){const r=await fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asset:clean(),name:$('#sname').value})}).then(r=>r.json());alert(r.saved?'Saved '+r.saved:r.error)}
+function dl(){const a=el('a',{href:URL.createObjectURL(new Blob([JSON.stringify(clean(),null,1)],{type:'application/json'})),download:($('#sname').value||'asset')+'.json'});a.click()}
 (async()=>{REG=await fetch('/api/registry').then(r=>r.json());if(REG.error){document.body.textContent=REG.error;return}
  const first=REG.archetypes.find(a=>REG.recipes.some(r=>r.applies_to.includes(a.name)))||REG.archetypes[0];S=newAsset(first.name);build();go()})();
 </script></body></html>"""
