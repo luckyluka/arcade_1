@@ -29,6 +29,17 @@ What is asserted, and why each part exists:
    serialised exactly once in the whole page, inside `clean()` itself
    (the deep copy).  Without this, (1) would only be testing this file's
    own copy of the rule and would never notice the page regressing.
+4. **Anchors on the preview** (CARD COMPOSER-A) --
+   a. every archetype's default render returns an `atlas` whose `anchors`
+      is a non-empty dict, each entry carrying `part` and a 2-integer `at`;
+   b. **data consistency, reported and never fixed here**: for every
+      recipe and every archetype in its `applies_to`, each
+      `requires_anchors` name must exist in that archetype's anchors.
+      Violations are listed as findings for the owner, not asserted;
+   c. page structure: the Anchors toggle (default ON), the overlay layer,
+      the chips list, the anchor panel and the feature-hover highlight are
+      present, and the overlay reads `res.atlas` / `ATLAS.anchors` from
+      the render response rather than a table baked into the page.
 
 Standard library only.  Needs `arcforge/build/arcforge` (run `make check`
 at the repo root, or `make -C arcforge`).
@@ -161,12 +172,13 @@ def start_server(port, log):
 
 
 def render(port, asset):
+    """The whole /api/render response: report, frames and atlas."""
     req = urllib.request.Request(
         "http://127.0.0.1:%d/api/render" % port,
         data=json.dumps({"asset": asset}).encode(),
         headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)["report"]
+        return json.load(r)
 
 
 def empty_schema_diags(report):
@@ -194,6 +206,44 @@ def check_wiring(page):
     return None
 
 
+# What the anchors feature must look like in the embedded page.  The test
+# cannot run JavaScript, so this is structure: the pieces exist, and the
+# positions come from the atlas of the render response rather than from a
+# table baked into the page.
+PAGE_MARKERS = (
+    ("Anchors toggle defaults to ON", "ANCH=true"),
+    ("Anchors toggle control next to Zoom", "checked:ANCH"),
+    ("the overlay layer", "id:'ovl'"),
+    ("the overlay sits on the image's own box", "id:'frame'"),
+    ("the chips list under the preview", 'id="chips"'),
+    ("the anchor panel", 'id="apanel"'),
+    ("marker painter", "function paintAnchors()"),
+    ("chips painter", "function paintChips()"),
+    ("anchor panel painter", "function paintPanel()"),
+    ("feature highlight painter", "function paintFeatures()"),
+    ("hover on a feature", "mouseenter"),
+    ("hover state carried to the overlay", "HOVA"),
+    ("click a socket", "function selectAnchor("),
+    ("add a block from the socket panel", "S.features.push({recipe:r.name})"),
+    ("overlay reads the render response", "res.atlas"),
+    ("overlay consumes the response's anchors", "ATLAS.anchors"),
+    ("a failed render clears the overlay", "ATLAS=null"),
+)
+# `at:[` would be an anchor coordinate baked into the page; the overlay
+# must only ever read ATLAS.anchors.
+NO_HARD_CODED_TABLE = "at:["
+
+
+def check_page(page):
+    """Structure checks for the anchors feature.  Returns a list of problems."""
+    bad = ["page: missing %r (%s)" % (needle, what)
+           for what, needle in PAGE_MARKERS if needle not in page]
+    if NO_HARD_CODED_TABLE in page:
+        bad.append("page: anchor coordinates look hard-coded (%r present)"
+                   % NO_HARD_CODED_TABLE)
+    return bad
+
+
 def main():
     if not os.path.isfile(BIN):
         sys.exit("missing %s -- build it first (make check at the repo root)"
@@ -216,6 +266,24 @@ def main():
             else:
                 print("  ok  page serialises clean() at all five call sites")
 
+            page_problems = check_page(composer.PAGE)
+            if page_problems:
+                failures.extend(page_problems)
+            else:
+                print("  ok  anchors overlay: %d page-structure markers, "
+                      "positions read from the render response"
+                      % len(PAGE_MARKERS))
+
+            no_ra = [r["name"] for r in reg["recipes"]
+                     if "requires_anchors" not in r]
+            if no_ra:
+                failures.append("/api/registry: recipes without "
+                                "requires_anchors: %s" % no_ra)
+            else:
+                print("  ok  /api/registry exposes requires_anchors for all "
+                      "%d recipes" % len(reg["recipes"]))
+
+            anchors = {}
             for a in reg["archetypes"]:
                 name = a["name"]
                 raw = page_state(reg, name)
@@ -229,18 +297,77 @@ def main():
                     continue
 
                 # (1) the sweep
-                report = render(port, sent)
+                res = render(port, sent)
+                report = res.get("report") or {}
                 bad = empty_schema_diags(report)
                 status = report.get("status")
                 note = "" if status == "PASS" else "  [%s: %s]" % (
                     status,
                     "; ".join("%s %s" % (d.get("code"), d.get("message"))
                               for d in report.get("diagnostics", []))[:200])
-                print("  %-28s %s%s" % (name, status, note))
+
+                # the atlas the overlay is built from
+                anch = "  no atlas"
+                at = res.get("atlas")
+                if not isinstance(at, dict):
+                    failures.append("%s: render response carries no atlas "
+                                    "object" % name)
+                else:
+                    an = at.get("anchors")
+                    if not isinstance(an, dict) or not an:
+                        failures.append(
+                            "%s: atlas.anchors = %r, expected a non-empty "
+                            "dict" % (name, an))
+                    else:
+                        broken = sorted(
+                            k for k, v in an.items()
+                            if not (isinstance(v, dict)
+                                    and isinstance(v.get("part"), str)
+                                    and v.get("part")
+                                    and isinstance(v.get("at"), list)
+                                    and len(v["at"]) == 2
+                                    and all(isinstance(q, int)
+                                           and not isinstance(q, bool)
+                                           for q in v["at"])))
+                        if broken:
+                            failures.append(
+                                "%s: anchors missing part or a 2-integer "
+                                "at: %s" % (name, broken))
+                        else:
+                            anchors[name] = an
+                            anch = "  %d anchors" % len(an)
+                print("  %-28s %s%s%s" % (name, status, anch, note))
                 if bad:
                     failures.append(
                         "%s: E_SCHEMA about an empty object: %s"
                         % (name, bad[0].get("message")))
+
+            # Data consistency: reported, never fixed here -- a recipe that
+            # names a socket an archetype does not have is a registry
+            # question for the owner.
+            findings = []
+            for r in reg["recipes"]:
+                need = r.get("requires_anchors") or []
+                for arch in r.get("applies_to") or []:
+                    have = anchors.get(arch)
+                    if have is None:
+                        findings.append(
+                            "%s -> %s: no anchors available for %s"
+                            % (r["name"], arch, need))
+                        continue
+                    missing = [n for n in need if n not in have]
+                    if missing:
+                        findings.append(
+                            "%s -> %s: needs %s, archetype has %s"
+                            % (r["name"], arch, missing, sorted(have)))
+            if findings:
+                print("\nFINDING -- recipe/archetype anchor mismatches "
+                      "(%d), reported not fixed:" % len(findings))
+                for f in findings:
+                    print("   - %s" % f)
+            else:
+                print("\n  ok  data consistency: every requires_anchors "
+                      "name exists on every archetype it applies to")
         finally:
             if proc is not None:
                 proc.terminate()
@@ -255,7 +382,9 @@ def main():
             print("  - %s" % f)
         print("server log: %s" % log_path)
         return 1
-    print("\ncomposer: every archetype's default asset renders clean")
+    print("\ncomposer: every archetype's default asset renders clean, "
+          "with %d anchored sockets in the overlay"
+          % sum(len(v) for v in anchors.values()))
     return 0
 
 

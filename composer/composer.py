@@ -63,6 +63,7 @@ def registry():
         d = cli_json(["describe", "recipe", name])
         recs.append({"name": name, "category": d.get("category", ""), "slot": d.get("slot", ""),
                      "description": d.get("description", ""), "applies_to": d.get("applies_to", []),
+                     "requires_anchors": d.get("requires_anchors") or [],
                      "parameters": d.get("parameters") or {}})
     styles = {}
     for name in cli_json(["list", "styles"])["styles"]:
@@ -170,7 +171,24 @@ def render(asset):
                 with open(os.path.join(d, fn), "rb") as f:
                     frames.setdefault(key, []).append((idx, base64.b64encode(f.read()).decode()))
             frames = {k: [b for _, b in sorted(v)] for k, v in frames.items()}
-        return {"report": report, "frames": frames}
+        # atlas.json: anchors resolved for this asset's size/params.  A
+        # render that produced no frames has no atlas; a broken one must
+        # not turn into a server error, so this is null, never a raise.
+        atlas = None
+        ap = os.path.join(d, "atlas.json")
+        if os.path.isfile(ap):
+            try:
+                with open(ap) as f:
+                    raw = json.load(f)
+                if isinstance(raw, dict):
+                    atlas = {"cell": raw.get("cell"),
+                             "pivot": raw.get("pivot"),
+                             "anchors": raw.get("anchors")}
+                    if "hitboxes" in raw:
+                        atlas["hitboxes"] = raw["hitboxes"]
+            except Exception:
+                atlas = None
+        return {"report": report, "frames": frames, "atlas": atlas}
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 
@@ -281,14 +299,32 @@ button{cursor:pointer}button:hover{border-color:var(--ac)}select{max-width:100%}
 .ovl{position:fixed;inset:0;background:rgba(10,12,20,.75);display:flex;align-items:center;justify-content:center;z-index:9}
 .ovlbox{background:var(--pn);border:1px solid var(--ln);border-radius:6px;padding:14px;width:min(580px,92vw);max-height:82vh;overflow:auto}
 .blk{display:block;width:100%;text-align:left;margin:2px 0}
+#frame{position:relative;display:inline-block;line-height:0}
+#ovl{position:absolute;inset:0;pointer-events:none}
+.anc{position:absolute;width:12px;height:12px;padding:0;border:2px solid var(--ac);border-radius:50%;background:transparent;transform:translate(-50%,-50%);pointer-events:auto}
+.anc.on{background:var(--ac)}.anc:hover{border-color:#fff}
+.anc.hi{border-color:#ffd166;background:#ffd166;box-shadow:0 0 0 3px rgba(255,209,102,.35)}
+.anc.sel{border-color:#fff;box-shadow:0 0 0 3px rgba(106,168,255,.45)}
+.chip{padding:2px 8px;font-size:11px;border-radius:10px}
+.chip.on{border-color:var(--ac);color:var(--ac)}
+.chip.sel{background:var(--ac);color:#10131f;border-color:var(--ac)}
+.chip.hi{border-color:#ffd166;color:#ffd166}
+.feat.hi{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac)}
+#chips{display:flex;gap:5px;flex-wrap:wrap;justify-content:center;max-width:520px}
+#apanel{width:100%;max-width:460px;border:1px solid var(--ln);border-radius:6px;background:var(--pn);padding:8px 10px}
+#apanel h3{margin:0 0 6px}
+#apanel .kv{display:flex;gap:8px;font-size:12px;margin:2px 0}
+#apanel .kv span:first-child{flex:0 0 76px;color:var(--mu)}
+#apanel .rec{margin:3px 0}
 </style></head><body>
 <div class="col" id="left"></div>
-<div class="col" id="stage"><div class="bar" id="bar"></div><div id="view"></div><div id="strip"></div><div id="status"></div></div>
+<div class="col" id="stage"><div class="bar" id="bar"></div><div id="view"></div><div id="strip"></div><div id="chips"></div><div id="apanel"></div><div id="status"></div></div>
 <div class="col" id="right"></div>
 <script>
 const $=(s,e=document)=>e.querySelector(s);
 const el=(t,a={},...k)=>{const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x==='on')for(const[ev,fn]of Object.entries(v))e.addEventListener(ev,fn);else if(x==='class')e.className=v;else e[x]=v}for(const c of k.flat())if(c!=null)e.append(c.nodeType?c:document.createTextNode(c));return e};
 let REG,S,ZOOM=6,ANIM='base',FR={},SEL=0,timer=null,reqId=0,debounce=null;
+let ANCH=true,ATLAS=null,SELA=null,HOVA=[];   // anchors overlay: last render's atlas only
 const arch=()=>REG.archetypes.find(a=>a.name===S.archetype.name);
 function stylesFor(a){const need=[...new Set(Object.values(a.params||{}).filter(p=>p&&p.type==='ramp'&&p.allow).flatMap(p=>p.allow))];
  const ok=Object.keys(REG.styles).filter(n=>need.every(r=>(REG.styles[n]||[]).includes(r)));
@@ -344,7 +380,8 @@ function build(){ // structural UI
  const R=$('#right');R.replaceChildren(el('h3',{},'In this asset'));
  if(!S.features.length)R.append(el('div',{style:'color:var(--mu)'},'Nothing added yet. Use + on a building block.'));
  S.features.forEach((f,i)=>{const rec=REG.recipes.find(r=>r.name===f.recipe);f.params=f.params||{};
-  const box=el('div',{class:'feat'},el('div',{class:'hd'},f.recipe,el('span',{},
+  const box=el('div',{class:'feat',on:{mouseenter:()=>{HOVA=reqOf(f);refreshOverlay()},mouseleave:()=>{HOVA=[];refreshOverlay()}}},
+   el('div',{class:'hd'},f.recipe,el('span',{},
    el('button',{title:'up',on:{click:()=>{if(i){[S.features[i-1],S.features[i]]=[S.features[i],S.features[i-1]];build();go()}}}},'↑'),' ',
    el('button',{title:'remove',on:{click:()=>{S.features.splice(i,1);build();go()}}},'✕'))),
    ...paramRows(rec?rec.parameters:{},f.params,()=>{if(!Object.keys(f.params).length)delete f.params;go()}));
@@ -357,23 +394,82 @@ function build(){ // structural UI
   el('button',{on:{click:openDlg}},'Open…'),
   el('button',{on:{click:reloadLib}},'⟳ Reload library'),
   el('span',{},'Zoom '),el('select',{on:{change:e=>{ZOOM=+e.target.value;draw()}}},[2,3,4,6,8,10,12].map(z=>el('option',{value:z,selected:z===ZOOM},z+'×'))),
+  el('label',{class:'mut',style:'margin-left:6px',title:'Anchor sockets from the atlas of the last render. Markers come from the base pose and do not move with animation offsets. Filled = a block in this asset needs the socket; hollow = free.'},' Anchors '),
+  el('input',{type:'checkbox',checked:ANCH,on:{change:e=>{ANCH=e.target.checked;if(!ANCH)SELA=null;refreshOverlay()}}}),
   el('span',{},' Animation '),el('select',{id:'animsel',on:{change:e=>{ANIM=e.target.value;SEL=0;draw()}}}));
-}
+ refreshOverlay()}
 function applyFix(ops){for(const op of ops){const p=op.path.split('/').slice(1).map(s=>s.replace(/~1/g,'/').replace(/~0/g,'~'));let o=S;for(let i=0;i<p.length-1;i++)o=o[p[i]];const k=p[p.length-1];
  if(op.op==='remove'){Array.isArray(o)?o.splice(+k,1):delete o[k]}else if(op.op==='replace'||op.op==='add'){if(Array.isArray(o)&&op.op==='add')o.splice(+k,0,op.value);else o[Array.isArray(o)?+k:k]=op.value}}build();go()}
 async function go(){clearTimeout(debounce);debounce=setTimeout(doRender,120);const j=$('#json');if(j)j.value=JSON.stringify(clean(),null,1)}
 async function doRender(){const my=++reqId;$('#status').textContent='rendering…';
- let res;try{res=await fetch('/api/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asset:clean()})}).then(r=>r.json())}catch(e){$('#status').textContent='server error';return}
- if(my!==reqId)return;if(res.error){$('#status').textContent=res.error;return}
+ let res;try{res=await fetch('/api/render',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({asset:clean()})}).then(r=>r.json())}catch(e){$('#status').textContent='server error';ATLAS=null;SELA=null;refreshOverlay();return}
+ if(my!==reqId)return;ATLAS=null;                                  // never keep a stale overlay
+ if(res.error){$('#status').textContent=res.error;SELA=null;refreshOverlay();return}
  FR=res.frames;const rep=res.report||{};const D=$('#diags');D.replaceChildren();
  const ds=rep.diagnostics||[];$('#status').replaceChildren(el('span',{class:ds.length?'':'ok'},rep.status+(ds.length?' · '+ds.length+' diagnostic(s)':'')));
  const skip=['custom','extends','variants'].filter(k=>S[k]!==undefined);
  if(skip.length)$('#status').append(el('span',{style:'color:var(--mu)'},' · preview omits '+skip.join(', ')));
  for(const d of ds)D.append(el('div',{class:'diag'},el('code',{},d.code),' ',d.message,el('small',{},d.path),d.fix&&d.fix.length?el('button',{on:{click:()=>applyFix(d.fix)}},'Apply fix: '+d.fix.map(f=>f.op+' '+f.path).join(', ')):null,
   d.suggestions&&d.suggestions.length?el('small',{},'suggestions: '+d.suggestions.join(', ')):null));
- const names=Object.keys(FR);const sel=$('#animsel');sel.replaceChildren(...names.map(n=>el('option',{value:n,selected:n===ANIM},n)));if(!names.includes(ANIM))ANIM=names[0]||'base';sel.value=ANIM;draw()}
+ ATLAS=(rep.status==='PASS'&&Object.keys(FR).length)?(res.atlas||null):null;  // a failed render hides the overlay
+ if(!ATLAS)SELA=null;
+ const names=Object.keys(FR);const sel=$('#animsel');sel.replaceChildren(...names.map(n=>el('option',{value:n,selected:n===ANIM},n)));if(!names.includes(ANIM))ANIM=names[0]||'base';sel.value=ANIM;draw();refreshOverlay()}
+// ---- anchors overlay --------------------------------------------------
+// Everything here is derived from the asset state (which features are
+// attached) plus ATLAS, the atlas of the LAST successful render response.
+// There is no second copy of any asset data, and no hard-coded table:
+// positions come from ATLAS.anchors, which the compiler resolves for the
+// asset's own size/params.
+const recOf=n=>REG.recipes.find(r=>r.name===n)||null;
+const reqOf=f=>(recOf(f.recipe)||{}).requires_anchors||[];
+const usesAnchor=n=>S.features.some(f=>reqOf(f).includes(n));
+const anchorList=()=>{const a=ATLAS&&ATLAS.anchors;if(!a||typeof a!=='object')return[];
+ return Object.entries(a).filter(([n,v])=>v&&Array.isArray(v.at)&&v.at.length===2)};
+function refreshOverlay(){paintAnchors();paintChips();paintPanel();paintFeatures()}
+function selectAnchor(n){SELA=SELA===n?null:n;refreshOverlay()}
+function paintAnchors(){const ov=$('#ovl');if(!ov)return;ov.replaceChildren();
+ if(!ANCH)return;
+ const L=anchorList();
+ // Sockets that share coordinates (head/head_center, mirrored pairs that
+ // collapse) are nudged apart on a circle so each keeps its own click
+ // target; a lone marker sits exactly at ((x+0.5)*zoom, (y+0.5)*zoom).
+ const at={};for(const [n,v] of L){const k=v.at[0]+','+v.at[1];(at[k]=at[k]||[]).push(n)}
+ for(const [n,v] of L){const g=at[v.at[0]+','+v.at[1]],i=g.indexOf(n),k=g.length>1;
+  const dx=k?Math.cos(2*Math.PI*i/g.length)*5:0,dy=k?Math.sin(2*Math.PI*i/g.length)*5:0;
+  ov.append(el('button',{class:'anc'+(usesAnchor(n)?' on':'')+(SELA===n?' sel':'')+(HOVA.includes(n)?' hi':''),
+   title:n+' @ ['+v.at[0]+', '+v.at[1]+']',
+   style:'left:'+((v.at[0]+0.5)*ZOOM+dx)+'px;top:'+((v.at[1]+0.5)*ZOOM+dy)+'px',
+   on:{click:()=>selectAnchor(n)}}))}}
+function paintChips(){const c=$('#chips');if(!c)return;c.replaceChildren();
+ if(!ANCH)return;
+ const L=anchorList();if(!L.length)return;
+ c.append(el('span',{class:'mut'},'sockets:'));
+ for(const [n,v] of L)c.append(el('button',{class:'chip'+(usesAnchor(n)?' on':'')+(SELA===n?' sel':'')+(HOVA.includes(n)?' hi':''),
+  title:n+' @ ['+v.at[0]+', '+v.at[1]+']',on:{click:()=>selectAnchor(n)}},n))}
+function paintPanel(){const p=$('#apanel');if(!p)return;p.replaceChildren();
+ if(!SELA||!ANCH)return;
+ const hit=anchorList().find(([n])=>n===SELA);if(!hit)return;
+ const [n,v]=hit;
+ const users=S.features.filter(f=>reqOf(f).includes(n));
+ const a=arch(),name=(a&&a.name)||S.archetype.name;
+ const compat=REG.recipes.filter(r=>(r.applies_to||[]).includes(name)&&(r.requires_anchors||[]).includes(n));
+ p.append(el('h3',{},'Socket '+n),
+  el('div',{class:'kv'},el('span',{},'part'),el('span',{},v.part||'?')),
+  el('div',{class:'kv'},el('span',{},'position'),el('span',{},'['+v.at[0]+', '+v.at[1]+']')),
+  el('div',{class:'kv'},el('span',{},'used by'),el('span',{},users.length?users.map(f=>f.recipe).join(', '):'nothing in this asset yet')),
+  el('h3',{},'Blocks for this socket ('+compat.length+')'));
+ if(!compat.length)p.append(el('div',{class:'mut'},'no block uses this socket yet'));
+ for(const r of compat)p.append(el('div',{class:'rec'},
+  el('div',{},r.name,el('small',{},(r.description||'').slice(0,70))),
+  el('button',{title:'add '+r.name,on:{click:()=>{S.features.push({recipe:r.name});build();go()}}},'+')));
+ p.append(el('div',{class:'bar'},el('button',{on:{click:()=>{SELA=null;refreshOverlay()}}},'close socket panel')))}
+function paintFeatures(){const boxes=document.querySelectorAll('#right .feat');
+ boxes.forEach((b,i)=>{const f=S.features[i];b.classList.toggle('hi',!!f&&!!SELA&&reqOf(f).includes(SELA))})}
 function draw(){clearInterval(timer);const v=$('#view'),s=$('#strip');v.replaceChildren();s.replaceChildren();const fr=FR[ANIM]||[];if(!fr.length){v.append(el('div',{style:'color:var(--mu)'},'No frames (fix the diagnostics).'));return}
- const main=el('img',{src:'data:image/png;base64,'+fr[0]});main.onload=()=>{main.style.width=main.naturalWidth*ZOOM+'px'};v.append(main);
+ const main=el('img',{src:'data:image/png;base64,'+fr[0]});
+ const frame=el('span',{class:'frame',id:'frame'},main,el('div',{id:'ovl'}));
+ main.onload=()=>{main.style.width=main.naturalWidth*ZOOM+'px';const o=$('#ovl');if(o&&!o.children.length)paintAnchors()};
+ v.append(frame);
  fr.forEach((b,i)=>{const t=el('img',{src:'data:image/png;base64,'+b,class:i===0?'on':'',on:{click:()=>{clearInterval(timer);main.src='data:image/png;base64,'+b;[...s.children].forEach(c=>c.classList.remove('on'));t.classList.add('on')}}});t.onload=()=>{t.style.width=t.naturalWidth*2+'px'};s.append(t)});
  if(fr.length>1){let i=0;const tpl=(S.animations[ANIM]||{}).template;const A=arch()||{animations:{}};const fps=(A.animations[tpl]||{}).fps||8;timer=setInterval(()=>{i=(i+1)%fr.length;main.src='data:image/png;base64,'+fr[i];[...s.children].forEach((c,j)=>c.classList.toggle('on',j===i))},1000/fps)}}
 async function reloadLib(){try{REG=await fetch('/api/registry?refresh=1').then(r=>r.json())}catch(e){alert('reload failed');return}build();go()}
