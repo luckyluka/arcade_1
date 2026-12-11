@@ -285,3 +285,115 @@ individual items into a roadmap card only if a real need shows up:
 - two-player co-op with the shared lives pool and the sync bomb
   (blocked by the machine contract: one `INPUT_PAD`, see
   `docs/experiments/neontap-m4-blocked.md`)
+
+---
+
+## 10. Parts as vocabulary — making the blocks, not just the archetypes
+
+The registry's archetypes are well covered; its *recipes* are not. Measured
+2026-12-11 against `/api/registry` + every default render's atlas:
+
+- **91 anchored sockets across 16 archetypes; 56 (62 %) have no recipe at all.**
+  Subtract `origin` — the transform root, present on all 16 and never a block
+  target — and it is still **40 of 75 real sockets idle**.
+- **8 of 16 archetypes have zero recipes**: `beetle_walker`, `knight_front`,
+  `mage_front`, `pixel_sprite`, `ranger`, `warrior`, `wizard`, `x1_showcase`.
+  `humanoid_side` is the model to copy: **8/8 sockets covered** by 6 recipes.
+- **25 recipes, mean 2.2 parameters, max 7** (`energy_sword`). Only two have
+  zero — `shoulder_armor_heavy` and `boots_heavy`, which are shadows of
+  `shoulder_armor_light` and `boots_light`, each of which has one.
+- **Slot load decides whether a slot produces combinations at all.**
+  `head_gear` has 6 recipes and `back_gear` 4, so those combine. Five slots
+  have exactly **one** recipe — `body_gear`, `bow`, `hands_gear`,
+  `shield_off`, `waist_gear` — and one choice is not a combination.
+
+### 10.1 Cheap wins first — registry edits, no art
+
+1. Give `shoulder_armor_heavy` and `boots_heavy` parameters, matching their
+   param'd siblings.
+2. Extend `applies_to` on `sword_plain`/`axe_simple` (need `hand_r`) and
+   `hat_wizard`/`helmet_open` (need `head_top`) to `knight_front`,
+   `mage_front`, `ranger`, `warrior`, `wizard` — **all five share both
+   sockets and all five have zero recipes**. One line each lights up five
+   archetypes with no new drawing.
+3. A second recipe in each of the five single-recipe slots.
+
+Caveat on (2): the socket *name* matching is what the consistency check
+verifies; whether the block actually *looks* right on a different archetype is
+a geometry question. The composer's socket panel lists compatible blocks per
+archetype, so this is a short edit followed by a visual pass, not a blind one.
+
+### 10.2 kid2ship recipe mode — two modes, one tool
+
+`kid2ship/` turns a hand-drawn top-down ship into an archetype. The natural
+second mode turns a drawing of a *part* into a **recipe**:
+
+```
+python3 kid2ship/kid2ship.py helmet.svg --mode recipe \
+    --archetype humanoid_hero --anchor head_top --slot head_gear
+```
+
+**Transfers unchanged:** the whole segmentation pipeline — `load_image`,
+`cut_out`, `find_axis`, `sample_cells`, `infer_symmetric_coverage`,
+`preserve_thin_features`, `make_dark_mask`, the colour-role split, and the
+style/ramp selection. A helmet drawing takes the same path as a ship.
+
+**One mechanical change:** `docs/LANGUAGE.md:118` — *"Relative to the shape's
+`anchor` in recipes, absolute in archetypes."* `make_shapes()` needs a sibling
+that tags each shape with an `anchor` and subtracts that anchor's `at`.
+`mirror:"x"` and `$body_ramp`/`$trim_ramp` fills already work in recipes.
+
+**The catch — and it is not a vision problem.** A recipe is *relational*: it
+exists only as "attached to *that* socket, on *those* archetypes." An
+archetype is self-contained and defines its own canvas and anchors, so
+archetype mode never faces this question. Three things must come from outside
+the image, because they were never in it:
+
+| field | why the drawing cannot supply it |
+|---|---|
+| `requires_anchors` | which socket — this choice shifts every coordinate |
+| `applies_to` | which archetypes it serves |
+| `slot` | which exclusivity group |
+
+So the tool must be **told**, not guess: require `--archetype`, derive
+candidate anchors from `--slot` (they are coupled — `head_gear` →
+`head_top`/`head_center`), and make the human confirm. A wrong anchor does not
+fail loudly, it silently puts the part in the wrong place, which is worse than
+an error. Note also that `mirror:"x"` reflects about **the target archetype's**
+`mirror_axis`/`$cx`, not the drawing's — kid2ship's inferred `find_axis()`
+result is irrelevant here, so the part must be centred on the target's axis or
+emitted as both halves.
+
+**Also new:** parameters that actually drive geometry (an explicit
+anti-pattern in `docs/RECIPES.md` is a recipe that ignores them — kid2ship has
+none today), examples at both extremes, and a `make lint` render loop to drive
+`W_CLIPPED` out of the declared range.
+
+**Do not automate multi-archetype keyed geometry.** `boots_light` shows why:
+`humanoid_hero` and `humanoid_front_pilot` use *different expressions* (`5`
+vs `$leg_w+2`) because their anchors sit at different spacings. That is a
+property of the targets, and the drawing contains no information about it.
+
+**Landing path:** write to `staging/`, never straight to `registry/` — review,
+then `tools/lib_add.py --accept` runs the lint gate. That also gives
+`staging/` its documented purpose back: today its three archetypes are
+byte-identical duplicates of `registry/` and no test reads it.
+
+**Scale mismatch to watch:** recipes are 2-6 deliberate primitives
+(`bat_fangs` 2, `axe_simple` 6) while kid2ship emits ~160 rasterised runs.
+Transcription suits archetypes; `docs/RECIPES.md` says *"the recipe library is
+the product"*, so recipe mode must **abstract** the drawing rather than
+transcribe it — or it will trip `W_FEATURE_TOO_SMALL` on its 1-px runs and be
+unreviewable at the 10× step the checklist requires.
+
+### 10.3 Evidence
+
+- `docs/experiments/first-parts-vocabulary.md` — can a part be shared across
+  ships? (§1 method, §2 construction rule, §3.5 `bow` results, Limits)
+- `docs/experiments/third-ship-reference.md` — a third ship moved the
+  measurement: taper self-mirror IoU **1.0000**, `+2 per stage` widening, and
+  the cumulative bow IoU swings **0.23-0.65** purely with bow extent, so the
+  0.5 separator is cut-dominated rather than a stable threshold.
+- The composer's socket overlay (CARD COMPOSER-A) already draws every socket
+  and lists the blocks compatible with it per archetype — it is the UI for
+  answering "where does the part go".
