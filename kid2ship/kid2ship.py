@@ -420,7 +420,7 @@ def load_styles(root):
         for f in sorted(glob.glob(os.path.join(
                 root, "registry", "styles", "arcade_16*.style.json"))):
             with open(f, encoding="utf-8") as fh:
-                d = json.load(f)
+                d = json.load(fh)
             n = d["style_pack"]
             if n.endswith("min3"):
                 continue
@@ -1033,12 +1033,25 @@ def main():
     with open(as_, "w", encoding="utf-8") as f:
         json.dump(asset, f, indent=1)
 
+    install_failed = False
     if args.root and args.install:
-        bin_ = os.path.join(args.root, "build", "arcforge")
+        # abspath: run() executes this with cwd=args.root, so a relative
+        # --root would otherwise be applied twice (arcforge/arcforge/...).
+        bin_ = os.path.abspath(os.path.join(args.root, "build", "arcforge"))
         dest = os.path.join(args.root, "registry", "archetypes",
                             os.path.basename(ap_))
         os.makedirs(os.path.dirname(dest), exist_ok=True)
+
+        # validate/test/render resolve the archetype by name, so it has to
+        # be in the registry BEFORE they run (E_UNKNOWN_ARCHETYPE otherwise).
+        # That means a failing check would leave a half-installed file
+        # behind, so remember what was there and put it back on failure.
+        prior = None
+        if os.path.exists(dest):
+            with open(dest, encoding="utf-8") as fh:
+                prior = fh.read()
         shutil.copy(ap_, dest)
+
         rep["checks"] = {}
         for c in ("validate", "test", "render"):
             extra = (["--out", os.path.join(d, "render"), "--scale", "1"]
@@ -1052,6 +1065,23 @@ def main():
                 ][:4],
             }
 
+        bad = [c for c, v in rep["checks"].items() if v.get("status") != "PASS"]
+        if bad:
+            if prior is None:
+                os.remove(dest)
+                outcome = "removed; the registry did not have it"
+            else:
+                with open(dest, "w", encoding="utf-8") as fh:
+                    fh.write(prior)
+                outcome = "restored to its previous contents"
+            print("kid2ship: install FAILED (%s) -- %s: %s"
+                  % (", ".join(bad), outcome, dest), file=sys.stderr)
+            install_failed = True
+        else:
+            print("kid2ship: installed %s (validate %s, style_pack %s)"
+                  % (dest, rep["checks"]["validate"]["status"],
+                     rep["style_pack"]), file=sys.stderr)
+
     with open(os.path.join(d, "report.json"), "w", encoding="utf-8") as f:
         json.dump(rep, f, indent=1)
 
@@ -1064,6 +1094,11 @@ def main():
         k: rep[k] for k in rep
         if k not in ("anchors_estimated", "checks")
     }, indent=1))
+
+    # A failed install must be loud: it already rolled the registry back,
+    # and a zero exit would hide that from a script or a CI step.
+    if install_failed:
+        sys.exit(1)
 
 
 if __name__ == "__main__":
