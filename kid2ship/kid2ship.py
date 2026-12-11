@@ -1,0 +1,1070 @@
+#!/usr/bin/env python3
+"""kid2ship -- turn a hand-drawn top-down ship into an ArcForge ship.
+
+Prototype/reference implementation.
+
+The important differences from the first prototype are:
+  * cleanup is conservative: thin connected fins/legs are no longer destroyed by
+    a large erosion/opening pass;
+  * symmetry is inferred from paired cell evidence, with a ``balanced`` mode
+    that preserves strong one-sided features without copying tiny scribbles;
+  * the pixel silhouette is kept as the primary source of truth instead of
+    letting morphology redraw it afterwards;
+  * preview colours come from the selected ArcForge ramp instead of a hardcoded
+    red palette;
+  * the detected colour family is reported explicitly, and a compatible ramp
+    is selected from the installed style pack when available.
+
+Usage:
+  python3 kid2ship.py drawing.svg --name red_kid
+  python3 kid2ship.py drawing.svg --name red_kid --root /path/to/arcforge --install
+
+Dependencies: numpy + Pillow; SVG input additionally needs cairosvg.
+"""
+
+import argparse
+import colorsys
+import glob
+import json
+import math
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections import deque
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+
+# ---------------------------------------------------------------------------
+# basic array helpers
+
+def shift(m, dy, dx, fill=False):
+    out = np.full_like(m, fill)
+    h, w = m.shape
+    ys, yd = ((slice(dy, h), slice(0, h - dy)) if dy >= 0
+              else (slice(0, h + dy), slice(-dy, h)))
+    xs, xd = ((slice(dx, w), slice(0, w - dx)) if dx >= 0
+              else (slice(0, w + dx), slice(-dx, w)))
+    out[ys, xs] = m[yd, xd]
+    return out
+
+
+def dilate(m, r):
+    if r <= 0:
+        return m.copy()
+    out = m.copy()
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            out |= shift(m, dy, dx)
+    return out
+
+
+def erode(m, r):
+    if r <= 0:
+        return m.copy()
+    return ~dilate(~m, r)
+
+
+def close(m, r=1):
+    return erode(dilate(m, r), r)
+
+
+def components(m, conn=8):
+    h, w = m.shape
+    lab = np.zeros((h, w), np.int32)
+    n = 0
+    sizes = [0]
+    nb = [(1, 0), (-1, 0), (0, 1), (0, -1)]
+    if conn == 8:
+        nb += [(1, 1), (1, -1), (-1, 1), (-1, -1)]
+    for y in range(h):
+        for x in range(w):
+            if m[y, x] and not lab[y, x]:
+                n += 1
+                q = deque([(y, x)])
+                lab[y, x] = n
+                c = 0
+                while q:
+                    cy, cx = q.popleft()
+                    c += 1
+                    for dy, dx in nb:
+                        ny, nx = cy + dy, cx + dx
+                        if (0 <= ny < h and 0 <= nx < w and
+                                m[ny, nx] and not lab[ny, nx]):
+                            lab[ny, nx] = n
+                            q.append((ny, nx))
+                sizes.append(c)
+    return lab, sizes
+
+
+def largest(m):
+    lab, sizes = components(m, 8)
+    if len(sizes) < 2:
+        return m.copy()
+    return lab == (1 + int(np.argmax(sizes[1:])))
+
+
+def remove_small_components(m, min_area):
+    lab, sizes = components(m, 8)
+    if len(sizes) < 2:
+        return m.copy()
+    keep = np.zeros(len(sizes), dtype=bool)
+    keep[1:] = np.asarray(sizes[1:]) >= int(min_area)
+    return m & keep[lab]
+
+
+def keep_main_and_nearby(m, min_area=3, near_radius=10):
+    """Keep the main hull plus meaningful nearby appendages.
+
+    A separate black engine/foot can be disconnected from a coloured hull.
+    Keeping only the largest component loses it. We instead retain secondary
+    components that are physically close to the main drawing, while rejecting
+    distant paper scribbles.
+    """
+    lab, sizes = components(m, 8)
+    if len(sizes) < 2:
+        return m.copy(), 1
+    main_id = 1 + int(np.argmax(sizes[1:]))
+    main = lab == main_id
+    near = dilate(main, near_radius)
+    keep = np.zeros(len(sizes), dtype=bool)
+    keep[main_id] = True
+    count = 1
+    for i in range(1, len(sizes)):
+        if i == main_id or sizes[i] < min_area:
+            continue
+        comp = lab == i
+        if np.any(near & comp):
+            keep[i] = True
+            count += 1
+    return m & keep[lab], count
+
+
+def fill_holes(m):
+    h, w = m.shape
+    seen = np.zeros_like(m)
+    q = deque()
+    for y in range(h):
+        for x in (0, w - 1):
+            if not m[y, x] and not seen[y, x]:
+                seen[y, x] = True
+                q.append((y, x))
+    for x in range(w):
+        for y in (0, h - 1):
+            if not m[y, x] and not seen[y, x]:
+                seen[y, x] = True
+                q.append((y, x))
+    while q:
+        y, x = q.popleft()
+        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            ny, nx = y + dy, x + dx
+            if (0 <= ny < h and 0 <= nx < w and not m[ny, nx]
+                    and not seen[ny, nx]):
+                seen[ny, nx] = True
+                q.append((ny, nx))
+    return ~seen
+
+
+def rgb2hsv(a):
+    r = a[..., 0] / 255.0
+    g = a[..., 1] / 255.0
+    b = a[..., 2] / 255.0
+    mx = np.maximum(np.maximum(r, g), b)
+    mn = np.minimum(np.minimum(r, g), b)
+    d = mx - mn
+    h = np.zeros_like(mx)
+    k = d > 1e-9
+    rc = k & (mx == r)
+    gc = k & (mx == g) & ~rc
+    bc = k & ~rc & ~gc
+    h[rc] = ((g - b)[rc] / d[rc]) % 6
+    h[gc] = (b - r)[gc] / d[gc] + 2
+    h[bc] = (r - g)[bc] / d[bc] + 4
+    return h * 60.0, np.where(mx > 0, d / np.maximum(mx, 1e-9), 0), mx
+
+
+def circular_distance(a, b):
+    return np.abs((a - b + 180.0) % 360.0 - 180.0)
+
+
+def make_dark_mask(arr, value=0.56, saturation=0.58):
+    """Detect genuinely black/grey drawing marks independently of hue.
+
+    This is deliberately separate from the foreground mask. A black pencil
+    detail inside a red hull should survive even when its cell coverage is too
+    small to influence the hull silhouette. Bright paper is excluded by the
+    value threshold, while low-saturation dark marks capture graphite/black
+    crayon and the grey-black engine area.
+    """
+    _, sat, val = rgb2hsv(arr)
+    # Black/graphite is primarily low-value + low-saturation. Do not treat
+    # dark saturated green/red paint as black merely because it is dark.
+    return (val <= value) & (sat <= saturation * 0.72)
+
+
+# ---------------------------------------------------------------------------
+# image input / foreground extraction
+
+def load_image(path, size=1024):
+    if path.lower().endswith(".svg"):
+        try:
+            import cairosvg
+        except ImportError:
+            sys.exit("SVG input needs: pip install cairosvg  (or rasterise it yourself and pass a PNG)")
+        fd, tmp = tempfile.mkstemp(suffix=".png")
+        os.close(fd)
+        try:
+            cairosvg.svg2png(url=path, write_to=tmp,
+                             output_width=size, output_height=size)
+            im = Image.open(tmp)
+            im.load()
+        finally:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+    else:
+        im = Image.open(path)
+        im.load()
+    if im.mode in ("RGBA", "LA"):
+        bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
+        bg.alpha_composite(im.convert("RGBA"))
+        im = bg
+    return im.convert("RGB")
+
+
+def cut_out(img, work=256, thr=40.0, despur=1, keep_radius=10):
+    """Return resized RGB array, conservative foreground mask and paper colour.
+
+    The old version used erosion(dilation(...)) followed by another erosion/
+    dilation opening. That could delete legitimate thin fins, legs and engines.
+    Here we close tiny gaps, fill enclosed holes, keep the main component, and
+    only remove genuinely tiny disconnected components.
+    """
+    w0, h0 = img.size
+    sc = work / max(w0, h0)
+    im = img.resize((max(1, round(w0 * sc)), max(1, round(h0 * sc))), Image.BOX)
+    a = np.asarray(im).astype(np.float64)
+    h, w, _ = a.shape
+    r = max(2, int(0.03 * min(h, w)))
+    ring = np.concatenate([
+        a[:r].reshape(-1, 3), a[-r:].reshape(-1, 3),
+        a[:, :r].reshape(-1, 3), a[:, -r:].reshape(-1, 3)
+    ])
+    bg = np.median(ring, axis=0)
+    m = np.sqrt(((a - bg) ** 2).sum(axis=2)) > thr
+
+    # One-pixel closing removes scanning gaps without eating thin appendages.
+    m = close(m, 1)
+    m = fill_holes(m)
+
+    # Do NOT keep only the largest component. Black/dark feet, engines or
+    # outlines can be disconnected from the coloured hull.
+    min_area = max(3, int((despur * 2 + 1) ** 2 * 0.30)) if despur else 3
+    m, kept_components = keep_main_and_nearby(
+        m, min_area=min_area, near_radius=max(6, keep_radius))
+
+    return a, m, bg, kept_components
+
+
+# ---------------------------------------------------------------------------
+# symmetry / pixel-grid reconstruction
+
+def find_axis(m):
+    ys, xs = np.nonzero(m)
+    c = float(xs.mean())
+    h, w = m.shape
+    best = (-1.0, c)
+    lo = max(0, int(2 * (c - 0.15 * w)))
+    hi = min(2 * (w - 1), int(2 * (c + 0.15 * w)))
+    for a2 in range(lo, hi + 1):
+        axis = a2 / 2.0
+        idx = np.rint(2 * axis - np.arange(w)).astype(int)
+        ok = (idx >= 0) & (idx < w)
+        f = np.zeros_like(m)
+        f[:, ok] = m[:, idx[ok]]
+        u = (m | f).sum()
+        s = (m & f).sum() / u if u else 0
+        if s > best[0]:
+            best = (s, axis)
+    return best[1], best[0]
+
+
+def sample_cells(arr, mask, axis, y0, s, W, H, m, ss=5):
+    """Return left/right cell coverage and a symmetric colour estimate."""
+    A = axis + 0.5
+    cx = np.arange(W)[:, None] + (np.arange(ss)[None, :] + 0.5) / ss
+    cy = np.arange(H)[:, None] + (np.arange(ss)[None, :] + 0.5) / ss
+    X = A + (cx - W / 2.0) / s
+    Y = y0 + (cy - m) / s
+    Xi = np.clip(np.floor(X).astype(int), 0, mask.shape[1] - 1)
+    Yi = np.clip(np.floor(Y).astype(int), 0, mask.shape[0] - 1)
+    inb = (X >= 0) & (X < mask.shape[1])
+    inbY = (Y >= 0) & (Y < mask.shape[0])
+    cov = np.zeros((H, W), dtype=float)
+    col = np.zeros((H, W, 3), dtype=float)
+    wsum = np.zeros((H, W), dtype=float)
+    for iy in range(ss):
+        for ix in range(ss):
+            yy = Yi[:, iy][:, None]
+            xx = Xi[:, ix][None, :]
+            ok = inbY[:, iy][:, None] & inb[:, ix][None, :]
+            mv = mask[yy, xx] & ok
+            cov += mv
+            col += arr[yy, xx] * mv[..., None]
+            wsum += mv
+    cov /= ss * ss
+    col = np.where(wsum[..., None] > 0,
+                   col / np.maximum(wsum[..., None], 1), 0)
+    rcov = cov[:, ::-1]
+    rcol = col[:, ::-1]
+    wt = cov[..., None] + rcov[..., None]
+    colS = np.where(
+        wt > 0,
+        (col * cov[..., None] + rcol * rcov[..., None]) /
+        np.maximum(wt, 1e-9),
+        0
+    )
+    return cov, rcov, colS
+
+
+def infer_symmetric_coverage(left, right, mode="balanced"):
+    """Infer intended symmetric coverage from two noisy halves.
+
+    ``balanced`` is deliberately conservative:
+      - pixels supported by both sides behave like normal averaging;
+      - a strong feature on only one side is retained and mirrored;
+      - weak one-sided marks are rejected.
+
+    This is much closer to how a child's approximately symmetric drawing
+    should be interpreted than simply averaging every pixel.
+    """
+    if mode == "avg":
+        return (left + right) * 0.5
+    if mode == "union":
+        return np.maximum(left, right)
+    if mode == "intersect":
+        return np.minimum(left, right)
+
+    mx = np.maximum(left, right)
+    mn = np.minimum(left, right)
+    both = mn >= 0.12
+    strong_one = (mx >= 0.42) & ~both
+    c = np.zeros_like(mx)
+    c[both] = 0.5 * (mx[both] + mn[both])
+    # A strong one-sided feature is likely a real hand-drawn appendage.
+    c[strong_one] = mx[strong_one] * 0.94
+    # Weaker evidence is retained enough for the thin-feature recovery pass.
+    mid = ~(both | strong_one)
+    c[mid] = mx[mid] * 0.58
+    return c
+
+
+def tidy(fg):
+    """Very light pixel cleanup; preserve designed notches and protrusions."""
+    # Remove isolated single pixels only.
+    n = np.zeros_like(fg, dtype=np.int16)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if (dy, dx) != (0, 0):
+                n += shift(fg, dy, dx).astype(np.int16)
+    fg = fg & (n >= 1)
+
+    # Fill a single-pixel pinhole, but do not perform broad hole filling here.
+    n = np.zeros_like(fg, dtype=np.int16)
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if (dy, dx) != (0, 0):
+                n += shift(fg, dy, dx).astype(np.int16)
+    fg = fg | (~fg & (n >= 8))
+    return fg
+
+
+def preserve_thin_features(fg, evidence, threshold, rounds=2):
+    """Recover thin connected structures without reopening isolated noise."""
+    out = fg.copy()
+    for _ in range(rounds):
+        n = np.zeros_like(out, dtype=np.int16)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if (dy, dx) != (0, 0):
+                    n += shift(out, dy, dx).astype(np.int16)
+        candidate = (~out) & (evidence >= threshold * 0.72) & (n >= 2)
+        out |= candidate
+    return out
+
+
+# ---------------------------------------------------------------------------
+# style / colour
+
+STYLES_FALLBACK = {
+    "arcade_16": {
+        "steel": [112, 120, 140],
+        "red": [230, 48, 54],
+        "blue": [48, 110, 230],
+        "gold": [230, 170, 40],
+        # Used only for preview/custom colour fallback. If the installed
+        # registry does not contain green, the archetype will still use the
+        # nearest installed ramp while the report records the requested hue.
+        "green": [45, 155, 110],
+    }
+}
+
+
+def load_styles(root):
+    out = {}
+    if root:
+        for f in sorted(glob.glob(os.path.join(
+                root, "registry", "styles", "arcade_16*.style.json"))):
+            with open(f, encoding="utf-8") as fh:
+                d = json.load(f)
+            n = d["style_pack"]
+            if n.endswith("min3"):
+                continue
+            out[n] = {
+                r: d["ramps"][r]["base"]
+                for r in d["ramps"]
+                if "base" in d["ramps"][r]
+            }
+    return out or STYLES_FALLBACK
+
+
+def dominant_hue(col, fg):
+    h, sat, v = rgb2hsv(col)
+    sel = fg & (sat > 0.20) & (v > 0.12)
+    if sel.sum() < max(4, 0.10 * fg.sum()):
+        return None
+    hist = np.zeros(36)
+    for hh, ww in zip(h[sel], (sat * v)[sel]):
+        hist[int(hh // 10) % 36] += ww
+    # Smooth a little so crayon texture doesn't create a false narrow peak.
+    hist = hist + np.roll(hist, 1) + np.roll(hist, -1)
+    return float((np.argmax(hist) * 10 + 5) % 360)
+
+
+def hue_of_rgb(c):
+    h, s, v = colorsys.rgb_to_hsv(c[0] / 255.0, c[1] / 255.0, c[2] / 255.0)
+    return h * 360.0, s, v
+
+
+def pick_style(mean_rgb, hue0, styles, forced):
+    cands = []
+    for sn, ramps in styles.items():
+        if forced and sn != forced:
+            continue
+        for rn, c in ramps.items():
+            h, sa, va = hue_of_rgb(c)
+            cands.append((sn, rn, h, sa, va, c))
+
+    if not cands:
+        return "arcade_16", "steel"
+
+    if hue0 is None:
+        steels = [x for x in cands if x[1] == "steel"]
+        return (steels[0][0], steels[0][1]) if steels else (cands[0][0], cands[0][1])
+
+    coloured = [x for x in cands if x[1] != "steel" and x[3] > 0.15]
+    pool = coloured or cands
+
+    def key(t):
+        sn, rn, h, sa, va, c = t
+        dh = float(circular_distance(h, hue0))
+        rgbdist = sum((float(a) - float(b)) ** 2 for a, b in zip(mean_rgb, c))
+        return (round(dh / 10.0), dh, rgbdist)
+
+    best = min(pool, key=key)
+    return best[0], best[1]
+
+
+def ramp_colour(styles, style, ramp):
+    return tuple(int(x) for x in styles.get(style, {}).get(
+        ramp, STYLES_FALLBACK["arcade_16"].get(ramp, [128, 128, 128])))
+
+
+def make_ramp_palette(base):
+    """Create stable light/base/shadow colours from an ArcForge base ramp."""
+    h, s, v = colorsys.rgb_to_hsv(base[0] / 255.0, base[1] / 255.0, base[2] / 255.0)
+    # Keep hue/saturation; only alter value. This works for green/blue/red/etc.
+    def rgb(vv):
+        r, g, b = colorsys.hsv_to_rgb(h, s, max(0.0, min(1.0, vv)))
+        return (round(r * 255), round(g * 255), round(b * 255))
+    return {"shadow": rgb(v * 0.62), "base": tuple(base), "light": rgb(min(1.0, v * 1.30 + 0.03))}
+
+
+def make_source_palette(hue0, sat0, val0):
+    """Build a restrained palette from the actual child's colour.
+
+    The old version artificially boosted saturation/value, which made a
+    photographed crayon drawing look like a neon game sprite. Keep the
+    measured colour family and only add modest light/shadow separation.
+    """
+    if hue0 is None:
+        return {"shadow": (55, 60, 68), "base": (125, 130, 140), "light": (195, 200, 210)}
+    h = hue0 / 360.0
+    s = max(0.38, min(0.88, float(sat0 if sat0 is not None else 0.58)))
+    v = max(0.40, min(0.82, float(val0 if val0 is not None else 0.62)))
+    def rgb(vv, ss):
+        r, g, b = colorsys.hsv_to_rgb(h, max(0.0, min(1.0, ss)), max(0.0, min(1.0, vv)))
+        return tuple(round(x * 255) for x in (r, g, b))
+    return {
+        "shadow": rgb(v * 0.62, min(0.92, s * 1.05)),
+        "base": rgb(v, s),
+        "light": rgb(min(0.94, v * 1.20), min(0.82, s * 0.90)),
+    }
+
+
+# ---------------------------------------------------------------------------
+# shapes / anchors
+
+def rect_runs(mask, role, layer, tone, fill_name, W):
+    shapes = []
+    left = mask[:, :W // 2] & (tone[:, :W // 2] == tone)
+    # This function is replaced below; kept separate conceptually.
+    return shapes
+
+
+def make_shapes(body, trim, tone, W, H):
+    shapes = []
+    for role, mask, layer in (
+            ("body", body, "body"),
+            ("trim", trim, "foreground")):
+        for tn in ("shadow", "base", "light"):
+            sel = mask & (tone == tn)
+            # Exact symmetry is already guaranteed by the inferred fg/body/trim.
+            # Emit only the left half and mirror it in ArcForge.
+            sel = sel[:, :W // 2]
+            runs = {}
+            for y in range(H):
+                x = 0
+                while x < W // 2:
+                    if sel[y, x]:
+                        x2 = x
+                        while x2 + 1 < W // 2 and sel[y, x2 + 1]:
+                            x2 += 1
+                        runs[(y, x, x2 - x + 1)] = 1
+                        x = x2 + 1
+                    else:
+                        x += 1
+            done = set()
+            for key in sorted(runs):
+                if key in done:
+                    continue
+                y, x, ww = key
+                hgt = 1
+                done.add(key)
+                while (y + hgt, x, ww) in runs:
+                    done.add((y + hgt, x, ww))
+                    hgt += 1
+                rn = "$body_ramp" if role == "body" else "$trim_ramp"
+                shapes.append({
+                    "shape": "rect", "layer": layer,
+                    "x": int(x), "y": int(y),
+                    "w": int(ww), "h": int(hgt),
+                    "fill": "%s.%s" % (rn, tn),
+                    "mirror": "x",
+                })
+    return shapes
+
+
+def estimate_anchors(fg, W, H):
+    ys2, xs2 = np.nonzero(fg)
+    top, bot = int(ys2.min()), int(ys2.max())
+    L = bot - top + 1
+    mid = W // 2
+
+    ext = np.zeros(H, dtype=float)
+    for y in range(H):
+        xx = np.nonzero(fg[y])[0]
+        if len(xx):
+            ext[y] = np.max(np.abs(xx + 0.5 - W / 2.0))
+
+    nz = ext[ext > 0]
+    fw = float(np.percentile(nz, 30)) if len(nz) else 1.0
+    emax = float(ext.max()) if len(ext) else fw
+    tip_rows = np.nonzero(ext >= emax - 0.01)[0]
+    ytip = int(np.median(tip_rows)) if len(tip_rows) else top
+    tip_xs = np.nonzero(fg[ytip])[0]
+    xl = int(tip_xs.min()) if len(tip_xs) else mid
+
+    # Find where the silhouette first becomes substantially wider than the
+    # central fuselage. This is more stable than assuming a fixed 40% row.
+    lead = np.nonzero(ext > max(fw * 1.45, fw + 2))[0]
+    yroot = int(lead.min()) if len(lead) else int(top + 0.4 * L)
+
+    def snap(x, y):
+        best = None
+        for dy in range(-4, 5):
+            for dx in range(-4, 5):
+                yy, xx = y + dy, x + dx
+                if 0 <= yy < H and 0 <= xx < W and fg[yy, xx]:
+                    d = dy * dy + dx * dx
+                    if best is None or d < best[0]:
+                        best = (d, xx, yy)
+        return (best[1], best[2]) if best else (x, y)
+
+    wing_y = int(round(yroot + (ytip - yroot) * 0.50))
+    wing_x = int(round(W / 2 - (fw + (emax - fw) * 0.50)))
+    engine_y = int(bot - max(2, round(0.06 * L)))
+    engine_x = int(round(W / 2 - 0.5 * fw))
+    wl = snap(wing_x, wing_y)
+    el = snap(engine_x, engine_y)
+
+    return {
+        "origin": ("root", [mid, int(top + round(0.86 * L))]),
+        "nose": ("hull", [mid, int(top + 1)]),
+        "cockpit": ("hull", [mid, int(top + round(0.30 * L))]),
+        "wing_l": ("hull", [wl[0], wl[1]]),
+        "wing_r": ("hull", [W - 1 - wl[0], wl[1]]),
+        "tip_l": ("hull", [xl, ytip]),
+        "tip_r": ("hull", [W - 1 - xl, ytip]),
+        "engine_l": ("hull", [el[0], el[1]]),
+        "engine_r": ("hull", [W - 1 - el[0], el[1]]),
+        "tail": ("hull", [mid, int(bot - 1)]),
+    }, (top, bot, L, fw)
+
+
+# ---------------------------------------------------------------------------
+# main build
+
+def build(args):
+    img = load_image(args.input)
+    arr, m, bg, kept_components = cut_out(
+        img, args.work, args.thr, args.despur, args.keep_radius)
+    axis, axis_score = find_axis(m)
+    ys, xs = np.nonzero(m)
+    y0, y1 = int(ys.min()), int(ys.max())
+
+    hw = max(abs(float(xs.min()) - axis), abs(float(xs.max()) - axis)) + 1
+    mg = args.margin
+    s = args.length / (y1 - y0 + 1.0)
+    half = int(math.ceil(hw * s))
+    W = 2 * (half + mg)
+    H = args.length + 2 * mg
+
+    left_cov, right_cov, colS = sample_cells(
+        arr, m, axis, y0, s, W, H, mg, args.work_samples)
+    c = infer_symmetric_coverage(left_cov, right_cov, args.sym)
+
+    # Detect dark/black drawing evidence separately from the hull mask. This
+    # is the important distinction: black dots and the black lower engine area
+    # are colour features, but they are still drawing geometry.
+    dark_work = make_dark_mask(arr, args.dark_value, args.dark_saturation)
+    dark_left, dark_right, _ = sample_cells(
+        arr, dark_work, axis, y0, s, W, H, mg, args.work_samples)
+    dark_cov = np.maximum(dark_left, dark_right)
+
+    fg = c >= args.coverage
+    fg = preserve_thin_features(fg, c, args.thin_coverage)
+
+    # Recover dark structures even when they occupy less than one normal cell.
+    # Only accept them near the inferred hull, so paper scribbles remain out.
+    near_hull = dilate(fg, args.dark_attach_radius)
+    dark_feature = (dark_cov >= args.dark_coverage) & near_hull
+    fg |= dark_feature
+    fg = tidy(fg)
+
+    # Exact mirror symmetry after feature recovery.
+    fg = fg | fg[:, ::-1]
+
+    # Remove tiny disconnected output noise, but deliberately keep a dark
+    # component if it is substantial enough to be a real structural feature.
+    lab, sizes = components(fg, 8)
+    min_out = max(2, int(args.min_output_component))
+    keep = np.zeros(len(sizes), dtype=bool)
+    keep[1:] = np.asarray(sizes[1:]) >= min_out
+    if len(sizes) > 1:
+        keep[1 + int(np.argmax(sizes[1:]))] = True
+    # A component containing meaningful dark evidence is also kept.
+    for i in range(1, len(sizes)):
+        if sizes[i] < min_out:
+            continue
+        comp = lab == i
+        if np.any(comp & (dark_cov >= args.dark_coverage)):
+            keep[i] = True
+    fg = fg & keep[lab]
+
+    # ---- colour roles ------------------------------------------------------
+    h, sat, v = rgb2hsv(colS)
+    hue0 = dominant_hue(colS, fg)
+    if hue0 is None:
+        body = fg.copy()
+    else:
+        dh = circular_distance(h, hue0)
+        body = fg & (dh <= args.body_hue_width) & (sat > 0.15)
+
+    # Dark regions are inferred as regions, not isolated black pixels. Closing
+    # and connected-component retention lets the entire blackish bottom area
+    # remain blackish instead of turning into a handful of black dots.
+    dark_detail = (dark_cov >= args.dark_region_coverage) & fg
+    dark_detail = close(dark_detail, 1)
+    dark_detail &= fg
+    dark_detail = remove_small_components(
+        dark_detail, max(1, int(args.min_dark_region_cells)))
+
+    trim = fg & ~body
+    trim |= dark_detail
+    body &= ~dark_detail
+
+    # If a dark region sits inside a coloured body, keep the region's full
+    # connected shape. Do not classify it cell-by-cell from hue alone.
+    if dark_detail.any():
+        trim = trim | dark_detail
+
+    if trim.sum() < max(3, 0.015 * fg.sum()):
+        body = fg & ~dark_detail
+        trim = fg & dark_detail
+    else:
+        trim = remove_small_components(trim, max(1, int(args.min_trim_component)))
+        # Never let this cleanup remove the intentionally recovered dark region.
+        trim |= dark_detail
+
+    styles = load_styles(args.root)
+    mean_body = colS[body].mean(axis=0) if body.any() else np.array([128, 128, 128])
+    style, ramp = pick_style(mean_body, hue0, styles,
+                             None if args.style == "auto" else args.style)
+
+    # Source-derived preview palette: keep the child's hue/character instead
+    # of repainting it with an unrelated saturated registry base.
+    if body.any():
+        body_h = h[body]
+        body_sat = sat[body]
+        body_val = v[body]
+        # Circular mean for hue.
+        ang = np.deg2rad(body_h)
+        hue_source = float((np.rad2deg(np.arctan2(np.sin(ang).mean(), np.cos(ang).mean())) + 360.0) % 360.0)
+        sat_source = float(np.quantile(body_sat, 0.65))
+        val_source = float(np.quantile(body_val, 0.65))
+    else:
+        hue_source, sat_source, val_source = hue0, 0.60, 0.65
+    source_pal = make_source_palette(hue_source, sat_source, val_source)
+
+    # ---- shading -----------------------------------------------------------
+    tone = np.full(fg.shape, "base", dtype=object)
+    up = shift(fg, 1, 0)
+    dn = shift(fg, -1, 0)
+    lf = shift(fg, 0, 1)
+    rt = shift(fg, 0, -1)
+
+    if args.shade == "geometric":
+        edge_low = fg & (~dn | ~lf | ~rt)
+        edge_top = fg & ~up
+        tone[edge_top] = "light"
+        tone[edge_low] = "shadow"
+        cxs = np.arange(W)[None, :]
+        spine = ((np.abs(cxs - (W - 1) / 2.0) <= 0.51) & fg & ~edge_low)
+        tone[spine] = "light"
+    else:
+        vv = v.copy()
+        q1, q2 = np.quantile(vv[body], [0.33, 0.66]) if body.any() else (0, 0)
+        tone[vv <= q1] = "shadow"
+        tone[vv >= q2] = "light"
+
+    if trim.any():
+        q1, q2 = np.quantile(v[trim], [0.33, 0.66])
+        tt = np.full(fg.shape, "base", dtype=object)
+        tt[v <= q1] = "shadow"
+        tt[v >= q2] = "light"
+        tone[trim] = tt[trim]
+
+    # A detected black/graphite region is intentional material, not ordinary
+    # steel shading. Force it to the darkest tone so the black engine area and
+    # the black dots in the fuselage remain visibly black in the preview and
+    # in the generated trim ramp.
+    tone[dark_detail] = "shadow"
+
+    # ---- anchors -----------------------------------------------------------
+    anchors, geom = estimate_anchors(fg, W, H)
+    top, bot, L, fw = geom
+
+    # ---- ArcForge output ---------------------------------------------------
+    shapes = make_shapes(body, trim, tone, W, H)
+    name = args.name
+    an = "ship_" + name
+
+    available_ramps = set(styles.get(style, {}).keys())
+    if not available_ramps:
+        available_ramps = {"steel", "red", "blue", "gold", "green"}
+    body_allow = sorted(available_ramps)
+    trim_allow = sorted(available_ramps & {"steel", "gold", "blue", "green", "red"})
+    if "steel" not in trim_allow:
+        trim_allow.append("steel")
+
+    arch = {
+        "archetype": an,
+        "version": "1.0.0",
+        "description": (
+            "Imported by kid2ship from %s: conservative cleanup, inferred "
+            "symmetry, %d px long, nose up. Anchors are ESTIMATED -- check "
+            "them in the Composer."
+        ) % (os.path.basename(args.input), args.length),
+        "view": "top",
+        "canvas": {"default": [W, H], "supported": [[W, H]]},
+        "params": {
+            "body_ramp": {
+                "type": "ramp", "default": ramp,
+                "allow": body_allow
+            },
+            "trim_ramp": {
+                "type": "ramp", "default": "steel",
+                "allow": trim_allow
+            },
+        },
+        "layers": ["back", "body", "foreground", "fx"],
+        "parts": {"root": {"shapes": []}, "hull": {"shapes": shapes}},
+        "anchors": {k: {"part": p, "at": at} for k, (p, at) in anchors.items()},
+        "animations": {"idle": {"fps": 8, "loop": True, "frames": [{"offsets": {}}]}},
+        "collision": {
+            "hurtbox": {
+                "rect": [
+                    int(W / 2 - 0.8 * fw),
+                    int(top + 0.1 * L),
+                    int(1.6 * fw),
+                    int(0.8 * L),
+                ]
+            }
+        },
+    }
+
+    asset = {
+        "arcforge": "2.0",
+        "asset": {
+            "id": "ship.%s" % name,
+            "type": "character",
+            "version": "1.0.0",
+            "description": "kid2ship import of %s" % os.path.basename(args.input),
+        },
+        "target": {"profile": "arcade1-draft", "canvas": [W, H]},
+        "style_pack": style,
+        "archetype": {"name": an, "params": {}},
+        "features": [],
+        "animations": {"idle": {"template": "idle"}},
+    }
+
+    # Compare against an unsymmetrised thresholded cell grid.
+    raw = left_cov >= args.coverage
+    raw = np.concatenate([raw[:, :W // 2], raw[:, :W // 2][:, ::-1]], axis=1)
+    fid = (fg & raw).sum() / max(1, (fg | raw).sum())
+
+    rep = {
+        "input": os.path.basename(args.input),
+        "paper_rgb": [round(float(x), 1) for x in bg],
+        "cell": [W, H],
+        "length": args.length,
+        "sym_mode": args.sym,
+        "axis_x_work": round(float(axis), 2),
+        "axis_symmetry_iou_before": round(float(axis_score), 4),
+        "fidelity_iou_vs_left_half_symmetry": round(float(fid), 4),
+        "foreground_cells": int(fg.sum()),
+        "body_cells": int(body.sum()),
+        "trim_cells": int(trim.sum()),
+        "dominant_hue_deg": None if hue0 is None else int(round(hue0)),
+        "source_preview_base_rgb": list(source_pal["base"]),
+        "source_preview_shadow_rgb": list(source_pal["shadow"]),
+        "source_preview_light_rgb": list(source_pal["light"]),
+        "input_components_kept": int(kept_components),
+        "style_pack": style,
+        "body_ramp": ramp,
+        "body_mean_rgb": [int(round(x)) for x in mean_body],
+        "shapes": len(shapes),
+        "shade": args.shade,
+        "anchors_estimated": {k: v[1] for k, v in anchors.items()},
+        "cleanup": {
+            "threshold": args.thr,
+            "despur": args.despur,
+            "keep_radius": args.keep_radius,
+            "coverage": args.coverage,
+            "thin_coverage": args.thin_coverage,
+            "min_output_component": args.min_output_component,
+            "work_samples": args.work_samples,
+            "dark_value": args.dark_value,
+            "dark_saturation": args.dark_saturation,
+            "dark_coverage": args.dark_coverage,
+            "dark_region_coverage": args.dark_region_coverage,
+            "dark_attach_radius": args.dark_attach_radius,
+            "min_dark_region_cells": args.min_dark_region_cells,
+            "min_trim_component": args.min_trim_component,
+        },
+    }
+
+    return arch, asset, rep, (img, m, fg, body, tone, anchors, W, H, styles, style, ramp, source_pal)
+
+
+# ---------------------------------------------------------------------------
+# ArcForge checks
+
+def run(bin_, root, *a):
+    p = subprocess.run([bin_] + list(a), cwd=root,
+                       capture_output=True, text=True, timeout=120)
+    try:
+        return json.loads(p.stdout)
+    except Exception:
+        return {
+            "status": "ERROR",
+            "diagnostics": [{
+                "code": "E_TOOL",
+                "message": (p.stderr or p.stdout)[:200]
+            }]
+        }
+
+
+# ---------------------------------------------------------------------------
+# preview
+
+def make_preview(img, fg, body, tone, anchors, W, H, styles, style, ramp, source_pal, out):
+    S = 8
+    sp = Image.new("RGB", (W * S, H * S), (216, 216, 216))
+    px = sp.load()
+
+    # The internal preview is intentionally source-colour based. ArcForge's
+    # actual render still uses the registered body/trim ramps written above.
+    body_pal = source_pal
+    # Dark/black pencil details should stay neutral rather than unexpectedly
+    # turning blue simply because the registry's steel ramp is blue-grey.
+    trim_pal = {
+        "shadow": (38, 40, 46),
+        "base": (82, 86, 96),
+        "light": (142, 146, 156),
+    }
+
+    for y in range(H):
+        for x in range(W):
+            if fg[y, x]:
+                pal = body_pal if body[y, x] else trim_pal
+                c = pal[str(tone[y, x])]
+                for dy in range(S):
+                    for dx in range(S):
+                        px[x * S + dx, y * S + dy] = c
+
+    # Anchor markers are deliberately small and white, matching the old
+    # diagnostic preview.
+    d = ImageDraw.Draw(sp)
+    for _, (_, (ax, ay)) in anchors.items():
+        if 0 <= ax < W and 0 <= ay < H:
+            d.rectangle(
+                [ax * S + 2, ay * S + 2, ax * S + S - 3, ay * S + S - 3],
+                fill=(255, 255, 255),
+            )
+
+    oh = H * S
+    ow = max(1, round(img.width * oh / img.height))
+    orig = img.resize((ow, oh))
+    sheet = Image.new("RGB", (ow + sp.width + 20, oh), (60, 60, 70))
+    sheet.paste(orig, (0, 0))
+    sheet.paste(sp, (ow + 20, 0))
+    sheet.save(out)
+
+
+def main():
+    ap = argparse.ArgumentParser(
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    ap.add_argument("input")
+    ap.add_argument("--name", required=True)
+    ap.add_argument("--out", default="kid2ship_out")
+    ap.add_argument("--root", help="arcforge dir (for styles + checks)")
+    ap.add_argument(
+        "--install", action="store_true",
+        help="copy archetype into root/registry/archetypes and run validate/test/render"
+    )
+    ap.add_argument("--length", type=int, default=60,
+                    help="ship length in output pixels (default 60)")
+    ap.add_argument("--margin", type=int, default=2)
+    ap.add_argument("--work", type=int, default=256)
+    ap.add_argument("--thr", type=float, default=40.0,
+                    help="colour distance from paper that counts as drawing")
+    ap.add_argument("--despur", type=int, default=1,
+                    help="small-component cleanup scale (0=off)")
+    ap.add_argument("--keep-radius", type=int, default=10,
+                    help="work-pixel radius for retaining nearby secondary components")
+    ap.add_argument(
+        "--sym", choices=["balanced", "avg", "union", "intersect"],
+        default="balanced",
+        help="symmetry inference mode (default: balanced)"
+    )
+    ap.add_argument("--coverage", type=float, default=0.38,
+                    help="normal cell coverage needed for foreground (default 0.38)")
+    ap.add_argument("--thin-coverage", type=float, default=0.30,
+                    help="coverage used to recover connected thin features")
+    ap.add_argument("--min-output-component", type=int, default=2,
+                    help="minimum final pixel component size")
+    ap.add_argument("--work-samples", type=int, default=5,
+                    help="subsamples per pixel cell (default 5)")
+    ap.add_argument("--dark-value", type=float, default=0.56,
+                    help="maximum HSV value considered black/grey drawing")
+    ap.add_argument("--dark-saturation", type=float, default=0.58,
+                    help="maximum saturation for dark/grey detection")
+    ap.add_argument("--dark-coverage", type=float, default=0.08,
+                    help="minimum dark-cell coverage for thin black features")
+    ap.add_argument("--dark-region-coverage", type=float, default=0.18,
+                    help="coverage at which dark cells form a contiguous black region")
+    ap.add_argument("--dark-attach-radius", type=int, default=1,
+                    help="output-cell radius within which dark features may attach to hull")
+    ap.add_argument("--min-dark-region-cells", type=int, default=1,
+                    help="minimum cells retained in a dark region")
+    ap.add_argument("--min-trim-component", type=int, default=1,
+                    help="minimum trim component size")
+    ap.add_argument("--body-hue-width", type=float, default=42.0,
+                    help="degrees around dominant hue treated as body colour")
+    ap.add_argument("--shade", choices=["geometric", "colour"], default="geometric")
+    ap.add_argument("--style", default="auto")
+    args = ap.parse_args()
+
+    if args.length < 8:
+        ap.error("--length must be >= 8")
+    if args.work_samples < 1:
+        ap.error("--work-samples must be >= 1")
+    if not (0.0 < args.coverage <= 1.0):
+        ap.error("--coverage must be in (0,1]")
+    if not (0.0 < args.thin_coverage <= 1.0):
+        ap.error("--thin-coverage must be in (0,1]")
+
+    arch, asset, rep, aux = build(args)
+    d = os.path.join(args.out, args.name)
+    os.makedirs(d, exist_ok=True)
+
+    ap_ = os.path.join(d, "ship_%s.archetype.json" % args.name)
+    as_ = os.path.join(d, "%s.asset.json" % args.name)
+    with open(ap_, "w", encoding="utf-8") as f:
+        json.dump(arch, f, indent=1)
+    with open(as_, "w", encoding="utf-8") as f:
+        json.dump(asset, f, indent=1)
+
+    if args.root and args.install:
+        bin_ = os.path.join(args.root, "build", "arcforge")
+        dest = os.path.join(args.root, "registry", "archetypes",
+                            os.path.basename(ap_))
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.copy(ap_, dest)
+        rep["checks"] = {}
+        for c in ("validate", "test", "render"):
+            extra = (["--out", os.path.join(d, "render"), "--scale", "1"]
+                     if c == "render" else [])
+            r = run(bin_, args.root, c, os.path.abspath(as_), *extra)
+            rep["checks"][c] = {
+                "status": r.get("status"),
+                "diagnostics": [
+                    (x.get("code"), x.get("message", "")[:90])
+                    for x in r.get("diagnostics", [])
+                ][:4],
+            }
+
+    with open(os.path.join(d, "report.json"), "w", encoding="utf-8") as f:
+        json.dump(rep, f, indent=1)
+
+    img, m, fg, body, tone, anchors, W, H, styles, style, ramp, source_pal = aux
+    preview_path = os.path.join(d, "preview_internal.png")
+    make_preview(img, fg, body, tone, anchors, W, H,
+                 styles, style, ramp, source_pal, preview_path)
+
+    print(json.dumps({
+        k: rep[k] for k in rep
+        if k not in ("anchors_estimated", "checks")
+    }, indent=1))
+
+
+if __name__ == "__main__":
+    main()

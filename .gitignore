@@ -40,3 +40,6 @@ docs/archive/rounds/round*/out.png
 # remain in the git history.
 docs/archive/rounds/round*/Firefly_*.jpg
 Firefly_*.jpg
+
+# kid2ship default --out directory (generated previews/archetypes)
+kid2ship/kid2ship_out/
