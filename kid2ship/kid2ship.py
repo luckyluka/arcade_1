@@ -527,45 +527,36 @@ def rect_runs(mask, role, layer, tone, fill_name, W):
 
 
 def make_shapes(body, trim, tone, W, H):
-    shapes = []
-    for role, mask, layer in (
-            ("body", body, "body"),
-            ("trim", trim, "foreground")):
+    shapes, k = [], W // 2
+    for role, mask, layer in (("body", body, "body"), ("trim", trim, "foreground")):
         for tn in ("shadow", "base", "light"):
-            sel = mask & (tone == tn)
-            # Exact symmetry is already guaranteed by the inferred fg/body/trim.
-            # Emit only the left half and mirror it in ArcForge.
-            sel = sel[:, :W // 2]
-            runs = {}
-            for y in range(H):
-                x = 0
-                while x < W // 2:
-                    if sel[y, x]:
-                        x2 = x
-                        while x2 + 1 < W // 2 and sel[y, x2 + 1]:
-                            x2 += 1
-                        runs[(y, x, x2 - x + 1)] = 1
-                        x = x2 + 1
-                    else:
-                        x += 1
-            done = set()
-            for key in sorted(runs):
-                if key in done:
-                    continue
-                y, x, ww = key
-                hgt = 1
-                done.add(key)
-                while (y + hgt, x, ww) in runs:
-                    done.add((y + hgt, x, ww))
-                    hgt += 1
-                rn = "$body_ramp" if role == "body" else "$trim_ramp"
-                shapes.append({
-                    "shape": "rect", "layer": layer,
-                    "x": int(x), "y": int(y),
-                    "w": int(ww), "h": int(hgt),
-                    "fill": "%s.%s" % (rn, tn),
-                    "mirror": "x",
-                })
+            # W is odd, so k = W // 2 is a real pixel: mirror:"x" reflects
+            # about floor($W/2) (LANGUAGE.md:127), so only the columns left
+            # of k may be mirrored; k itself is emitted once, unmirrored.
+            for cols, mir in ((range(0, k), True), (range(k, k + 1), False)):
+                sel = mask & (tone == tn)
+                runs = {}
+                for y in range(H):
+                    x = cols[0]
+                    while x <= cols[-1]:
+                        if sel[y, x]:
+                            x2 = x
+                            while x2 + 1 <= cols[-1] and sel[y, x2 + 1]:
+                                x2 += 1
+                            runs[(y, x, x2 - x + 1)] = 1
+                            x = x2 + 1
+                        else:
+                            x += 1
+                done = set()
+                for key in sorted(runs):
+                    if key in done: continue
+                    y, x, ww = key; hgt = 1; done.add(key)
+                    while (y + hgt, x, ww) in runs:
+                        done.add((y + hgt, x, ww)); hgt += 1
+                    rn = "$body_ramp" if role == "body" else "$trim_ramp"
+                    sh = {"shape": "rect", "layer": layer, "x": int(x), "y": int(y), "w": int(ww), "h": int(hgt), "fill": "%s.%s" % (rn, tn)}
+                    if mir: sh["mirror"] = "x"
+                    shapes.append(sh)
     return shapes
 
 
@@ -606,9 +597,9 @@ def estimate_anchors(fg, W, H):
         return (best[1], best[2]) if best else (x, y)
 
     wing_y = int(round(yroot + (ytip - yroot) * 0.50))
-    wing_x = int(round(W / 2 - (fw + (emax - fw) * 0.50)))
+    wing_x = int(round(W // 2 - (fw + (emax - fw) * 0.50)))
     engine_y = int(bot - max(2, round(0.06 * L)))
-    engine_x = int(round(W / 2 - 0.5 * fw))
+    engine_x = int(round(W // 2 - 0.5 * fw))
     wl = snap(wing_x, wing_y)
     el = snap(engine_x, engine_y)
 
@@ -641,7 +632,9 @@ def build(args):
     mg = args.margin
     s = args.length / (y1 - y0 + 1.0)
     half = int(math.ceil(hw * s))
-    W = 2 * (half + mg)
+    # Odd width: floor(W/2) must be an actual pixel so the mirror axis
+    # lands on one (mirror:"x" reflects about floor($W/2)).
+    W = 2 * (half + mg) + 1
     H = args.length + 2 * mg
 
     left_cov, right_cov, colS = sample_cells(
@@ -754,7 +747,7 @@ def build(args):
         tone[edge_top] = "light"
         tone[edge_low] = "shadow"
         cxs = np.arange(W)[None, :]
-        spine = ((np.abs(cxs - (W - 1) / 2.0) <= 0.51) & fg & ~edge_low)
+        spine = ((cxs == W // 2) & fg & ~edge_low)
         tone[spine] = "light"
     else:
         vv = v.copy()
@@ -845,7 +838,8 @@ def build(args):
 
     # Compare against an unsymmetrised thresholded cell grid.
     raw = left_cov >= args.coverage
-    raw = np.concatenate([raw[:, :W // 2], raw[:, :W // 2][:, ::-1]], axis=1)
+    k_ = W // 2
+    raw = np.concatenate([raw[:, :k_], raw[:, k_:k_ + 1], raw[:, :k_][:, ::-1]], axis=1)
     fid = (fg & raw).sum() / max(1, (fg | raw).sum())
 
     rep = {
@@ -1054,7 +1048,10 @@ def main():
 
         rep["checks"] = {}
         for c in ("validate", "test", "render"):
-            extra = (["--out", os.path.join(d, "render"), "--scale", "1"]
+            # abspath too: run() executes with cwd=args.root, so a relative
+            # --out would land in <root>/kid2ship_out instead of here.
+            extra = (["--out", os.path.abspath(os.path.join(d, "render")),
+                      "--scale", "1"]
                      if c == "render" else [])
             r = run(bin_, args.root, c, os.path.abspath(as_), *extra)
             rep["checks"][c] = {
