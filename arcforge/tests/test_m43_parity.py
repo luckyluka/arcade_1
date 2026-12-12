@@ -750,9 +750,13 @@ check("lint report diagnostics", "W_CLIPPED" in codes, str(codes))
 # Re-pinned with registry/recipes/ships/bow (first-parts-vocabulary 3.5):
 # a new recipe file legitimately moves `recipes`, and this gate exists to
 # force that change to be seen rather than to forbid it.
+# Re-pinned again with registry/styles/arcade_16_drawn_{red,green}_kid
+# (kid2ship --colour drawn): each drawing's measured body colour is
+# written out as a real style pack, so `styles` moves 8 -> 10. The two
+# packs are generated, but they are registry content like any other.
 check("lint stats (archetypes, recipes, styles)",
       (stats.get("archetypes"), stats.get("recipes"), stats.get("styles"))
-      == (16, 25, 8),
+      == (16, 25, 10),
       str({k: stats.get(k) for k in ("archetypes", "recipes", "styles")}))
 check("lint sweeps 5 sized archetypes", len(stats.get("sweep", {})) == 5,
       str(sorted(stats.get("sweep", {}))))
