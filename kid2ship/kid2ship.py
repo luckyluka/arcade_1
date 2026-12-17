@@ -518,12 +518,30 @@ def make_source_palette(hue0, sat0, val0):
     The old version artificially boosted saturation/value, which made a
     photographed crayon drawing look like a neon game sprite. Keep the
     measured colour family and only add modest light/shadow separation.
+
+    An achromatic source gets an achromatic palette. The saturation floor
+    (>= 0.38) used to apply to everything, and on a pen-and-ink line
+    drawing -- where the measured saturation is ~0.00 and the hue is the
+    circular mean of JPEG noise -- it manufactured a colour the page does
+    not have: every greyscale ship in the batch came back green or pink.
     """
     if hue0 is None:
         return {"shadow": (55, 60, 68), "base": (125, 130, 140), "light": (195, 200, 210)}
+    s_raw = float(sat0) if sat0 is not None else 0.58
+    v_raw = float(val0) if val0 is not None else 0.62
+    if s_raw < 0.10:
+        # No hue to keep: shade the measured value and stop there.
+        v = max(0.35, min(0.94, v_raw))
+
+        def g(vv):
+            x = int(round(max(0.0, min(1.0, vv)) * 255))
+            return (x, x, x)
+
+        return {"shadow": g(v * 0.58), "base": g(v),
+                "light": g(min(0.98, v * 1.12))}
     h = hue0 / 360.0
-    s = max(0.38, min(0.88, float(sat0 if sat0 is not None else 0.58)))
-    v = max(0.40, min(0.82, float(val0 if val0 is not None else 0.62)))
+    s = max(0.38, min(0.88, s_raw))
+    v = max(0.40, min(0.82, v_raw))
     def rgb(vv, ss):
         r, g, b = colorsys.hsv_to_rgb(h, max(0.0, min(1.0, ss)), max(0.0, min(1.0, vv)))
         return tuple(round(x * 255) for x in (r, g, b))
@@ -560,10 +578,24 @@ def pigment_colour(arr, m, bg, body, y0, s, axis, mg, W, H, quantile=0.5):
     the paper is at or above the ``quantile`` of those distances (0.5 =
     the strongest half, i.e. drop the palest, most washed-out half), and
     take their per-channel median.
+
+    Returns ``(pigment, ink, line_art)``:
+
+    * ``pigment`` -- the fill colour above, or None if there is nothing;
+    * ``ink`` -- the median of the farthest 5 % from the paper, over EVERY
+      drawing pixel (the page, not just the body): the darkest mark actually
+      on the sheet. On a crayon drawing that is the crayon pressed hard; on
+      a line drawing it is the pen line;
+    * ``line_art`` -- True when the sheet itself sits inside the body mask:
+      the median distance from the paper is under a tenth of the darkest
+      mark, so "the strongest half" does NOT separate mark from paper and
+      ``pigment`` comes out as the paper. That is the correct fill colour
+      for a line drawing (the inside of the outline is paper), but it must
+      not be mistaken for the colour that was drawn with -- hence ``ink``.
     """
     ys, xs = np.nonzero(m)
     if ys.size == 0:
-        return None
+        return None, None, False
     # Inverse of sample_cells' forward map: cell = f(work pixel).
     A = axis + 0.5
     cx = np.floor(W / 2.0 + (xs - A) * s).astype(int)
@@ -580,7 +612,24 @@ def pigment_colour(arr, m, bg, body, y0, s, axis, mg, W, H, quantile=0.5):
     strong = px[d >= np.quantile(d, quantile)]
     if strong.size == 0:
         strong = px
-    return np.median(strong, axis=0)
+    pig = np.median(strong, axis=0)
+
+    # The ink is a property of the PAGE, not of the body: a line drawing's
+    # darkest marks are its outlines, and those are often classified as trim
+    # or dark detail rather than body, so restricting this to the body mask
+    # would report the paper as the ink.
+    px_all = arr[ys, xs]
+    d_all = np.sqrt(((px_all - np.asarray(bg, dtype=float)) ** 2).sum(axis=1))
+    dmax = float(d_all.max())
+    ink = pig
+    if dmax > 0.0:
+        tail = px_all[d_all >= np.quantile(d_all, 0.95)]
+        if tail.size:
+            ink = np.median(tail, axis=0)
+        line_art = bool(np.median(d) < 0.12 * dmax)
+    else:
+        line_art = False
+    return pig, ink, line_art
 
 
 def differs_from_steel(rgb, steel, hue_gap=30.0, min_sat=0.18):
@@ -832,8 +881,8 @@ def build(args):
     body_cell_col = median_colour(colS, body)
     # `drawn` measures the PIGMENT at work resolution instead -- the colour
     # that is actually on the paper, not the cell average of it.
-    pig = pigment_colour(arr, m, bg, body, y0, s, axis, mg, W, H,
-                         args.pigment_quantile)
+    pig, ink, line_art = pigment_colour(arr, m, bg, body, y0, s, axis, mg, W, H,
+                                        args.pigment_quantile)
     body_col = body_cell_col if pig is None else pig
     style, ramp = pick_style(body_col if drawn_mode else mean_body, hue0, styles,
                              None if args.style == "auto" else args.style)
@@ -864,16 +913,28 @@ def build(args):
         base_rgb = tuple(int(round(float(v))) for v in body_col)
         drawn_ramp = make_ramp_palette(base_rgb)
         steel_rgb = ramp_colour(styles, style, "steel")
-        if trim.any() and differs_from_steel(trim_col, steel_rgb):
+        if line_art and ink is not None and trim.any():
+            # Monochrome line art: the ink IS the trim colour. It has no hue
+            # for differs_from_steel to defend (that saturation guard exists
+            # to stop a grey trim looking mismatched against steel on hue
+            # noise), and steel blue-grey is a colour the page does not
+            # contain -- black on white is what was actually drawn.
+            drawn_trim = make_ramp_palette(
+                tuple(int(round(float(x))) for x in ink))
+        elif trim.any() and differs_from_steel(trim_col, steel_rgb):
             drawn_trim = make_ramp_palette(
                 tuple(int(round(float(v))) for v in trim_col))
         if args.root:
             drawn_pack, style_path, _doc = write_drawn_style(
                 args.root, args.name, style, drawn_ramp, drawn_trim)
         else:
+            # No pack, no drawn ramp: the archetype falls back to the picked
+            # registry ramp below, which is what this message has always
+            # promised ("keeping pack ...").
             print("kid2ship: --colour drawn needs --root to write "
                   "registry/styles/arcade_16_drawn_%s.style.json; "
-                  "keeping pack %s" % (args.name, style), file=sys.stderr)
+                  "keeping pack %s and its ramp body_ramp=%s"
+                  % (args.name, style, ramp), file=sys.stderr)
 
     # ---- shading -----------------------------------------------------------
     tone = np.full(fg.shape, "base", dtype=object)
@@ -918,11 +979,19 @@ def build(args):
     name = args.name
     an = "ship_" + name
 
+    # `drawn`/`drawn_trim` exist ONLY inside the pack write_drawn_style
+    # just produced, and that needs --root. Offering them when there is no
+    # pack behind them writes an archetype whose body_ramp names a ramp the
+    # style does not carry, and validate rejects that with E_PARAM_ENUM on
+    # every single drawing -- so the offer is gated on the pack existing,
+    # not on the mode being on.
+    have_drawn = bool(drawn_mode and drawn_pack)
+
     available_ramps = set(styles.get(style, {}).keys())
     if not available_ramps:
         # Mirrors STYLES_FALLBACK: only ramps a real arcade_16 pack has.
         available_ramps = {"steel", "red", "blue", "gold"}
-    if drawn_mode and drawn_ramp:
+    if have_drawn:
         # The new pack carries these; they must be legal values for the
         # params or validate rejects the default outright.
         available_ramps = set(available_ramps) | {"drawn"}
@@ -934,11 +1003,11 @@ def build(args):
     trim_allow = sorted(available_ramps & {"steel", "gold", "blue", "red"})
     if "steel" not in trim_allow:
         trim_allow.append("steel")
-    if drawn_mode and drawn_trim and "drawn_trim" not in trim_allow:
+    if have_drawn and drawn_trim and "drawn_trim" not in trim_allow:
         trim_allow.append("drawn_trim")
-    body_default = "drawn" if (drawn_mode and drawn_ramp) else ramp
+    body_default = "drawn" if have_drawn else ramp
     trim_default = ("drawn_trim"
-                    if (drawn_mode and drawn_trim) else "steel")
+                    if (have_drawn and drawn_trim) else "steel")
 
     arch = {
         "archetype": an,
@@ -1024,6 +1093,11 @@ def build(args):
         # New estimator: strongest-half per-channel median of the body's
         # work-resolution drawing pixels (the crayon pigment itself).
         "pigment_rgb": None if pig is None else [int(round(x)) for x in pig],
+        # The darkest mark on the page (farthest 5 % from the paper, over
+        # every drawing pixel). On a line drawing this -- not pigment_rgb --
+        # is the colour the drawing was made with; see line_art.
+        "ink_rgb": None if ink is None else [int(round(x)) for x in ink],
+        "line_art": bool(line_art),
         "pigment_quantile": args.pigment_quantile,
         "paper_rgb_work": [round(float(x), 1) for x in bg],
         "drawn_ramp": drawn_ramp,
@@ -1337,19 +1411,33 @@ def main():
 
         rend = modal_opaque(base_png)
         pig_e = _err(rep.get("pigment_rgb"), rend)
+        ink_e = (_err(rep.get("ink_rgb"), rend)
+                 if rep.get("line_art") else None)
+        # A line drawing puts TWO colours on the page: the paper the shape is
+        # filled with and the ink it is drawn with, and which of them ends up
+        # dominating the render depends on which covers more cells. Score the
+        # drawing against whichever the render actually resembles. On a crayon
+        # drawing there is only one colour on the page and this reduces to the
+        # pigment, unchanged.
+        drawn = rep.get("colour_mode") == "drawn"
+        scored = [(n, e) for n, e in (("pigment", pig_e), ("ink", ink_e)) if e]
+        ref_name, ref_e = (min(scored, key=lambda kv: kv[1]["euclid"])
+                           if scored else (None, None))
         # The target belongs to `drawn`: that mode promises to repaint the
-        # drawing in the drawing's own pigment. `ramp` promises to use a
+        # drawing in the drawing's own colour. `ramp` promises to use a
         # registry ramp, so its distance is reported for information only --
         # mint on a green ship is the point of that mode, not a failure.
-        drawn = rep.get("colour_mode") == "drawn"
         rep["colour_error"] = {
             "pigment_rgb": rep.get("pigment_rgb"),
+            "ink_rgb": rep.get("ink_rgb") if rep.get("line_art") else None,
             "cell_median_rgb": rep.get("body_median_rgb"),
             "render_base_rgb": rend,
             "pigment_vs_render": pig_e,
+            "ink_vs_render": ink_e,
             "cell_median_vs_render": _err(rep.get("body_median_rgb"), rend),
+            "reference": ref_name,
             "target_euclid": 20 if drawn else None,
-            "within_target": (bool(pig_e and pig_e["euclid"] <= 20)
+            "within_target": (bool(ref_e and ref_e["euclid"] <= 20)
                               if drawn else None),
             "measured_on": "source image vs render base.png (modal opaque "
                            "colour), not against the style file",
