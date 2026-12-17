@@ -564,7 +564,7 @@ def median_colour(colS, mask):
     return np.median(colS[mask], axis=0)
 
 
-def pigment_colour(arr, m, bg, body, y0, s, axis, mg, W, H, quantile=0.5):
+def pigment_colour(arr, m, bg, fill_cells, y0, s, axis, mg, W, H, quantile=0.5):
     """The colour the child actually laid down, measured at WORK resolution.
 
     ``median_colour`` above works on cell colours, and a cell colour is the
@@ -573,11 +573,21 @@ def pigment_colour(arr, m, bg, body, y0, s, axis, mg, W, H, quantile=0.5):
     toward the sheet. On red_kid that is the difference between the crayon
     pigment (~148,50,45) and a dusty rose (172,94,91).
 
-    Work-resolution pixels are not averaged over anything: take the drawing
-    pixels that fall inside the body mask, keep those whose distance from
-    the paper is at or above the ``quantile`` of those distances (0.5 =
-    the strongest half, i.e. drop the palest, most washed-out half), and
-    take their per-channel median.
+    Work-resolution pixels are not averaged over anything. Which half of
+    them is the fill depends on what the page is made of, and both halves
+    are taken over ``fill_cells`` -- the cells the caller considers "not a
+    mark", which for a line drawing is deliberately stricter than the cells
+    it will PAINT as the fill (see build()): a cell that is 40 % ink still
+    belongs to the hull, but it must not be allowed to drag the measured
+    sheet colour toward the ink:
+
+    * a crayon drawing is a colour with some marks in it -- take the pixels
+      whose distance from the paper is at or above the ``quantile`` (0.5 =
+      the strongest half, i.e. drop the palest, most washed-out half);
+    * a line drawing is paper with some marks on it -- take the OTHER half,
+      at or below the ``quantile``. The strongest half of a line drawing's
+      body is the ink, and filling the hull with ink is how a white ship
+      became a black blob (see ``line_art`` below).
 
     Returns ``(pigment, ink, line_art)``:
 
@@ -586,12 +596,12 @@ def pigment_colour(arr, m, bg, body, y0, s, axis, mg, W, H, quantile=0.5):
       drawing pixel (the page, not just the body): the darkest mark actually
       on the sheet. On a crayon drawing that is the crayon pressed hard; on
       a line drawing it is the pen line;
-    * ``line_art`` -- True when the sheet itself sits inside the body mask:
+    * ``line_art`` -- True when the sheet itself sits inside ``fill_cells``:
       the median distance from the paper is under a tenth of the darkest
-      mark, so "the strongest half" does NOT separate mark from paper and
-      ``pigment`` comes out as the paper. That is the correct fill colour
-      for a line drawing (the inside of the outline is paper), but it must
-      not be mistaken for the colour that was drawn with -- hence ``ink``.
+      mark, so neither half separates mark from paper the way it does on a
+      crayon drawing. The fill is then the sheet (the inside of the outline
+      is paper), which is correct -- but it must not be mistaken for the
+      colour that was drawn with -- hence ``ink``.
     """
     ys, xs = np.nonzero(m)
     if ys.size == 0:
@@ -602,33 +612,40 @@ def pigment_colour(arr, m, bg, body, y0, s, axis, mg, W, H, quantile=0.5):
     cy = np.floor(mg + (ys - y0) * s).astype(int)
     ok = (cx >= 0) & (cx < W) & (cy >= 0) & (cy < H)
     sel = np.zeros(ys.size, dtype=bool)
-    sel[ok] = body[cy[ok], cx[ok]]
+    sel[ok] = fill_cells[cy[ok], cx[ok]]
     if sel.sum() < 32:
         # Degenerate mapping (or a body that never materialised): fall back
         # to every drawing pixel rather than returning nothing.
         sel = np.ones(ys.size, dtype=bool)
     px = arr[ys[sel], xs[sel]]
     d = np.sqrt(((px - np.asarray(bg, dtype=float)) ** 2).sum(axis=1))
-    strong = px[d >= np.quantile(d, quantile)]
-    if strong.size == 0:
-        strong = px
-    pig = np.median(strong, axis=0)
 
     # The ink is a property of the PAGE, not of the body: a line drawing's
     # darkest marks are its outlines, and those are often classified as trim
     # or dark detail rather than body, so restricting this to the body mask
-    # would report the paper as the ink.
+    # would report the paper as the ink. It is measured first because
+    # ``line_art`` decides which half of the body is the fill.
     px_all = arr[ys, xs]
     d_all = np.sqrt(((px_all - np.asarray(bg, dtype=float)) ** 2).sum(axis=1))
     dmax = float(d_all.max())
-    ink = pig
+    ink = None
+    line_art = False
     if dmax > 0.0:
         tail = px_all[d_all >= np.quantile(d_all, 0.95)]
         if tail.size:
             ink = np.median(tail, axis=0)
         line_art = bool(np.median(d) < 0.12 * dmax)
+
+    if line_art:
+        # The sheet is the fill, so the fill is the PALE half of the body.
+        pick = px[d <= np.quantile(d, quantile)]
     else:
-        line_art = False
+        pick = px[d >= np.quantile(d, quantile)]
+    if pick.size == 0:
+        pick = px
+    pig = np.median(pick, axis=0)
+    if ink is None:
+        ink = pig
     return pig, ink, line_art
 
 
@@ -840,16 +857,45 @@ def build(args):
     # ---- colour roles ------------------------------------------------------
     h, sat, v = rgb2hsv(colS)
     hue0 = dominant_hue(colS, fg)
-    if hue0 is None:
+    # With no dominant hue there is no colour to tell the fill apart from the
+    # marks, so body = the whole silhouette and the ONLY evidence left is how
+    # much of a cell the marks cover. That is the pen-and-ink case: hue0 is
+    # None in all 30 line drawings of assests_ai_ff/ and in neither crayon
+    # drawing (hue 5 / 165), which is also exactly what pigment_colour's
+    # line_art flag says -- measured 32/32. line_art itself cannot be used
+    # here: it is measured on the body, and this is what creates the body.
+    no_hue = hue0 is None
+    if no_hue:
         body = fg.copy()
+        # ...but the FILL is not measured on that body. body is what gets
+        # PAINTED, and with no hue to separate them it keeps every cell the
+        # marks do not dominate -- up to 49 % ink -- which drags the measured
+        # sheet colour down toward the ink (a015: 182 instead of the sheet's
+        # 254) and flips line_art off, leaving the trim on the steel ramp.
+        # Measure on the cells where the marks are only a detail instead.
+        fill_cells = (dark_cov < args.dark_region_coverage) & fg
     else:
         dh = circular_distance(h, hue0)
         body = fg & (dh <= args.body_hue_width) & (sat > 0.15)
+        # Crayon drawings keep the hue-based body: this is what the pigment
+        # has always been measured on, and it is why red_kid/green_kid come
+        # out byte-identical.
+        fill_cells = body
 
     # Dark regions are inferred as regions, not isolated black pixels. Closing
     # and connected-component retention lets the entire blackish bottom area
     # remain blackish instead of turning into a handful of black dots.
-    dark_detail = (dark_cov >= args.dark_region_coverage) & fg
+    #
+    # The threshold that says "this cell is a mark" is not the same one for
+    # both cases. 0.18 exists to catch a black engine area INSIDE a coloured
+    # hull, where hue has already done most of the separating. On a line
+    # drawing it fires on every cell a single line passes through -- 41-50 %
+    # of the silhouette -- and the whole hull came out painted with the ink
+    # ramp while the paper survived as scattered holes. A cell is a mark on
+    # a line drawing only when the mark DOMINATES the cell.
+    region_cov = (args.ink_cell_coverage if no_hue
+                  else args.dark_region_coverage)
+    dark_detail = (dark_cov >= region_cov) & fg
     dark_detail = close(dark_detail, 1)
     dark_detail &= fg
     dark_detail = remove_small_components(
@@ -881,7 +927,7 @@ def build(args):
     body_cell_col = median_colour(colS, body)
     # `drawn` measures the PIGMENT at work resolution instead -- the colour
     # that is actually on the paper, not the cell average of it.
-    pig, ink, line_art = pigment_colour(arr, m, bg, body, y0, s, axis, mg, W, H,
+    pig, ink, line_art = pigment_colour(arr, m, bg, fill_cells, y0, s, axis, mg, W, H,
                                         args.pigment_quantile)
     body_col = body_cell_col if pig is None else pig
     style, ramp = pick_style(body_col if drawn_mode else mean_body, hue0, styles,
@@ -1120,6 +1166,10 @@ def build(args):
             "dark_saturation": args.dark_saturation,
             "dark_coverage": args.dark_coverage,
             "dark_region_coverage": args.dark_region_coverage,
+            # What the role split actually used: dark_region_coverage for a
+            # drawing with a hue, ink_cell_coverage when there is none.
+            "ink_cell_coverage": args.ink_cell_coverage,
+            "region_coverage_used": region_cov,
             "dark_attach_radius": args.dark_attach_radius,
             "min_dark_region_cells": args.min_dark_region_cells,
             "min_trim_component": args.min_trim_component,
@@ -1281,7 +1331,12 @@ def main():
     ap.add_argument("--dark-coverage", type=float, default=0.08,
                     help="minimum dark-cell coverage for thin black features")
     ap.add_argument("--dark-region-coverage", type=float, default=0.18,
-                    help="coverage at which dark cells form a contiguous black region")
+                    help="coverage at which dark cells form a contiguous black region "
+                         "(drawings WITH a dominant hue)")
+    ap.add_argument("--ink-cell-coverage", type=float, default=0.50,
+                    help="same test for a drawing with no dominant hue (line art): the "
+                         "marks must cover this much of a cell before it is trim "
+                         "(default 0.50 = the marks dominate the cell)")
     ap.add_argument("--dark-attach-radius", type=int, default=1,
                     help="output-cell radius within which dark features may attach to hull")
     ap.add_argument("--min-dark-region-cells", type=int, default=1,
@@ -1295,16 +1350,18 @@ def main():
     ap.add_argument(
         "--colour", choices=["drawn", "ramp"], default="drawn",
         help="drawn (default): measure the drawing's own body colour as the "
-             "PIGMENT (strongest-half median of the body's work-resolution "
-             "drawing pixels), build shadow/base/light by changing value "
-             "only, and write registry/styles/arcade_16_drawn_<name>."
-             "style.json carrying it as a new ramp; ramp: pick a registry "
-             "ramp (the original behaviour)")
+             "PIGMENT (the strongest half of the body's work-resolution "
+             "drawing pixels for a crayon drawing, the palest half -- the "
+             "sheet -- for a line drawing), build shadow/base/light by "
+             "changing value only, and write registry/styles/"
+             "arcade_16_drawn_<name>.style.json carrying it as a new ramp; "
+             "ramp: pick a registry ramp (the original behaviour)")
     ap.add_argument(
         "--pigment-quantile", type=float, default=0.5,
-        help="paper-distance quantile that cuts the washed-out half off "
+        help="paper-distance quantile that cuts the fill away from the marks "
              "before the pigment median is taken, for --colour drawn "
-             "(default 0.5 = keep the strongest half)")
+             "(default 0.5 = keep the strongest half of a crayon drawing / "
+             "the palest half of a line drawing)")
     args = ap.parse_args()
 
     if args.length < 8:
@@ -1315,6 +1372,8 @@ def main():
         ap.error("--coverage must be in (0,1]")
     if not (0.0 < args.thin_coverage <= 1.0):
         ap.error("--thin-coverage must be in (0,1]")
+    if not (0.0 < args.ink_cell_coverage <= 1.0):
+        ap.error("--ink-cell-coverage must be in (0,1]")
     if not (0.0 < args.pigment_quantile <= 1.0):
         ap.error("--pigment-quantile must be in (0,1]")
 
