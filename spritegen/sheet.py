@@ -1,0 +1,11 @@
+import sys, glob
+from PIL import Image
+d, s = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 6
+ims = [Image.open(f) for f in sorted(glob.glob(d + "/sprites/spr_*.png"))]
+w = max(i.width for i in ims); h = max(i.height for i in ims); cols = 4
+rows = (len(ims) + cols - 1) // cols
+sheet = Image.new("RGBA", (cols * (w*s + 8), rows * (h*s + 8)), (40, 40, 40, 255))
+for k, im in enumerate(ims):
+    im = im.resize((im.width*s, im.height*s), Image.NEAREST)
+    sheet.alpha_composite(im, ((k % cols) * (w*s + 8) + 4, (k // cols) * (h*s + 8) + 4))
+sheet.save(d + "/sheet.png")

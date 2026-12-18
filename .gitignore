@@ -43,3 +43,12 @@ Firefly_*.jpg
 
 # kid2ship default --out directory (generated previews/archetypes)
 kid2ship/kid2ship_out/
+spritegen/.venv/
+spritegen/out/raw_*
+spritegen/out/*/raw_*
+spritegen/out/sprites/
+spritegen/out/*/sprites/
+spritegen/out/*/sheet.png
+spritegen/sprites/
+spritegen/sheet.png
+spritegen/loras/
