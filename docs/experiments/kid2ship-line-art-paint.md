@@ -47,7 +47,9 @@ validate/test/render PASS at every value):
 **Fix.** A cell is a mark when the mark *dominates* the cell. The threshold is
 now chosen by whether there is a hue to key the body on:
 
-* `hue0 is None` → `--ink-cell-coverage`, default **0.50**;
+* `hue0 is None` → `--ink-cell-coverage`, default **0.50** (this card; the
+  default was lowered to **0.30** the same day after the user reported the
+  overcorrection -- see §7);
 * hue present → `--dark-region-coverage`, 0.18, unchanged (it exists to catch a
   black engine area inside a coloured hull, where hue has already separated the
   two and only region-growing is missing).
@@ -160,3 +162,75 @@ four sides is a page, not a ship).
   `arcforge/registry`, `tests/golden/`, `tests/roms/` untouched
   (`ship_red_kid.archetype.json` md5 `b41eb0194300120fa5b9a13774614b86`);
 * `make clean && make check` + `make check-slow` exit 0, 0 compiler warnings.
+
+## 7. Follow-up (same day): 0.50 erased the panel lines, and the trim painted an invented tone
+
+**Reported by the user after the fix shipped:** *"the fix made some ships not
+even ship or shape."* Measured, the after-run had two failure modes:
+
+| rendering | white % of opaque | black % | verdict |
+|---|---|---|---|
+| a004 | 85 | 6 | blank rectangle (page frame, §5) |
+| a007 | 81 | 15 | blank rectangle (page frame) |
+| a071 | 79 | 18 | structure gone |
+| a070 | 77 | 19 | slab with sparse dots |
+| a072 | 73 | 12 | two blank pills |
+| a001 (control) | 66 | 29 | ok |
+
+**Cause.** `--ink-cell-coverage 0.50` kept only cells the ink fills
+completely; every cell in the 0.18–0.5 band -- a line crossing a cell without
+filling it -- went back to `body`, which is painted *paper*. That band is the
+panel lines: **13–39 % of the silhouette** per drawing (worst a072 0.39,
+a001/a016 0.33, a004/a007 only 0.13/0.15 because their silhouettes are the
+page). White on white = no drawing left.
+
+**Threshold sweep at L60** (structure = interior lines that read):
+
+| `--ink-cell-coverage` | look |
+|---|---|
+| 0.18 (original) | hull flooded with ink (41–50 % trim), paper = holes |
+| 0.22 | structure back, starts going black again |
+| **0.30** | **best balance** -- 0.28 and 0.34 equivalent to eye |
+| 0.50 | blank blobs (the regression) |
+
+**Does higher `--length` solve it instead?** Partly: a line crossing a
+smaller cell covers a bigger fraction of it, so cells migrate out of the lost
+band into the ink band at fixed threshold 0.50:
+
+| | lost 0.18–0.5 @L60 | @L128 | ink ≥0.5 @L60 | @L128 |
+|---|---|---|---|---|
+| A070 | 0.30 | 0.13 | 0.10 | 0.19 |
+| A072 | 0.39 | 0.20 | 0.09 | 0.20 |
+| A016 | 0.33 | 0.14 | 0.21 | 0.29 |
+| A001 | 0.33 | 0.17 | 0.15 | 0.23 |
+
+Real, but it does not fix the page-frame slabs (a bigger slab is still a
+slab), it magnifies sheet artefacts (a072's crosshair, source captions), and
+L128 = 49 % of the 270 px screen. Decision (user): **threshold 0.30, length
+stays 60**.
+
+**Second defect exposed by 0.30: the trim ramp painted a colour the page does
+not contain.** All line-art trim cells are `dark_detail`, and
+`tone[dark_detail] = "shadow"` painted `drawn_trim.shadow = 0.62 x ink`. The
+colour score compares the render against the *ink* (§3's latent risk,
+recurred): a013 modal 19 vs ink 31 → euclid **20.78** vs target 20, the one
+above-target drawing of the first 0.30 run. Fix: for line art the forced tone
+is now `base` -- the ink itself (crayon keeps `shadow`, archetypes
+byte-identical). All 30 then score euclid **0.00**.
+
+**"Could we use the originals directly?"** Checked: ArcForge's native
+importer `arcforge/tools/ref_import.py` (ART-T tier 1, the path
+`library_src/ship/` already uses) needs a hand-measured `.transform.json`
+per image, quantizes to an *existing* style pack (no measured pigment/ink),
+emits a `.px` fragment on `pixel_sprite` (no anchors, no drawn ramp) -- and
+its silhouette rule is *"strictly more than half the block is foreground"*,
+the very same 0.50 majority rule that caused this regression, with **less**
+rescue machinery than kid2ship (no thin-feature recovery, no dark-region
+logic). Every path to a ~64-cell 16-colour sprite must decide what a
+sub-cell line becomes; kid2ship keeps that decision as a tunable number.
+
+**After (threshold 0.30 + trim tone base):** 30 ok / 0 failed, 90/90 checks
+PASS, `within_target` **30/30**, reference euclid **max 0.00 mean 0.00**
+(reference pigment 15 / ink 15), `pigment_rgb` the page in 30/30,
+`region_coverage_used = 0.30`, red_kid/green_kid archetypes byte-identical.
+Batch: `kid2ship/assets_ai_ff_out_t30/`.

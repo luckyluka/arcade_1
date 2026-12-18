@@ -869,7 +869,8 @@ def build(args):
         body = fg.copy()
         # ...but the FILL is not measured on that body. body is what gets
         # PAINTED, and with no hue to separate them it keeps every cell the
-        # marks do not dominate -- up to 49 % ink -- which drags the measured
+        # marks do not dominate -- up to ~30 % ink at the default threshold
+        # -- which drags the measured
         # sheet colour down toward the ink (a015: 182 instead of the sheet's
         # 254) and flips line_art off, leaving the trim on the steel ramp.
         # Measure on the cells where the marks are only a detail instead.
@@ -891,8 +892,12 @@ def build(args):
     # hull, where hue has already done most of the separating. On a line
     # drawing it fires on every cell a single line passes through -- 41-50 %
     # of the silhouette -- and the whole hull came out painted with the ink
-    # ramp while the paper survived as scattered holes. A cell is a mark on
-    # a line drawing only when the mark DOMINATES the cell.
+    # ramp while the paper survived as scattered holes. 0.50 was the other
+    # extreme: it kept only cells the ink fills completely, so every panel
+    # line in the 0.18-0.5 band went back to the paper-painted body and the
+    # ships became blank blobs (measured 13-39 % of the silhouette per
+    # drawing). ~0.30 is the middle: a line crossing a cell counts as a
+    # mark, a cell the line merely grazes does not.
     region_cov = (args.ink_cell_coverage if no_hue
                   else args.dark_region_coverage)
     dark_detail = (dark_cov >= region_cov) & fg
@@ -1011,10 +1016,15 @@ def build(args):
         tone[trim] = tt[trim]
 
     # A detected black/graphite region is intentional material, not ordinary
-    # steel shading. Force it to the darkest tone so the black engine area and
-    # the black dots in the fuselage remain visibly black in the preview and
-    # in the generated trim ramp.
-    tone[dark_detail] = "shadow"
+    # steel shading. Force it to a tone the drawing actually contains: for a
+    # crayon drawing the darkest tone (so the black engine area and the black
+    # dots in the fuselage remain visibly black), for line art the ramp's
+    # BASE -- which is the ink itself. The shadow of an ink ramp is 0.62x the
+    # ink, a colour the page does not contain, and every dark cell would then
+    # paint that invented tone while the colour score compares the render
+    # against the ink (a013: modal 19 vs ink 31 = euclid 20.78, target 20;
+    # docs/experiments/kid2ship-line-art-paint.md §3).
+    tone[dark_detail] = "shadow" if not line_art else "base"
 
     # ---- anchors -----------------------------------------------------------
     anchors, geom = estimate_anchors(fg, W, H)
@@ -1333,10 +1343,10 @@ def main():
     ap.add_argument("--dark-region-coverage", type=float, default=0.18,
                     help="coverage at which dark cells form a contiguous black region "
                          "(drawings WITH a dominant hue)")
-    ap.add_argument("--ink-cell-coverage", type=float, default=0.50,
-                    help="same test for a drawing with no dominant hue (line art): the "
-                         "marks must cover this much of a cell before it is trim "
-                         "(default 0.50 = the marks dominate the cell)")
+    ap.add_argument("--ink-cell-coverage", type=float, default=0.30,
+                    help="same test for a drawing with no dominant hue (line art): how much "
+                         "of a cell the marks must cover before it is trim (default 0.30; "
+                         "0.18 floods the hull with ink, 0.50 erases the panel lines)")
     ap.add_argument("--dark-attach-radius", type=int, default=1,
                     help="output-cell radius within which dark features may attach to hull")
     ap.add_argument("--min-dark-region-cells", type=int, default=1,
