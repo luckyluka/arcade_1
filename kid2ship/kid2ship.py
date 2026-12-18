@@ -143,6 +143,17 @@ def keep_main_and_nearby(m, min_area=3, near_radius=10):
     return m & keep[lab], count
 
 
+# A mask that grows by at least this factor under fill_holes is being filled
+# because of a drawn page frame, not because of the ship (measured over the
+# 30 line drawings of assests_ai_ff/: framed 4.76 and 5.68 against the
+# post-close mask, largest legit 3.81; red_kid/green_kid 1.00), and the strip
+# is accepted only if the filled area then collapses to this fraction of the
+# pre-strip fill. See cut_out below and
+# docs/experiments/kid2ship-line-art-paint.md §5.
+FRAME_FILL_RATIO = 4.5
+FRAME_COLLAPSE = 0.70
+
+
 def fill_holes(m):
     h, w = m.shape
     seen = np.zeros_like(m)
@@ -259,7 +270,36 @@ def cut_out(img, work=256, thr=40.0, despur=1, keep_radius=10):
 
     # One-pixel closing removes scanning gaps without eating thin appendages.
     m = close(m, 1)
-    m = fill_holes(m)
+
+    # A page frame -- the rectangle some sheets are drawn or scanned with --
+    # encloses the SHEET, not the ship: fill_holes would turn the mask into
+    # the whole page and the sprite would render as a blank rectangle
+    # (docs/experiments/kid2ship-line-art-paint.md §5: A004/A007 expand
+    # 4.76x/5.68x under the fill where the largest legitimate expansion in
+    # the 30-drawing folder is 3.81x, and neither crayon drawing expands at
+    # all, 1.00x). The frame is exactly the wall between an enclosed hole
+    # (the paper inside the sheet) and the flood-reached outside -- pixels
+    # that have both within reach -- so it can be removed without touching
+    # the drawing: the ship's own outline separates two ENCLOSED regions and
+    # is therefore never part of the wall. The reach is 2 px, not 1: the
+    # frames in that folder are two work px thick (A004 rows 7-8 with the
+    # paper at 9+, A007 rows 191-192 with paper at <=190 and outside at
+    # >=193), and a 1-px reach only catches the frame row touching the
+    # paper, leaving the other row as a full-width bar across the sprite.
+    # Strip the wall, fill again, and require the filled area to actually
+    # collapse; otherwise keep the old behaviour rather than eat the
+    # drawing.
+    filled0 = fill_holes(m)
+    if filled0.sum() >= FRAME_FILL_RATIO * max(1.0, float(m.sum())):
+        wall = m & dilate(filled0 & ~m, 2) & dilate(~filled0, 2)
+        cand = close(m & ~wall, 1)
+        filled1 = fill_holes(cand)
+        if filled1.sum() <= FRAME_COLLAPSE * filled0.sum():
+            m = filled1
+        else:
+            m = filled0
+    else:
+        m = filled0
 
     # Do NOT keep only the largest component. Black/dark feet, engines or
     # outlines can be disconnected from the coloured hull.

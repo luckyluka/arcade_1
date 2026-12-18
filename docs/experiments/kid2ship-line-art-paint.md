@@ -119,7 +119,7 @@ It also magnifies sheet artefacts: at 96/128 `a072`'s registration crosshair bec
 part of the sprite. Decision: **default stays 60**; the cost of a finer
 silhouette is screen space, and 270 px of screen is the machine's contract.
 
-## 5. Measured, not fixed: a page frame becomes the silhouette
+## 5. A page frame becomes the silhouette (measured, then fixed)
 
 `cut_out` closes the outline and fills every hole it encloses. Two of the 30
 drawings carry a **rectangular page frame**, so the hole being filled is the
@@ -144,11 +144,44 @@ ASCII of `fill_holes(raw)` for A007 — the aircraft is gone, the page remains:
 ```
 
 The silhouette is therefore a slab and only the dense lines read as detail.
-This is **pre-existing**: the opaque fraction is byte-for-byte the same before
-and after this card (the split and the fill do not touch `fg`). The next card
-for this tool is the silhouette, not the paint — the frame has to be rejected
-before `fill_holes` runs (e.g. an enclosure that touches the mask bbox on all
-four sides is a page, not a ship).
+This was **pre-existing**: the opaque fraction is byte-for-byte the same
+before and after the paint card (the split and the fill do not touch `fg`).
+
+**Fixed (same wave, second commit).** The frame is exactly the *wall* between
+an enclosed hole (the paper inside the sheet) and the flood-reached outside:
+mask pixels that have both within reach. The ship's own outline separates two
+ENCLOSED regions (its interior and the page), never an enclosed region from
+the outside, so it is never part of the wall and stripping the wall cannot
+eat the drawing. `cut_out` computes `wall = m & dilate(holes, r) &
+dilate(~filled, r)`, removes it, closes and fills again, and accepts the strip
+only if the filled area collapses to at most `FRAME_COLLAPSE` (0.70) of the
+pre-strip fill; otherwise the old behaviour is kept. The trigger is the fill
+ratio itself: `FRAME_FILL_RATIO` = 4.5 against the **post-close** mask
+(framed 4.76 and 5.68, largest legit 3.81, crayon 1.00).
+
+**`r` = 2, not 1.** The frames are two work px thick (A004 rows 7-8 with the
+paper at 9+; A007 rows 191-192 with paper at <=190 and outside at >=193), so
+a 1-px reach only catches the frame row that touches the paper and leaves the
+other row as a full-width bar across the sprite (measured after `r` = 1:
+a004's top rows 1-3 were 77 of 81 px wide, a007's bottom rows 60-62 were
+81 of 81). `r` = 2 reaches both rows. Two simpler rules were tried first and
+rejected: a band from the mask bbox (A004's stray marks push the bbox past
+the frame, so the band cuts through the plane) and a band from the hole's
+bbox (it cuts through the plane directly).
+
+| rendered sprite opaque | before | after |
+|---|---|---|
+| a004 | 89 % | **44 %** (cell 79x64) |
+| a007 | 92 % | **44 %** (cell 65x64) |
+
+After: both render as delta fighters matching the source drawing. Batch over
+the 30 drawings: 90/90 checks PASS, `within_target` 30/30, reference euclid
+max 0.00 mean 0.00, and **28 of 30 renders byte-identical to the pre-fix
+batch** -- the only changes are the two framed drawings (a007's colour
+reference also flipped pigment -> ink, since the silhouette changed what gets
+measured; still euclid 0.00). `red_kid`/`green_kid` archetypes stay
+byte-identical: their fill ratio is 1.00, so the branch never runs for them.
+Batch: `kid2ship/assets_ai_ff_out_frame/`.
 
 ## 6. Verification
 
