@@ -1,0 +1,288 @@
+{
+ "format": 1,
+ "palettes": {
+  "player": {
+   "bank": 0,
+   "colors": [
+    "#FF00FF",
+    "#6EA7BC",
+    "#C10000",
+    "#8F4A5E",
+    "#B2CAE3",
+    "#A92A36",
+    "#836E80",
+    "#4F8CA1",
+    "#8CC5C4",
+    "#7691A1",
+    "#57B0A7",
+    "#933D42",
+    "#92CCE0",
+    "#86A7CB",
+    "#AA1A1F",
+    "#755C70"
+   ]
+  },
+  "foe_a": {
+   "bank": 1,
+   "colors": [
+    "#FF00FF",
+    "#80A6AF",
+    "#585473",
+    "#5E8590",
+    "#938A8F",
+    "#99BDCB",
+    "#3E6B86",
+    "#8086AA",
+    "#769F95",
+    "#5A727E",
+    "#8DB9B4",
+    "#9492A9",
+    "#82B49D",
+    "#6B99A7",
+    "#90A5A1",
+    "#4E7B98"
+   ]
+  },
+  "foe_b": {
+   "bank": 2,
+   "colors": [
+    "#FF00FF",
+    "#949FAD",
+    "#D2C8DD",
+    "#5F6298",
+    "#B59AD3",
+    "#8469AE",
+    "#C399B1",
+    "#BABAC8",
+    "#A6A692",
+    "#7885A1",
+    "#A985BE",
+    "#CBA2E1",
+    "#A8AABE",
+    "#8B86B1",
+    "#D5B4D2",
+    "#B1A3A6"
+   ]
+  },
+  "bolt": {
+   "bank": 3,
+   "colors": [
+    "#FF00FF",
+    "#42D7FF",
+    "#E8FEFF",
+    "#BEF8FF",
+    "#5BD9FF",
+    "#50D0FF",
+    "#42CAFF",
+    "#48DDFF",
+    "#41D2FF",
+    "#3ECCFF",
+    "#44DBFF",
+    "#E4FDFF",
+    "#5BD6FF",
+    "#4FD2FF",
+    "#40CCFF",
+    "#3ECBFF"
+   ]
+  },
+  "needle": {
+   "bank": 4,
+   "colors": [
+    "#FF00FF",
+    "#FF4D42",
+    "#FF675D",
+    "#FF6A60",
+    "#FF6D63",
+    "#FF7166",
+    "#FF746A",
+    "#FF786C",
+    "#FF7B70",
+    "#FF7E73",
+    "#FF8176",
+    "#FF4B40",
+    "#FF685C",
+    "#FF5044",
+    "#FF7268",
+    "#FF8278"
+   ]
+  },
+  "boom_s": {
+   "bank": 5,
+   "colors": [
+    "#FF00FF",
+    "#3D2622",
+    "#FDFFF8",
+    "#F89B34",
+    "#7F7A7A",
+    "#CB2F04",
+    "#FFF47D",
+    "#D5A198",
+    "#88522F",
+    "#C06F55",
+    "#871B04",
+    "#FFD5B9",
+    "#4E5151",
+    "#F15D1B",
+    "#FFAD6E",
+    "#250000"
+   ]
+  },
+  "boom_b": {
+   "bank": 6,
+   "colors": [
+    "#FF00FF",
+    "#322320",
+    "#FFFFFD",
+    "#F79532",
+    "#7C7E7E",
+    "#B02E09",
+    "#FFF57E",
+    "#D89C94",
+    "#764C3C",
+    "#C0624C",
+    "#EE5416",
+    "#FFDFC0",
+    "#6F1707",
+    "#FFB468",
+    "#C6985C",
+    "#434343"
+   ]
+  }
+ },
+ "sprites": [
+  {
+   "name": "player",
+   "file": "art/player.png",
+   "palette": "player",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "agent-authored",
+    "model": "stable-diffusion-v1-5 + lcm-lora",
+    "prompt": "top-down sci-fi spaceship (spritegen owner batch)",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    10,
+    10,
+    22,
+    20
+   ]
+  },
+  {
+   "name": "foe_a",
+   "file": "art/foe_a.png",
+   "palette": "foe_a",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "agent-authored",
+    "model": "stable-diffusion-v1-5 + lcm-lora",
+    "prompt": "top-down sci-fi spaceship (spritegen owner batch)",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    8,
+    9,
+    18,
+    18
+   ]
+  },
+  {
+   "name": "foe_b",
+   "file": "art/foe_b.png",
+   "palette": "foe_b",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "agent-authored",
+    "model": "stable-diffusion-v1-5 + lcm-lora",
+    "prompt": "top-down sci-fi spaceship (spritegen owner batch)",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    8,
+    9,
+    18,
+    18
+   ]
+  },
+  {
+   "name": "bolt",
+   "file": "art/bolt.png",
+   "palette": "bolt",
+   "frames": 4,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    2,
+    5,
+    4,
+    10
+   ]
+  },
+  {
+   "name": "needle",
+   "file": "art/needle.png",
+   "palette": "needle",
+   "frames": 4,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    0,
+    0,
+    2,
+    20
+   ]
+  },
+  {
+   "name": "boom_s",
+   "file": "art/boom_s.png",
+   "palette": "boom_s",
+   "frames": 12,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   }
+  },
+  {
+   "name": "boom_b",
+   "file": "art/boom_b.png",
+   "palette": "boom_b",
+   "frames": 12,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   }
+  }
+ ],
+ "roles": {
+  "boom_s": "effect",
+  "boom_b": "effect"
+ },
+ "animations": [],
+ "maps": []
+}
