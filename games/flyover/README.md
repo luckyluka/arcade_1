@@ -5,7 +5,25 @@ sky, farmland, forest, stratosphere — while waves of enemy fighters dive
 at you and a boss guards every tenth wave. D-pad flies, A fires, B is
 the charged shot, START begins and restarts.
 
-States: 0 = title, 1 = flying, 2 = game over.
+States: 0 = title, 1 = flying, 2 = game over, 3 = ship select.
+
+## Choosable ships (card 11.8)
+
+Pressing START on the title opens ship select (`state 3`, LEFT/RIGHT to
+cycle, A or START to launch). All ship stats live in `ships[]` (`const
+struct ship_def *sd` in flight):
+
+| ship | speed | hull | fire delay | volley | bomb dmg | heavy dmg / charge |
+|---|---|---|---|---|---|---|
+| Delta | 3.0 px/f | 4 | 9 f | balanced fan | 3 | 2 / 30 f |
+| Needle | 4.0 px/f | 3 | 7 f | tight centre | 2 | 2 / 24 f |
+| Bulwark | 2.25 px/f | 6 | 12 f | wide spread | 5 | 3 / 36 f |
+
+**Determinism note:** `arcade1.h` has no `arcade1_srand()` API, but its
+`static unsigned arcade1_rng_state` lives in the guest translation unit,
+so `start_game()` resets it to `12345u` directly and title/select cloud
+placement uses a hash of `title_t` instead of `arcade1_rand()`. Lingering
+on title or select never shifts wave positions.
 
 ## Controls and mechanics
 

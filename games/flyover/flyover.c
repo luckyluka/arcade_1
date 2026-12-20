@@ -147,10 +147,11 @@
 #define FOE_BOSS   6
 
 /* --- observable state: file-scope globals, the tools read them by name -- */
-int state = 0;                /* 0 title, 1 flying, 2 game over */
+int state = 0;                /* 0 title, 1 flying, 2 game over, 3 select */
+int ship = 0;                 /* chosen ship index, 0..SHIP_COUNT-1  */
 int score = 0;
 int lives = 3;
-int hp = PLAYER_HP;           /* hull points left on this life       */
+int hp = 4;                   /* hull points left on this life       */
 int px = 219, py = 222;       /* the player's top-left */
 int kills = 0;
 int wave = 0;
@@ -194,6 +195,7 @@ static int hit_t;             /* frames left of a non-fatal hit's feedback:
                                * fast flicker, red ring, edge flash       */
 static int alt_flash;         /* HUD flash frames on ALT_GROUND crossing  */
 static int gdetail;           /* 0 smooth slabs, 1 fade band, 2 full      */
+static int px_fp, py_fp;      /* 4.4 fixed-point player position          */
 static int last_tap;          /* frame of the last B tap: the bomb's
                                * second-tap window (24 f)              */
 static int bomb_mark;         /* score at the last free bomb: every
@@ -396,20 +398,72 @@ static int drop_frames(int kind)
     return ORB_P_FRAMES;
 }
 
-/* Your volley per power level: dx from the hull and vx per bolt, -1 = no
- * slot. p0 wingtips; p1 adds the centre shot; p2 widens it into a
- * four-bolt fan; p3 keeps both (centre + fan). */
-static const signed char vol_dx[4][5] = {
-    {  2, 32, -1, -1, -1 },
-    {  2, 32, 17, -1, -1 },
-    {  2, 32, 10, 24, -1 },
-    {  2, 32, 17, 10, 24 },
+/* --- choosable ships (card 11.8) ----------------------------------------- */
+#define SHIP_COUNT 3
+struct ship_def {
+    const char *name;
+    unsigned char speed_fp;     /* 4.4 fixed-point px/frame (48 = 3.0) */
+    unsigned char hull;         /* starting and respawn HP             */
+    unsigned char fire_delay;   /* frames between normal volleys       */
+    unsigned char volley;       /* index into vol_dx / vol_vx          */
+    unsigned char bolt_dmg;     /* normal bolt damage                  */
+    unsigned char bomb_dmg;     /* bomb damage to foes                 */
+    unsigned char charge_frames;/* B hold frames for heavy bolt        */
+    unsigned char heavy_dmg;    /* heavy bolt damage                   */
+    unsigned char spread_bar;   /* 1..5 stat bar for select screen     */
 };
-static const signed char vol_vx[4][5] = {
-    { 0,  0,  0,  0, 0 },
-    { 0,  0,  0,  0, 0 },
-    { 0,  0, -1,  1, 0 },
-    { 0,  0,  0, -1, 1 },
+
+static const struct ship_def ships[SHIP_COUNT] = {
+    /* Delta: balanced, today's exact numbers */
+    { "DELTA",   48, 4,  9, 0, 1, 3, 30, 2, 3 },
+    /* Needle: fast, 3 hull, tight dense volley, weak bomb */
+    { "NEEDLE",  64, 3,  7, 1, 1, 2, 24, 2, 2 },
+    /* Bulwark: slow, 6 hull, wide spread, strong bomb, slower fire */
+    { "BULWARK", 36, 6, 12, 2, 1, 5, 36, 3, 5 },
+};
+static const struct ship_def *sd = &ships[0];
+
+/* Your volley per ship and power level: dx from the hull and vx per bolt,
+ * -1 = no slot. */
+static const signed char vol_dx[SHIP_COUNT][4][5] = {
+    {   /* 0: Delta */
+        {  2, 32, -1, -1, -1 },
+        {  2, 32, 17, -1, -1 },
+        {  2, 32, 10, 24, -1 },
+        {  2, 32, 17, 10, 24 },
+    },
+    {   /* 1: Needle (narrow, centre-focused) */
+        { 12, 22, -1, -1, -1 },
+        { 12, 17, 22, -1, -1 },
+        {  8, 17, 26, 17, -1 },
+        {  8, 14, 20, 26, 17 },
+    },
+    {   /* 2: Bulwark (wide spread) */
+        {  0, 34, -1, -1, -1 },
+        {  0, 34, 17, -1, -1 },
+        {  0, 34,  8, 26, -1 },
+        {  0, 34, 17,  6, 28 },
+    },
+};
+static const signed char vol_vx[SHIP_COUNT][4][5] = {
+    {   /* 0: Delta */
+        {  0,  0,  0,  0,  0 },
+        {  0,  0,  0,  0,  0 },
+        {  0,  0, -1,  1,  0 },
+        {  0,  0,  0, -1,  1 },
+    },
+    {   /* 1: Needle */
+        {  0,  0,  0,  0,  0 },
+        {  0,  0,  0,  0,  0 },
+        {  0,  0,  0,  0,  0 },
+        { -1,  0,  0,  1,  0 },
+    },
+    {   /* 2: Bulwark */
+        {  0,  0,  0,  0,  0 },
+        { -1,  1,  0,  0,  0 },
+        { -1,  1,  0,  0,  0 },
+        { -2,  2,  0, -1,  1 },
+    },
 };
 
 /* the audio: one tone at a time, with a pitch sweep (SPEC.md §6) */
@@ -611,7 +665,10 @@ static void clouds_update(int step)
         clouds[i][1] += step;
         if (clouds[i][1] > SCREEN_H) {      /* off the bottom: re-enter top */
             clouds[i][1] = HUD_H - CLOUD_H;
-            clouds[i][0] = arcade1_rand(SCREEN_W);
+            clouds[i][0] = (state == 1)
+                ? arcade1_rand(SCREEN_W)
+                : (int)(hash((unsigned)title_t * 31u + (unsigned)i) %
+                        (unsigned)SCREEN_W);
         }
     }
 }
@@ -1148,28 +1205,29 @@ static void damage_foe(struct foe *f, int dmg)
 static void fire_bolt(void)
 {
     int s, n, k = power < 0 ? 0 : (power > 3 ? 3 : power);
-    for (n = 0; n < 5 && vol_dx[k][n] >= 0; n++) {
+    int v = sd->volley;
+    for (n = 0; n < 5 && vol_dx[v][k][n] >= 0; n++) {
         for (s = 0; s < SH_MAX; s++)
             if (shs[s].age < 0)
                 break;
         if (s == SH_MAX)
             break;
-        shs[s].x = px + vol_dx[k][n];
+        shs[s].x = px + vol_dx[v][k][n];
         shs[s].y = py + 4;
-        shs[s].vx = vol_vx[k][n];
+        shs[s].vx = vol_vx[v][k][n];
         shs[s].vy = -7;
         shs[s].team = 0;
-        shs[s].dmg = 1;
+        shs[s].dmg = sd->bolt_dmg;
         shs[s].age = 0;
     }
     shots += n;
-    fire_timer = 9;
+    fire_timer = sd->fire_delay;
     sfx(1600, 800, 5);
 }
 
-/* The charged shot: one heavy bolt up the middle (2 hp), drawn as a
- * double-length streak, on a 0.5 s cooldown — hold B for 30 frames and
- * release. */
+/* The charged shot: one heavy bolt up the middle, drawn as a
+ * double-length streak, on a 0.5 s cooldown — hold B for charge_frames
+ * and release. */
 static void fire_heavy(void)
 {
     int s;
@@ -1183,7 +1241,7 @@ static void fire_heavy(void)
     shs[s].vx = 0;
     shs[s].vy = -6;
     shs[s].team = 0;
-    shs[s].dmg = 2;
+    shs[s].dmg = sd->heavy_dmg;
     shs[s].age = 0;
     shots++;
     fire_timer = 30;
@@ -1191,9 +1249,9 @@ static void fire_heavy(void)
     sfx(1200, 400, 8);
 }
 
-/* The bomb: every enemy needle gone, 3 hp on every foe (kills award
- * score and drops exactly as a bolt would). B tapped twice inside 0.4 s
- * — the card's choice over SELECT, which the live keymap leaves
+/* The bomb: every enemy needle gone, bomb_dmg hp on every foe (kills
+ * award score and drops exactly as a bolt would). B tapped twice inside
+ * 0.4 s — the card's choice over SELECT, which the live keymap leaves
  * unbound, so a SELECT bomb could not be fired in --live play. */
 static void use_bomb(void)
 {
@@ -1204,7 +1262,7 @@ static void use_bomb(void)
             shs[i].age = -1;
     for (i = 0; i < FOE_MAX; i++)
         if (foes[i].hp > 0)
-            damage_foe(&foes[i], 3);
+            damage_foe(&foes[i], sd->bomb_dmg);
     if (altitude)                       /* a low bomb shakes the ground too */
         for (i = 0; i < GOBJ_MAX; i++)
             if (gobjs[i].st == 1)
@@ -1235,10 +1293,12 @@ static void player_hit(int dmg)
         state = 2;
         return;
     }
-    hp = PLAYER_HP;
+    hp = sd->hull;
     invuln = 150;
     px = (SCREEN_W - PLAYER_W) / 2;
     py = SCREEN_H - PLAYER_H - 8;
+    px_fp = px << 4;
+    py_fp = py << 4;
     fire_timer = 30;
 }
 
@@ -1397,9 +1457,13 @@ static void drops_update(void)
 
 static void start_game(void)
 {
+    sd = &ships[ship];
+    /* Determinism: reset the LCG so lingering on title/select never
+     * shifts wave positions or drops. */
+    arcade1_rng_state = 12345u;
     score = 0;
     lives = 3;
-    hp = PLAYER_HP;
+    hp = sd->hull;
     hit_t = 0;
     kills = 0;
     wave = 0;
@@ -1426,6 +1490,8 @@ static void start_game(void)
     bomb_mark = 0;
     px = (SCREEN_W - PLAYER_W) / 2;
     py = SCREEN_H - PLAYER_H - 8;
+    px_fp = px << 4;
+    py_fp = py << 4;
     fire_timer = 0;
     invuln = 90;
     spawn_timer = FIRST_WAVE_T;     /* a calm opening: time to find the pad */
@@ -1437,6 +1503,9 @@ static void start_game(void)
 static void update(unsigned pad)
 {
     int start = (pad & BTN_START) && !(prev_pad & BTN_START);
+    int a_edge = (pad & BTN_A) && !(prev_pad & BTN_A);
+    int left_edge = (pad & BTN_LEFT) && !(prev_pad & BTN_LEFT);
+    int right_edge = (pad & BTN_RIGHT) && !(prev_pad & BTN_RIGHT);
     int b_rel = !(pad & BTN_B) && (prev_pad & BTN_B);
     int b_held = (pad & BTN_B) != 0;
     int prev_alt_gate = altitude;
@@ -1445,8 +1514,8 @@ static void update(unsigned pad)
     prev_pad = pad;
     frame_no++;
 
-    if (state != 1) {               /* title and game over drift on */
-        if (state == 0) {
+    if (state != 1) {               /* title, select and game over drift on */
+        if (state == 0 || state == 3) {
             dist = 0;
             alt = alt_at(0);
         }
@@ -1457,8 +1526,8 @@ static void update(unsigned pad)
         }
         altitude = (alt < ALT_GROUND) ? 1 : 0;
         gdetail = ground_detail(alt);
-        if (state == 0) {
-            scroll += 1;            /* the title's attract-mode drift */
+        if (state == 0 || state == 3) {
+            scroll += 1;            /* the title/select attract drift */
             clouds_update(1);
             {                       /* the ship sweeps across the title */
                 int span = SCREEN_W - PLAYER_W;
@@ -1469,8 +1538,25 @@ static void update(unsigned pad)
         booms_update();             /* the death blast must finish, even
                                      * here -- otherwise its first frame
                                      * (the white flash) freezes forever */
-        if (start)
-            start_game();
+        if (state == 0 && start) {
+            sd = &ships[ship];
+            hp = sd->hull;
+            state = 3;
+        } else if (state == 3) {
+            if (left_edge) {
+                ship = (ship + SHIP_COUNT - 1) % SHIP_COUNT;
+                sd = &ships[ship];
+                hp = sd->hull;
+            } else if (right_edge) {
+                ship = (ship + 1) % SHIP_COUNT;
+                sd = &ships[ship];
+                hp = sd->hull;
+            }
+            if (start || a_edge)
+                start_game();
+        } else if (state == 2 && start) {
+            state = 0;
+        }
         sfx_update();
         return;
     }
@@ -1504,33 +1590,35 @@ static void update(unsigned pad)
         fire_timer--;
 
     if (pad & BTN_RIGHT)
-        px += 3;
+        px_fp += sd->speed_fp;
     if (pad & BTN_LEFT)
-        px -= 3;
+        px_fp -= sd->speed_fp;
     if (pad & BTN_DOWN)
-        py += 3;
+        py_fp += sd->speed_fp;
     if (pad & BTN_UP)
-        py -= 3;
-    if (px < 0)
-        px = 0;
-    else if (px > SCREEN_W - PLAYER_W)
-        px = SCREEN_W - PLAYER_W;
-    if (py < HUD_H + 2)
-        py = HUD_H + 2;
-    else if (py > SCREEN_H - PLAYER_H)
-        py = SCREEN_H - PLAYER_H;
+        py_fp -= sd->speed_fp;
+    if (px_fp < 0)
+        px_fp = 0;
+    else if (px_fp > ((SCREEN_W - PLAYER_W) << 4))
+        px_fp = (SCREEN_W - PLAYER_W) << 4;
+    if (py_fp < ((HUD_H + 2) << 4))
+        py_fp = (HUD_H + 2) << 4;
+    else if (py_fp > ((SCREEN_H - PLAYER_H) << 4))
+        py_fp = (SCREEN_H - PLAYER_H) << 4;
+    px = px_fp >> 4;
+    py = py_fp >> 4;
 
     if ((pad & BTN_A) && fire_timer <= 0)
         fire_bolt();
 
-    /* B: hold to charge (30 f = 0.5 s), release fires the heavy bolt; a
-     * release before full charge counts as a tap, and two taps inside
+    /* B: hold to charge (sd->charge_frames), release fires the heavy bolt;
+     * a release before full charge counts as a tap, and two taps inside
      * 24 frames set off the bomb. */
     if (b_held) {
-        if (charge < 30)
+        if (charge < sd->charge_frames)
             charge++;
     } else if (b_rel && charge > 0) {
-        if (charge >= 30)
+        if (charge >= sd->charge_frames)
             fire_heavy();
         else if (bombs > 0 && frame_no - last_tap <= 24)
             use_bomb();
@@ -1693,8 +1781,8 @@ static void draw_hud(void)
     text_draw(288, 4, "HP", 0xFFFFu);          /* the hull bar */
     {
         int i;
-        for (i = 0; i < PLAYER_HP; i++)
-            arcade1_rect(308 + i * 14, 4, 12, 8,
+        for (i = 0; i < sd->hull; i++)
+            arcade1_rect(308 + i * 12, 4, 10, 8,
                          i < hp ? (hp == 1 ? c_warn : c_hp) : c_edge);
     }
     text_draw(408, 4, "ALT", 0xFFFFu);
@@ -1716,6 +1804,30 @@ static void draw_title(void)
     text_draw(212, 100, "FLYOVER", c_title);           /* 7 * 8 = 56  */
     text_draw(196, 124, "PRESS START", c_sub);         /* 11 * 8 = 88 */
     text_draw(172, 148, "D-PAD FLY  A FIRE", c_sub);   /* 17 * 8 = 136 */
+}
+
+static void draw_select(void)
+{
+    int spd_bar = (sd->speed_fp + 15) >> 4;   /* 4, 3, 2 -> 2..4 */
+    int i;
+    arcade1_rect(120, 68, 240, 136, c_panel);
+    arcade1_rect(120, 68, 240, 1, c_edge);
+    arcade1_rect(120, 203, 240, 1, c_edge);
+    text_draw(188, 80, "SELECT SHIP", c_title);
+    text_draw(148, 100, "<", c_sub);
+    text_draw(204, 100, sd->name, c_score);
+    text_draw(324, 100, ">", c_sub);
+    text_draw(144, 124, "SPD", 0xFFFFu);
+    for (i = 0; i < 5; i++)
+        arcade1_rect(200 + i * 18, 124, 14, 8, i < spd_bar ? c_lives : c_edge);
+    text_draw(144, 140, "HULL", 0xFFFFu);
+    for (i = 0; i < 6; i++)
+        arcade1_rect(200 + i * 18, 140, 14, 8, i < sd->hull ? c_hp : c_edge);
+    text_draw(144, 156, "SPREAD", 0xFFFFu);
+    for (i = 0; i < 5; i++)
+        arcade1_rect(200 + i * 18, 156, 14, 8,
+                     i < sd->spread_bar ? c_score : c_edge);
+    text_draw(160, 182, "A/START TO FLY", c_sub);
 }
 
 static void draw_gameover(void)
@@ -1784,7 +1896,7 @@ static void draw(void)
 
     /* two looks for two kinds of grace: a scratch (hit_t) flickers fast,
      * every 2 frames; a respawn or a shield break blinks slowly, every 8 */
-    if (state == 0 ||
+    if (state == 0 || state == 3 ||
         (state == 1 && (!invuln ||
                         (((invuln >> (hit_t > 0 ? 1 : 3)) & 1) == 0))))
         asset_sprite4(&player_frames[0], px, py, 0u);
@@ -1819,12 +1931,13 @@ static void draw(void)
     /* the charge meter: a bar over the hull, yellow and full at ready */
     if (state == 1 && charge > 0) {
         int by = py - 5, bx = px + PLAYER_W / 2 - 9;
+        int fill = (charge * 16) / sd->charge_frames;
         if (by < HUD_H + 1)                 /* never hide it under the HUD */
             by = py + PLAYER_H + 3;
         if (by + 2 <= SCREEN_H) {
             arcade1_rect(bx, by, 18, 2, c_edge);
-            arcade1_rect(bx, by, 2 + charge / 2, 2,
-                         charge >= 30 ? c_score : c_sub);
+            arcade1_rect(bx, by, 2 + fill, 2,
+                         charge >= sd->charge_frames ? c_score : c_sub);
         }
     }
 
@@ -1850,6 +1963,8 @@ static void draw(void)
         draw_title();
     else if (state == 2)
         draw_gameover();
+    else if (state == 3)
+        draw_select();
 }
 
 int main(void)

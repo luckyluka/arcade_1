@@ -5,7 +5,8 @@
 # fires a heavy bolt, and two quick taps at 1391/1401 attempt the bomb.
 0    9    none
 10   11   start
-12   14   none
+12   13   a
+14   14   none
 15 60 a b right
 61   110  a left
 111  158  a right
@@ -43,7 +44,13 @@
 1401 1405 b
 1406 1600 none
 1601 1602 start
-1603 1810 none
+1603 1604 none
+1605 1606 start
+1607 1607 none
+1608 1609 right
+1610 1610 none
+1611 1612 a
+1613 1810 none
 1811 1812 start
 1813 1900 a b right
 1901 1950 a left
