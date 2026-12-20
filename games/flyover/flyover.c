@@ -111,7 +111,10 @@
 #define PLAYER_HP       4     /* hull points per life (a life is lost at 0) */
 #define RAM_DMG         2     /* hull points a collision with a foe costs   */
 #define HIT_INVULN      60    /* invulnerable frames after a non-fatal hit  */
-#define SCROLL_V        2     /* ground scroll speed, px/frame, downward    */
+#define ALT_TOP         1000  /* starting altitude (stratosphere)           */
+#define ALT_GROUND      350   /* below this, shots/bombs hit ground objects */
+#define ALT_FADE        200   /* fade band above ALT_GROUND (350..550)      */
+#define DIST_STEP       2     /* px flown per flying frame (constant rate)  */
 #define GOBJ_MAX        10    /* ground objects alive at once               */
 #define GOBJ_SPACING    80    /* scroll px between ground-object slots      */
 
@@ -177,10 +180,11 @@ int tree_step = 0;            /* band rows between trees; 0 = none   */
 int n_boss = 0;               /* bosses faced this game              */
 int boss_hp = 0;              /* the live boss's hp; 0 = none        */
 int boss_max = 0;             /* hp it entered with — the bar's scale */
-/* altitude and the ground layer — the level sets the height: high
- * sections (sky, stratosphere) your shots hit planes only; low sections
- * (farmland, forest) they also hit what stands on the ground */
-int altitude = 0;             /* 0 high, 1 low                       */
+/* altitude and the ground layer — continuous dive from ALT_TOP down to
+ * 0 as a pure function of `dist`. `altitude` (0/1) flips at ALT_GROUND. */
+int dist = 0;                 /* px flown this game (constant-rate)  */
+int alt = ALT_TOP;            /* current altitude, ALT_TOP..0        */
+int altitude = 0;             /* 0 high, 1 low (alt < ALT_GROUND)    */
 int gkills = 0;               /* ground objects destroyed this game  */
 int n_gobj = 0;               /* ground objects spawned this game    */
 
@@ -188,6 +192,8 @@ int n_gobj = 0;               /* ground objects spawned this game    */
 static int fire_timer, invuln, spawn_timer, prev_pad, title_t;
 static int hit_t;             /* frames left of a non-fatal hit's feedback:
                                * fast flicker, red ring, edge flash       */
+static int alt_flash;         /* HUD flash frames on ALT_GROUND crossing  */
+static int gdetail;           /* 0 smooth slabs, 1 fade band, 2 full      */
 static int last_tap;          /* frame of the last B tap: the bomb's
                                * second-tap window (24 f)              */
 static int bomb_mark;         /* score at the last free bomb: every
@@ -230,9 +236,88 @@ static const unsigned char go_hp[GO_KINDS]  = { 3, 4 };
 static const int           go_pts[GO_KINDS] = { 150, 100 };
 static const unsigned char go_w[GO_KINDS]   = { 22, 30 };
 static const unsigned char go_h[GO_KINDS]   = { 22, 26 };
-/* per section: the altitude, the chance (%) a slot holds an object and
- * which kind the slot's hash picks (4 entries, chosen by hash bits) */
-static const unsigned char alt_tab[4]   = { 0, 1, 1, 0 };
+/* --- altitude profile and tables (card 11.7) ----------------------------- */
+/* Keyframes (dist, alt): linearly interpolated in integer math. Level
+ * flight = two keyframes with equal alt; last keyframe holds. */
+static const struct { unsigned short dist; short alt; } profile[] = {
+    {    0, 1000 },           /* stratosphere */
+    {  500,  740 },           /* enter sky */
+    { 1200,  520 },           /* enter fade band */
+    { 1800,  340 },           /* cross ALT_GROUND into farmland */
+    { 3000,  180 },           /* enter forest */
+    { 4200,    0 },           /* treetops (holds) */
+};
+#define PROFILE_N ((int)(sizeof(profile) / sizeof(profile[0])))
+
+static int alt_at(int d)
+{
+    int i;
+    if (d <= (int)profile[0].dist)
+        return profile[0].alt;
+    for (i = 1; i < PROFILE_N; i++) {
+        if (d <= (int)profile[i].dist) {
+            int d0 = profile[i - 1].dist, d1 = profile[i].dist;
+            int a0 = profile[i - 1].alt,  a1 = profile[i].alt;
+            return a0 + ((a1 - a0) * (d - d0)) / (d1 - d0);
+        }
+    }
+    return profile[PROFILE_N - 1].alt;
+}
+
+/* Biome band table on `alt`: first row with alt >= min_alt wins. */
+static const struct { short min_alt; unsigned char biome; } alt_biome_tab[] = {
+    { 750, 3 },               /* stratosphere */
+    { 450, 0 },               /* sky          */
+    { 200, 1 },               /* farmland     */
+    {   0, 2 },               /* forest       */
+};
+
+static int biome_of(int a)
+{
+    int i;
+    for (i = 0; i < 4; i++)
+        if (a >= alt_biome_tab[i].min_alt)
+            return alt_biome_tab[i].biome;
+    return 2;
+}
+
+/* Ground scroll speed rises as you descend (1 at top .. 3 at bottom).
+ * Rule: every ground-locked thing (scroll, clouds, gobjs) moves with
+ * scroll_v(alt); dist stays constant-rate so script timing never shifts. */
+static const struct { short min_alt; unsigned char step; } scroll_tab[] = {
+    { 650, 1 },
+    { 350, 2 },
+    {   0, 3 },
+};
+
+static int scroll_v(int a)
+{
+    int i;
+    for (i = 0; i < 3; i++)
+        if (a >= scroll_tab[i].min_alt)
+            return scroll_tab[i].step;
+    return 3;
+}
+
+/* Ground visibility fades in: 0 = smooth slabs above ALT_GROUND + ALT_FADE,
+ * 1 = fade band (seams + sparse trees), 2 = full detail below ALT_GROUND. */
+static const struct { short min_alt; unsigned char detail; } detail_tab[] = {
+    { ALT_GROUND + ALT_FADE, 0 },
+    { ALT_GROUND,            1 },
+    { 0,                     2 },
+};
+
+static int ground_detail(int a)
+{
+    int i;
+    for (i = 0; i < 3; i++)
+        if (a >= detail_tab[i].min_alt)
+            return detail_tab[i].detail;
+    return 2;
+}
+
+/* per section: the chance (%) a slot holds an object and which kind the
+ * slot's hash picks (4 entries, chosen by hash bits) */
 static const unsigned char go_chance[4] = { 0, 50, 65, 0 };
 static const unsigned char go_pick[4][4] = {
     { 0, 0, 0, 0 },           /* sky: none (high altitude)               */
@@ -697,14 +782,14 @@ static void spawn_gobj(void)
     n_gobj++;
 }
 
-static void gobjs_update(void)
+static void gobjs_update(int step)
 {
     int i;
     for (i = 0; i < GOBJ_MAX; i++) {
         struct gobj *g = &gobjs[i];
         if (g->st == 0)
             continue;
-        g->y += SCROLL_V;
+        g->y += step;
         if (g->y > SCREEN_H) {
             g->st = 0;
             continue;
@@ -1333,6 +1418,10 @@ static void start_game(void)
     boss_max = 0;
     gkills = 0;
     n_gobj = 0;
+    dist = 0;
+    alt = alt_at(0);
+    altitude = (alt < ALT_GROUND) ? 1 : 0;
+    alt_flash = 0;
     last_tap = -1000;               /* no bomb window carries over      */
     bomb_mark = 0;
     px = (SCREEN_W - PLAYER_W) / 2;
@@ -1350,21 +1439,24 @@ static void update(unsigned pad)
     int start = (pad & BTN_START) && !(prev_pad & BTN_START);
     int b_rel = !(pad & BTN_B) && (prev_pad & BTN_B);
     int b_held = (pad & BTN_B) != 0;
+    int prev_alt_gate = altitude;
+    int step;
     int i;
     prev_pad = pad;
     frame_no++;
 
-    /* the section is a pure function of the wave (card 11.3): waves
-     * 1-5 sky, 6-10 farmland, 11-15 forest, 16-20 stratosphere. The
-     * title (wave 0) computes to sky. Reload the look only on change. */
-    biome = ((wave - 1) / 5) & 3;
-    if (biome != applied) {
-        apply_biome(biome);
-        applied = biome;
-    }
-    altitude = alt_tab[biome];      /* the level sets the height */
-
     if (state != 1) {               /* title and game over drift on */
+        if (state == 0) {
+            dist = 0;
+            alt = alt_at(0);
+        }
+        biome = biome_of(alt);
+        if (biome != applied) {
+            apply_biome(biome);
+            applied = biome;
+        }
+        altitude = (alt < ALT_GROUND) ? 1 : 0;
+        gdetail = ground_detail(alt);
         if (state == 0) {
             scroll += 1;            /* the title's attract-mode drift */
             clouds_update(1);
@@ -1383,9 +1475,26 @@ static void update(unsigned pad)
         return;
     }
 
-    scroll += SCROLL_V;             /* the world rushes past beneath you */
-    clouds_update(SCROLL_V);
-    if (altitude && scroll % GOBJ_SPACING < SCROLL_V)
+    /* continuous dive: dist advances at constant rate so script timing
+     * never shifts; alt, biome, altitude, detail and scroll_v all derive */
+    dist += DIST_STEP;
+    alt = alt_at(dist);
+    biome = biome_of(alt);
+    if (biome != applied) {
+        apply_biome(biome);
+        applied = biome;
+    }
+    altitude = (alt < ALT_GROUND) ? 1 : 0;
+    if (altitude != prev_alt_gate)
+        alt_flash = 24;
+    else if (alt_flash > 0)
+        alt_flash--;
+    gdetail = ground_detail(alt);
+    step = scroll_v(alt);
+
+    scroll += step;                 /* every ground-locked layer uses step */
+    clouds_update(step);
+    if (altitude && scroll % GOBJ_SPACING < step)
         spawn_gobj();               /* one slot per GOBJ_SPACING px */
     if (invuln > 0)
         invuln--;
@@ -1442,7 +1551,7 @@ static void update(unsigned pad)
     }
 
     foes_update();
-    gobjs_update();
+    gobjs_update(step);
     shots_update();
     booms_update();
     drops_update();
@@ -1476,7 +1585,7 @@ static void draw_ground(void)
         int y = i * band_h + m;
         unsigned row = (unsigned)(q - i);
         unsigned br = row >> 1;                 /* the patch row */
-        if (!field_w) {                         /* stratosphere: smooth slabs */
+        if (!field_w || gdetail == 0) {         /* high / strat: smooth slabs */
             arcade1_rect(0, y, SCREEN_W, band_h, ground_col[hash(row >> 2) & 7]);
             continue;
         }
@@ -1504,13 +1613,15 @@ static void draw_ground(void)
 static void draw_trees(void)
 {
     int i, q = scroll / band_h, m = scroll % band_h;
-    if (!tree_step)
+    int eff_step;
+    if (!tree_step || gdetail == 0)
         return;
+    eff_step = (gdetail == 1) ? tree_step * 2 : tree_step;
     for (i = -1; i * band_h + m < SCREEN_H; i++) {
         int y = i * band_h + m;
         unsigned row = (unsigned)(q - i);
         unsigned x;
-        if (hash(row) % (unsigned)tree_step)
+        if (hash(row) % (unsigned)eff_step)
             continue;
         x = hash(row * 7u + 3u) % (unsigned)(SCREEN_W - TREE_W + 1);
         asset_sprite4(&tree_frames[0], (int)x, y, 0u);
@@ -1567,23 +1678,27 @@ static void draw_gobjs(void)
 
 static void draw_hud(void)
 {
+    unsigned alt_col = (alt_flash > 0 && ((alt_flash >> 2) & 1))
+                           ? c_title
+                           : (altitude ? c_warn : c_sub);
     arcade1_rect(0, 0, SCREEN_W, HUD_H, c_hud);
     text_draw(4, 4, "SCORE", 0xFFFFu);
-    text_u32(48, 4, (unsigned)score, 6, c_score);
-    text_draw(112, 4, "LIVES", 0xFFFFu);
-    text_u32(160, 4, (unsigned)lives, 1, c_lives);
-    text_draw(340, 4, "HP", 0xFFFFu);          /* the hull bar */
-    text_draw(436, 4, altitude ? "LOW" : "HIGH", altitude ? c_warn : c_sub);
+    text_u32(46, 4, (unsigned)score, 6, c_score);
+    text_draw(102, 4, "LIVES", 0xFFFFu);
+    text_u32(146, 4, (unsigned)lives, 1, c_lives);
+    text_draw(164, 4, "WAVE", 0xFFFFu);
+    text_u32(200, 4, (unsigned)wave, 2, c_score);
+    text_draw(226, 4, "BOMB", 0xFFFFu);
+    text_u32(262, 4, (unsigned)bombs, 2, c_score);
+    text_draw(288, 4, "HP", 0xFFFFu);          /* the hull bar */
     {
         int i;
         for (i = 0; i < PLAYER_HP; i++)
-            arcade1_rect(360 + i * 14, 4, 12, 8,
+            arcade1_rect(308 + i * 14, 4, 12, 8,
                          i < hp ? (hp == 1 ? c_warn : c_hp) : c_edge);
     }
-    text_draw(192, 4, "WAVE", 0xFFFFu);
-    text_u32(232, 4, (unsigned)wave, 2, c_score);
-    text_draw(264, 4, "BOMB", 0xFFFFu);
-    text_u32(304, 4, (unsigned)bombs, 2, c_score);
+    text_draw(408, 4, "ALT", 0xFFFFu);
+    text_u32(436, 4, (unsigned)alt, 4, alt_col);
     /* the boss's health bar while it lives, scaled to the hp it entered
      * with (boss_max) so the bar never rescales mid-fight */
     if (state == 1 && boss_hp > 0 && boss_max > 0) {

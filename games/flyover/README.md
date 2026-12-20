@@ -36,17 +36,32 @@ and slide toward your column, so a kill's reward is catchable by
 steering. An unhurt sentry drops S, a tank drops B, an ace drops P
 (bomb charge at full power), and every fifth kill pays out regardless.
 
-## Sections and the boss (card 11.3)
+## Descent, sections and the boss (cards 11.3, 11.7)
 
-The world is four sections, one per five waves — `biome = ((wave-1)/5)
-& 3`, a pure function of the wave, no timers:
+Altitude is a continuous dive from `ALT_TOP` (`1000`, stratosphere) down
+to `0` (treetops), linearly interpolated in integer math from the ROM
+`profile[]` table as a pure function of `dist` (advanced by a constant
+`DIST_STEP = 2` px/frame in flight so script timing never shifts):
 
-| biome | waves | ground / haze | density |
+- `biome` is a threshold lookup on `alt`: `>= 750` stratosphere (3),
+  `>= 450` sky (0), `>= 200` farmland (1), `< 200` forest (2).
+- `altitude` (`0` high, `1` low) flips at `ALT_GROUND = 350`. Below it,
+  ground objects spawn, turrets fire, and your shots/bombs hit them.
+  The HUD shows `ALT 0350` (flashing on crossing, red below `350`).
+- Ground detail fades in over `ALT_FADE = 200` (`550..350`): smooth slabs
+  above `550`, field seams + sparse trees in the fade band, full detail
+  below `350`.
+- Ground scroll speed `scroll_v(alt)` rises as you descend (`1` at
+  `>= 650`, `2` at `350..649`, `3` below `350`). **Rule:** every
+  ground-locked layer (`scroll`, `clouds_update`, `gobjs_update`) moves
+  with `scroll_v(alt)`.
+
+| biome | alt band | ground / haze | density |
 |---|---|---|---|
-| 0 sky | 1–5 | the shipped palette, blue-grey haze | bands 16, fields 96, 4 clouds, no trees |
-| 1 farmland | 6–10 | shipped palette warm-shifted (harvest), dust-gold haze | bands 12, fields 64, 3 clouds, trees every 4th band row |
-| 2 forest | 11–15 | `forest_00.png` canopy greens, canopy mist | bands 16, fields 96, 2 clouds, trees every 2nd band row |
-| 3 stratosphere | 16–20 | `sky_stratosphere.png`'s eight indigo slabs, no haze | bands 24, no fields, no clouds, no trees |
+| 3 stratosphere | 1000–750 | `sky_stratosphere.png`'s eight indigo slabs, no haze | bands 24, no fields, no clouds, no trees |
+| 0 sky | 749–450 | the shipped palette, blue-grey haze | bands 16, fields 96, 4 clouds, no trees |
+| 1 farmland | 449–200 | shipped palette warm-shifted (harvest), dust-gold haze | bands 12, fields 64, 3 clouds, trees every 4th band row |
+| 2 forest | 199–0 | `forest_00.png` canopy greens, canopy mist | bands 16, fields 96, 2 clouds, trees every 2nd band row |
 
 Every 10th wave (10, 20, …) spawns **the boss alone** instead of a
 fleet wave: `ship_072` at 94x96, hp `20+4*wave` (60 at wave 10), 2000
