@@ -238,6 +238,9 @@ static int clouds[CLOUD_N][3];              /* x, y, w */
 #define PATH_CROSS_R 3
 #define PATH_CROSS_L 4
 #define PATH_LOOP    5
+#define PATH_AMBUSH  6
+#define PATH_WEAVE   7
+#define PATH_COUNT   8
 
 struct foe  { int x, y, kind, hp, vx, vy, fire, t, hold, ay, path; };
 struct shot { int x, y, vx, vy, team, age, dmg; }; /* team 0 = yours, 1 = theirs */
@@ -812,15 +815,10 @@ static void fire_arc(struct foe *f)
     }
 }
 
-/* A turret's shot: one needle aimed at where you are now. */
+/* A turret's shot: 2-round aimed burst when low. */
 static void fire_ground(const struct gobj *g)
 {
-    int s, dx, dy, v;
-    for (s = 0; s < SH_MAX; s++)
-        if (shs[s].age < 0)
-            break;
-    if (s == SH_MAX)
-        return;
+    int b, dx, dy, v;
     dx = (px + PLAYER_W / 2) - (g->x + go_w[g->kind] / 2);
     dy = (py + PLAYER_H / 2) - (g->y + go_h[g->kind] / 2);
     if (dy < 24)
@@ -830,10 +828,57 @@ static void fire_ground(const struct gobj *g)
         v = NEEDLE_VY;
     if (v < -NEEDLE_VY)
         v = -NEEDLE_VY;
-    shs[s].x = g->x + go_w[g->kind] / 2 - 1;
-    shs[s].y = g->y + go_h[g->kind] - 2;
-    shs[s].vx = v;
-    shs[s].vy = NEEDLE_VY;
+    for (b = 0; b < 2; b++) {
+        int s;
+        for (s = 0; s < SH_MAX; s++)
+            if (shs[s].age < 0)
+                break;
+        if (s == SH_MAX)
+            return;
+        shs[s].x = g->x + go_w[g->kind] / 2 - 1;
+        shs[s].y = g->y + go_h[g->kind] - 2 - b * 10;
+        shs[s].vx = v;
+        shs[s].vy = NEEDLE_VY;
+        shs[s].team = 1;
+        shs[s].dmg = 1;
+        shs[s].age = 0;
+    }
+}
+
+/* Sniper column: fast 3-needle vertical line (vy = 6) after a long tell. */
+static void fire_sniper(struct foe *f)
+{
+    int b;
+    for (b = 0; b < 3; b++) {
+        int s;
+        for (s = 0; s < SH_MAX; s++)
+            if (shs[s].age < 0)
+                break;
+        if (s == SH_MAX)
+            return;
+        shs[s].x = f->x + foe_ref(f->kind)->w / 2 - 1;
+        shs[s].y = f->y + foe_ref(f->kind)->h - b * 10;
+        shs[s].vx = 0;
+        shs[s].vy = 6;
+        shs[s].team = 1;
+        shs[s].dmg = 1;
+        shs[s].age = 0;
+    }
+}
+
+/* Slow-drifting lane mine (vy = 1) dropped by ambush/weave foes. */
+static void fire_mine(struct foe *f)
+{
+    int s;
+    for (s = 0; s < SH_MAX; s++)
+        if (shs[s].age < 0)
+            break;
+    if (s == SH_MAX)
+        return;
+    shs[s].x = f->x + foe_ref(f->kind)->w / 2 - 1;
+    shs[s].y = f->y + foe_ref(f->kind)->h / 2;
+    shs[s].vx = 0;
+    shs[s].vy = 1;
     shs[s].team = 1;
     shs[s].dmg = 1;
     shs[s].age = 0;
@@ -1180,6 +1225,19 @@ static void piece_swarm(int cx, int count)
     }
 }
 
+static void piece_ambush(int cx, int count)
+{
+    int i;
+    if (count <= 0)
+        count = 3;
+    for (i = 0; i < count; i++) {
+        int x = cx + (i - count / 2) * 64;
+        if (x < 20) x = 20;
+        if (x > SCREEN_W - 56) x = SCREEN_W - 56;
+        spawn_foe_at(FOE_WEAVER, x, SCREEN_H + 8 + i * 24, PATH_AMBUSH, 0);
+    }
+}
+
 static void run_piece(int piece, int x, int b)
 {
     switch (piece) {
@@ -1193,6 +1251,7 @@ static void run_piece(int piece, int x, int b)
     case PIECE_COLUMN_G: piece_column_g(x, b); break;
     case PIECE_SILENCE:  piece_silence(x, b);  break;
     case PIECE_SWARM:    piece_swarm(x, b);    break;
+    case PIECE_AMBUSH:   piece_ambush(x, b);   break;
     default: break;
     }
 }
@@ -1280,6 +1339,47 @@ static void spawn_wave(void)
     }
 }
 
+/* Table-driven waypoint paths (dur frames, vx, vy), up to 4 segments. */
+struct path_seg { unsigned short dur; signed char vx, vy; };
+static const struct path_seg path_tab[PATH_COUNT][4] = {
+    { { 0, 0, 0 } },                                                  /* NONE    */
+    { { 60,  2, 1 }, { 999,  0, 2 } },                                /* SWEEP_R */
+    { { 60, -2, 1 }, { 999,  0, 2 } },                                /* SWEEP_L */
+    { { 90,  4, 0 }, { 999,  4, 2 } },                                /* CROSS_R */
+    { { 90, -4, 0 }, { 999, -4, 2 } },                                /* CROSS_L */
+    { { 45,  2, 2 }, {  45, -2, -2 }, { 999, 0, 2 } },                /* LOOP    */
+    { { 55,  0, -3 }, { 35,  1,  0 }, { 999, 0, -3 } },               /* AMBUSH  */
+    { { 36,  2, 1 }, {  36, -2,  1 }, {  36, 2, 1 }, { 999, -2, 2 } },/* WEAVE   */
+};
+
+static void path_step(struct foe *f)
+{
+    int i, acc = 0;
+    const struct path_seg *p = path_tab[f->path];
+    for (i = 0; i < 4 && p[i].dur > 0; i++) {
+        acc += p[i].dur;
+        if (f->t <= acc || i == 3 || p[i + 1].dur == 0) {
+            f->vx = p[i].vx;
+            f->vy = p[i].vy;
+            break;
+        }
+    }
+    if (f->path == PATH_SWEEP_R || f->path == PATH_SWEEP_L ||
+        f->path == PATH_WEAVE) {
+        if (--f->fire <= 0) {
+            f->fire = WEAVER_FIRE_MIN + arcade1_rand(60);
+            if (f->y > HUD_H)
+                fire_needle(f);
+        }
+    } else if (f->path == PATH_AMBUSH) {
+        if (--f->fire <= 0) {
+            f->fire = 48;
+            if (f->y > HUD_H && f->y < SCREEN_H - 20)
+                fire_mine(f);
+        }
+    }
+}
+
 static void foes_update(void)
 {
     int i;
@@ -1300,25 +1400,8 @@ static void foes_update(void)
                 f->vx = -1;
             }
         }
-        if (f->path == PATH_SWEEP_R || f->path == PATH_SWEEP_L) {
-            if (f->t < 60) {
-                f->vx = (f->path == PATH_SWEEP_R) ? 2 : -2;
-                f->vy = 1;
-            } else {
-                f->vx = 0;
-                f->vy = 2;
-            }
-            if (--f->fire <= 0) {
-                f->fire = WEAVER_FIRE_MIN + arcade1_rand(60);
-                if (f->y > HUD_H)
-                    fire_needle(f);
-            }
-        } else if (f->path == PATH_CROSS_R || f->path == PATH_CROSS_L) {
-            f->vx = (f->path == PATH_CROSS_R) ? 4 : -4;
-            f->vy = (f->t > 90) ? 2 : 0;
-        } else if (f->path == PATH_LOOP) {
-            f->vx = (f->t < 60) ? 2 : -2;
-            f->vy = (f->t >= 45 && f->t < 90) ? -2 : 2;
+        if (f->path != PATH_NONE && f->path < PATH_COUNT) {
+            path_step(f);
         } else switch (f->kind) {
         case FOE_BOSS:                    /* descend, patrol, fan of five */
             if (f->y < f->hold) {
@@ -1345,8 +1428,11 @@ static void foes_update(void)
             } else if (f->t < 300) {
                 f->vy = 0;
                 if (--f->fire <= 0) {
-                    f->fire = 70 + arcade1_rand(50);
-                    fire_aimed(f);
+                    f->fire = 75 + arcade1_rand(45);
+                    if (f->x < 120 || f->x > SCREEN_W - 140)
+                        fire_sniper(f);
+                    else
+                        fire_aimed(f);
                 }
             } else {
                 f->vy = 2 + wscale();
@@ -1395,7 +1481,8 @@ static void foes_update(void)
             f->y += f->ay / 100;
             f->ay %= 100;
         }
-        if (f->y > SCREEN_H || f->y < -160 ||
+        if ((f->y > SCREEN_H && f->path != PATH_AMBUSH) ||
+            f->y < -160 ||
             ((f->path == PATH_CROSS_R || f->path == PATH_CROSS_L) &&
              (f->x < -180 || f->x > SCREEN_W + 180))) {
             f->hp = 0;

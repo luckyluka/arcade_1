@@ -16,6 +16,7 @@ PIECE_NAMES = {
     "PIECE_COLUMN_G": 7,
     "PIECE_SILENCE": 8,
     "PIECE_SWARM": 9,
+    "PIECE_AMBUSH": 10,
 }
 
 # Approximate foe HP spawned by each piece (for 600-px intensity curve).
@@ -43,6 +44,9 @@ def piece_hp(piece, x, b):
         return 0
     if piece == "PIECE_SWARM":
         return b if b > 0 else 6
+    if piece == "PIECE_AMBUSH":
+        cnt = b if b > 0 else 3
+        return cnt * 2
     return 0
 
 

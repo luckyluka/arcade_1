@@ -30,7 +30,8 @@
 #define PIECE_COLUMN_G 7
 #define PIECE_SILENCE  8
 #define PIECE_SWARM    9
-#define PIECE_COUNT    10
+#define PIECE_AMBUSH   10
+#define PIECE_COUNT    11
 
 struct ev {
     unsigned short at;
@@ -72,6 +73,7 @@ static const struct ev level[] = {
     {  9200, EV_PIECE,  PIECE_RAIN,    380,  80 },
     { 10000, EV_PIECE,  PIECE_PINCER,   45,   3 },
     { 10600, EV_PIECE,  PIECE_SILENCE, 220,   3 },
+    { 10900, EV_PIECE,  PIECE_AMBUSH,  240,   3 },
 
     /* Ramp 3 (11400..14400) */
     { 11400, EV_BEAT,   0,   0,   0 },

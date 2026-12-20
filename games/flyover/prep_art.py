@@ -151,7 +151,7 @@ def scale(frames, target_h):
     return out
 
 
-def build_palette(frames, n=15):
+def build_palette(frames, n=15, min_count=1):
     """Farthest-first palette over the surviving pixels' RGB565 colours.
 
     Median cut starved the art's rare accents: the player ship's 13
@@ -179,6 +179,12 @@ def build_palette(frames, n=15):
     if not seen:
         return [(128, 128, 128)]
     cands = [(v[1], v[0]) for v in seen.values()]   # first-seen order
+    # Frequency floor (for soft-glow fx): skip single-pixel outliers unless
+    # too few colours remain.
+    if min_count > 1:
+        freq_cands = [t for t in cands if t[1] >= min_count]
+        if len(freq_cands) >= n:
+            cands = freq_cands
     if len(cands) <= n:
         return [c for c, _ in cands]
     chosen = [max(cands, key=lambda t: t[1])[0]]    # seed: most frequent
@@ -239,6 +245,24 @@ def pick_tree_window(src, size=96, step=16):
     return best
 
 
+def add_outline(frame, col=(16, 20, 32, 255)):
+    """Add a 1-px dark outline on transparent 4-neighbors of opaque pixels."""
+    w, h = frame.size
+    src = frame.load()
+    out = frame.copy()
+    dst = out.load()
+    for y in range(h):
+        for x in range(w):
+            if src[x, y][3] != 0:
+                continue
+            for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                nx, ny = x + dx, y + dy
+                if 0 <= nx < w and 0 <= ny < h and src[nx, ny][3] != 0:
+                    dst[x, y] = col
+                    break
+    return out
+
+
 def make_tree_frame(src, size=96):
     """A round canopy crown: the best window of forest_00, its keyed gaps
     cut out, then masked to a lumpy disc -- a tree reads as a circle from
@@ -276,12 +300,14 @@ def main():
             frames = split_strip(str(ROOT / src), frames_n)
             frames = [key_ship(f) if is_ship else key_fx(f) for f in frames]
         frames = scale(trim(frames), target_h)
+        if is_ship:
+            frames = [add_outline(f) for f in frames]
         w, h = frames[0].size
         strip = Image.new("RGBA", (w * frames_n, h))
         for i, f in enumerate(frames):
             strip.paste(f, (i * w, 0))
         strip.save(art_dir / ("%s.png" % name))
-        pal = build_palette(frames)
+        pal = build_palette(frames, min_count=2 if kind is None else 1)
         manifest["palettes"][name] = {
             "bank": BANKS[name],
             "colors": ["#%02X%02X%02X" % KEY] +
