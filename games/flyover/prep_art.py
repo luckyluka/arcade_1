@@ -35,18 +35,31 @@ ROOT = HERE.parent.parent                       # repo root
 KEY = (255, 0, 255)                             # colors[0]: never drawn
 
 # name, source (repo-relative), frames, target frame height, collision kind
+#
+# The six ships, chosen from the 100 cutouts for silhouette separation
+# (card 11.1): player 010 and foes 003/016 were the prototype's three;
+# sentry 060 is the wide red-striped gun platform, dart 045 the slim
+# needle (12x28 after scaling -- a small target, hence 200 points),
+# tank 052 the heavy multi-engine hull, ace 018 the green/gold rival
+# (42x40, the player's exact size).
 SPRITES = [
     ("player", "spritegen/out/ships/cutouts/ship_010.png", 1, 40, "ship"),
     ("foe_a",  "spritegen/out/ships/cutouts/ship_003.png", 1, 36, "ship"),
     ("foe_b",  "spritegen/out/ships/cutouts/ship_016.png", 1, 36, "ship"),
+    ("sentry", "spritegen/out/ships/cutouts/ship_060.png", 1, 36, "ship"),
+    ("dart",   "spritegen/out/ships/cutouts/ship_045.png", 1, 28, "ship"),
+    ("tank",   "spritegen/out/ships/cutouts/ship_052.png", 1, 48, "ship"),
+    ("ace",    "spritegen/out/ships/cutouts/ship_018.png", 1, 40, "ship"),
     ("bolt",   "spritegen/out/fx/projectiles/bolt_cyan_strip.png", 4, 20, "bolt"),
     ("needle", "spritegen/out/fx/projectiles/needle_red_strip.png", 4, 20, "needle"),
     ("boom_s", "spritegen/out/fx/explosion/boom_small_strip.png", 12, 32, None),
     ("boom_b", "spritegen/out/fx/explosion/boom_big_strip.png", 12, 64, None),
 ]
 
+# 16 banks total: 0..10 here, 11..15 free for cards 11.2+
 BANKS = {"player": 0, "foe_a": 1, "foe_b": 2, "bolt": 3,
-         "needle": 4, "boom_s": 5, "boom_b": 6}
+         "needle": 4, "boom_s": 5, "boom_b": 6,
+         "sentry": 7, "dart": 8, "tank": 9, "ace": 10}
 
 PROV_SHIP = {"tool": "agent-authored", "model": "stable-diffusion-v1-5 + lcm-lora",
              "prompt": "top-down sci-fi spaceship (spritegen owner batch)",

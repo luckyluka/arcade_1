@@ -64,6 +64,90 @@
     "#B1A3A6"
    ]
   },
+  "sentry": {
+   "bank": 7,
+   "colors": [
+    "#FF00FF",
+    "#6889A8",
+    "#EC352B",
+    "#EAE0F4",
+    "#D78880",
+    "#B1A2D1",
+    "#AB5762",
+    "#B765B5",
+    "#E0B1B0",
+    "#99828F",
+    "#7EAED0",
+    "#BFCBE1",
+    "#D94D4C",
+    "#5E6494",
+    "#B993A6",
+    "#7F677D"
+   ]
+  },
+  "dart": {
+   "bank": 8,
+   "colors": [
+    "#FF00FF",
+    "#55A4CF",
+    "#FFFFFF",
+    "#D67775",
+    "#553E67",
+    "#B4C3E8",
+    "#1B85CE",
+    "#436299",
+    "#E0B4BD",
+    "#CEE8FF",
+    "#74B9ED",
+    "#3A7DB7",
+    "#8EB2D7",
+    "#EBDAF4",
+    "#3793D2",
+    "#D1CEE3"
+   ]
+  },
+  "tank": {
+   "bank": 9,
+   "colors": [
+    "#FF00FF",
+    "#98ADC0",
+    "#241CE8",
+    "#A4642F",
+    "#415E84",
+    "#F9AB7B",
+    "#2E8CFF",
+    "#8D6496",
+    "#577FBE",
+    "#D1D3CA",
+    "#245FB5",
+    "#ED8558",
+    "#997BC3",
+    "#749EA1",
+    "#6955AF",
+    "#C3A9B7"
+   ]
+  },
+  "ace": {
+   "bank": 10,
+   "colors": [
+    "#FF00FF",
+    "#91A696",
+    "#EB5228",
+    "#595B71",
+    "#C07968",
+    "#826795",
+    "#AF5D3C",
+    "#B2B8B2",
+    "#908C71",
+    "#708887",
+    "#6EA29F",
+    "#888CA9",
+    "#9E6055",
+    "#C96C3A",
+    "#837475",
+    "#ACA79E"
+   ]
+  },
   "bolt": {
    "bank": 3,
    "colors": [
@@ -208,6 +292,86 @@
     9,
     18,
     18
+   ]
+  },
+  {
+   "name": "sentry",
+   "file": "art/sentry.png",
+   "palette": "sentry",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "agent-authored",
+    "model": "stable-diffusion-v1-5 + lcm-lora",
+    "prompt": "top-down sci-fi spaceship (spritegen owner batch)",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    5,
+    9,
+    12,
+    18
+   ]
+  },
+  {
+   "name": "dart",
+   "file": "art/dart.png",
+   "palette": "dart",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "agent-authored",
+    "model": "stable-diffusion-v1-5 + lcm-lora",
+    "prompt": "top-down sci-fi spaceship (spritegen owner batch)",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    3,
+    7,
+    6,
+    14
+   ]
+  },
+  {
+   "name": "tank",
+   "file": "art/tank.png",
+   "palette": "tank",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "agent-authored",
+    "model": "stable-diffusion-v1-5 + lcm-lora",
+    "prompt": "top-down sci-fi spaceship (spritegen owner batch)",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    8,
+    12,
+    16,
+    24
+   ]
+  },
+  {
+   "name": "ace",
+   "file": "art/ace.png",
+   "palette": "ace",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "agent-authored",
+    "model": "stable-diffusion-v1-5 + lcm-lora",
+    "prompt": "top-down sci-fi spaceship (spritegen owner batch)",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    10,
+    10,
+    22,
+    20
    ]
   },
   {

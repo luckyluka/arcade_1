@@ -32,6 +32,14 @@ Every sprite is spritegen output compiled by arc1-assetc:
 | needle | `.../needle_red_strip.png` | 2x20 x4 | 4 |
 | boom_s | `spritegen/out/fx/explosion/boom_small_strip.png` | 32x32 x12 | 5 |
 | boom_b | `.../boom_big_strip.png` | 64x64 x12 | 6 |
+| sentry | `.../ship_060.png` | 22x36 | 7 |
+| dart | `.../ship_045.png` | 12x28 | 8 |
+| tank | `.../ship_052.png` | 32x48 | 9 |
+| ace | `.../ship_018.png` | 42x40 | 10 |
+
+The fleet's six kinds map to ships by silhouette separation (card 11.1):
+diver = foe_a, weaver = foe_b, plus the four above. Banks 11–15 are
+free for later cards.
 
 `prep_art.py` regenerates `art/*.png` + `assets.json` from those sources
 (keys the cutouts, trims to the union content box, scales to height,

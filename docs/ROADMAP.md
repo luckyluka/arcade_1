@@ -34,9 +34,12 @@ What it lacks is variety, decisions, a payoff, and a shell.
   The demo must still run to completion.
 - **Art** only via `prep_art.py` + `archive/tools/arc1_assetc.py` into the
   generated `assets.h` (never hand-edit `assets.h`). Every new sprite
-  costs ROM and palette: the 16 banks are 0–6 in use today.
+  costs ROM and palette: the 16 banks are 0–6 in use at the wave's
+  start (0–10 after card 11.1).
 - **Budgets are measured, not guessed.** Baseline at the end of the cloud
-  fix (frame 600 of the demo): `ROM_USED 40524/262144`,
+  fix, measured by `arcade1 inspect` (600 inputless frames — the title
+  screen, not gameplay; `test`/`inspect` run without input):
+  `ROM_USED 40524/262144`,
   `VIDEO_PIXELS_WRITTEN 292020` (≈2.25 screens/frame — the binding
   budget, `docs/DEVICE_BUDGET.md`), `INSTRET_MAX 5656` of the 1 000 000
   cap, `STRAY 0`, `VIDEO_OOB_DRAWS 0`, `VIDEO_COLOR_TRUNC 0`. Each card
