@@ -25,6 +25,20 @@ so `start_game()` resets it to `12345u` directly and title/select cloud
 placement uses a hash of `title_t` instead of `arcade1_rand()`. Lingering
 on title or select never shifts wave positions.
 
+## Chain scoring (card 11.9)
+
+All score flows through `score_add(pts, chain_add)` (`raw_score` drives
+the every-3000 free bomb so multipliers do not flood bombs):
+
+- Air kills add `+1` to `chain`, ground kills add `+2`, and bomb /
+  boss-shockwave clears are capped at `CLEAR_CHAIN_CAP = 3` total.
+- `chain_t` resets to `CHAIN_T = 120` frames (2 s) on each kill; when it
+  hits 0, `chain` resets to `0` and `mult` to `1`.
+- `mult` scales `1..8` at `chain` thresholds `{0, 2, 5, 9, 14, 20, 27, 35}`.
+- A non-fatal hull hit halves `chain`; losing a life zeroes it.
+- The HUD displays `x<mult>` next to `SCORE` with a 2 px decay bar
+  underneath, flashing on a new `best_chain`.
+
 ## Controls and mechanics
 
 | input | effect |

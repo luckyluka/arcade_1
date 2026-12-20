@@ -111,6 +111,8 @@
 #define PLAYER_HP       4     /* hull points per life (a life is lost at 0) */
 #define RAM_DMG         2     /* hull points a collision with a foe costs   */
 #define HIT_INVULN      60    /* invulnerable frames after a non-fatal hit  */
+#define CHAIN_T         120   /* frames before kill chain breaks (2 s)      */
+#define CLEAR_CHAIN_CAP 3     /* max chain steps from one bomb / shockwave  */
 #define ALT_TOP         1000  /* starting altitude (stratosphere)           */
 #define ALT_GROUND      350   /* below this, shots/bombs hit ground objects */
 #define ALT_FADE        200   /* fade band above ALT_GROUND (350..550)      */
@@ -188,6 +190,11 @@ int alt = ALT_TOP;            /* current altitude, ALT_TOP..0        */
 int altitude = 0;             /* 0 high, 1 low (alt < ALT_GROUND)    */
 int gkills = 0;               /* ground objects destroyed this game  */
 int n_gobj = 0;               /* ground objects spawned this game    */
+/* chain scoring (card 11.9) */
+int chain = 0;                /* kills in the current streak         */
+int mult = 1;                 /* score multiplier, 1..8              */
+int chain_t = 0;              /* frames left before streak breaks    */
+int best_chain = 0;           /* highest chain reached this game     */
 
 /* --- internal state ------------------------------------------------------ */
 static int fire_timer, invuln, spawn_timer, prev_pad, title_t;
@@ -196,6 +203,10 @@ static int hit_t;             /* frames left of a non-fatal hit's feedback:
 static int alt_flash;         /* HUD flash frames on ALT_GROUND crossing  */
 static int gdetail;           /* 0 smooth slabs, 1 fade band, 2 full      */
 static int px_fp, py_fp;      /* 4.4 fixed-point player position          */
+static int raw_score;         /* unmultiplied score for free-bomb pacing  */
+static int chain_flash;       /* HUD flash frames on new best_chain       */
+static int in_clear;          /* 1 during bomb / boss_shockwave           */
+static int clear_chain_left;  /* remaining chain steps in this clear      */
 static int last_tap;          /* frame of the last B tap: the bomb's
                                * second-tap window (24 f)              */
 static int bomb_mark;         /* score at the last free bomb: every
@@ -861,8 +872,46 @@ static void gobjs_update(int step)
 
 static void spawn_boom(int x, int y, int big);
 
+/* --- chain scoring (card 11.9) ------------------------------------------- */
+static const unsigned char chain_min[8] = { 0, 2, 5, 9, 14, 20, 27, 35 };
+
+static int chain_mult(int c)
+{
+    int i;
+    for (i = 7; i > 0; i--)
+        if (c >= chain_min[i])
+            return i + 1;
+    return 1;
+}
+
+/* One door for score: every point awarded in the game passes through here
+ * (multiplied by `mult`, extending `chain` on kills). `raw_score` tracks
+ * unmultiplied points for the free-bomb threshold. */
+static void score_add(int pts, int chain_add)
+{
+    raw_score += pts;
+    score += pts * mult;
+    if (chain_add > 0) {
+        if (in_clear) {
+            if (chain_add > clear_chain_left)
+                chain_add = clear_chain_left;
+            clear_chain_left -= chain_add;
+        }
+        if (chain_add > 0) {
+            chain += chain_add;
+            chain_t = CHAIN_T;
+            mult = chain_mult(chain);
+            if (chain > best_chain) {
+                best_chain = chain;
+                chain_flash = 16;
+            }
+        }
+    }
+}
+
 /* One hit on a ground object: hp, and at 0 it becomes rubble — score,
- * a blast, and the wreck scrolls away with the ground. */
+ * a blast, and the wreck scrolls away with the ground. Ground kills
+ * count +2 toward the chain so low flight is worth the risk. */
 static void damage_gobj(struct gobj *g, int dmg)
 {
     g->hp -= dmg;
@@ -871,7 +920,7 @@ static void damage_gobj(struct gobj *g, int dmg)
     g->hp = 0;
     g->st = 2;
     gkills++;
-    score += go_pts[g->kind];
+    score_add(go_pts[g->kind], 2);
     spawn_boom(g->x + go_w[g->kind] / 2 - (g->kind == GO_BUILDING ? 32 : 16),
                g->y + go_h[g->kind] / 2 - (g->kind == GO_BUILDING ? 32 : 16),
                g->kind == GO_BUILDING);
@@ -1171,9 +1220,12 @@ static void boss_shockwave(void)
     for (i = 0; i < SH_MAX; i++)
         if (shs[i].age >= 0 && shs[i].team == 1)
             shs[i].age = -1;
+    in_clear = 1;
+    clear_chain_left = CLEAR_CHAIN_CAP;
     for (i = 0; i < FOE_MAX; i++)
         if (foes[i].hp > 0)
             damage_foe(&foes[i], 99);
+    in_clear = 0;
     if (spawn_timer < BOSS_RELIEF_T)
         spawn_timer = BOSS_RELIEF_T;
     if (invuln < BOSS_RELIEF_INV)
@@ -1192,7 +1244,7 @@ static void damage_foe(struct foe *f, int dmg)
     f->hp = 0;
     enemies--;
     kills++;
-    score += foe_pts[f->kind];
+    score_add(foe_pts[f->kind], 1);
     /* the boss goes down in the big blast, the fleet in the small one */
     spawn_boom(f->x + eref->w / 2 - 16, f->y + eref->h / 2 - 16,
                f->kind == FOE_BOSS);
@@ -1260,6 +1312,8 @@ static void use_bomb(void)
     for (i = 0; i < SH_MAX; i++)
         if (shs[i].age >= 0 && shs[i].team == 1)
             shs[i].age = -1;
+    in_clear = 1;
+    clear_chain_left = CLEAR_CHAIN_CAP;
     for (i = 0; i < FOE_MAX; i++)
         if (foes[i].hp > 0)
             damage_foe(&foes[i], sd->bomb_dmg);
@@ -1267,6 +1321,7 @@ static void use_bomb(void)
         for (i = 0; i < GOBJ_MAX; i++)
             if (gobjs[i].st == 1)
                 damage_gobj(&gobjs[i], 4);
+    in_clear = 0;
     spawn_boom(px + PLAYER_W / 2 - 32, py + PLAYER_H / 2 - 32, 1);
     sfx(1400, 120, 30);
 }
@@ -1278,12 +1333,19 @@ static void player_hit(int dmg)
 {
     hits_taken++;
     hp -= dmg;
-    if (hp > 0) {                    /* a scratch: no blast, its own look */
+    if (hp > 0) {                    /* a scratch: halves the chain */
+        chain /= 2;
+        mult = chain_mult(chain);
+        if (chain == 0)
+            chain_t = 0;
         invuln = HIT_INVULN;
         hit_t = HIT_INVULN;
         sfx(500, 200, 14);
         return;
     }
+    chain = 0;                       /* lost life: zeroes the chain */
+    mult = 1;
+    chain_t = 0;
     hit_t = 0;
     lives--;
     spawn_boom(px + PLAYER_W / 2 - 32, py + PLAYER_H / 2 - 32, 1);
@@ -1462,6 +1524,13 @@ static void start_game(void)
      * shifts wave positions or drops. */
     arcade1_rng_state = 12345u;
     score = 0;
+    raw_score = 0;
+    chain = 0;
+    mult = 1;
+    chain_t = 0;
+    best_chain = 0;
+    chain_flash = 0;
+    in_clear = 0;
     lives = 3;
     hp = sd->hull;
     hit_t = 0;
@@ -1650,8 +1719,16 @@ static void update(unsigned pad)
     for (i = 0; i < FOE_MAX; i++)
         if (foes[i].hp > 0 && foes[i].kind == FOE_BOSS)
             boss_hp = foes[i].hp;
-    /* every 3000 points refills the bomb store */
-    while (score - bomb_mark >= 3000) {
+    if (chain_t > 0) {
+        if (--chain_t == 0) {
+            chain = 0;
+            mult = 1;
+        }
+    }
+    if (chain_flash > 0)
+        chain_flash--;
+    /* every 3000 raw points refills the bomb store */
+    while (raw_score - bomb_mark >= 3000) {
         bombs++;
         bomb_mark += 3000;
     }
@@ -1769,20 +1846,30 @@ static void draw_hud(void)
     unsigned alt_col = (alt_flash > 0 && ((alt_flash >> 2) & 1))
                            ? c_title
                            : (altitude ? c_warn : c_sub);
+    unsigned mul_col = (chain_flash > 0 && ((chain_flash >> 2) & 1))
+                           ? 0xFFFFu
+                           : (mult > 1 ? c_score : c_sub);
     arcade1_rect(0, 0, SCREEN_W, HUD_H, c_hud);
     text_draw(4, 4, "SCORE", 0xFFFFu);
     text_u32(46, 4, (unsigned)score, 6, c_score);
-    text_draw(102, 4, "LIVES", 0xFFFFu);
-    text_u32(146, 4, (unsigned)lives, 1, c_lives);
-    text_draw(164, 4, "WAVE", 0xFFFFu);
-    text_u32(200, 4, (unsigned)wave, 2, c_score);
-    text_draw(226, 4, "BOMB", 0xFFFFu);
-    text_u32(262, 4, (unsigned)bombs, 2, c_score);
-    text_draw(288, 4, "HP", 0xFFFFu);          /* the hull bar */
+    text_draw(96, 4, "x", mul_col);
+    text_u32(104, 4, (unsigned)mult, 1, mul_col);
+    if (chain > 0) {
+        int cw = (chain_t * 66) / CHAIN_T;
+        arcade1_rect(46, 13, 66, 2, c_edge);
+        arcade1_rect(46, 13, cw, 2, chain_t < 30 ? c_warn : c_score);
+    }
+    text_draw(118, 4, "LIVES", 0xFFFFu);
+    text_u32(162, 4, (unsigned)lives, 1, c_lives);
+    text_draw(178, 4, "WAVE", 0xFFFFu);
+    text_u32(214, 4, (unsigned)wave, 2, c_score);
+    text_draw(238, 4, "BOMB", 0xFFFFu);
+    text_u32(274, 4, (unsigned)bombs, 2, c_score);
+    text_draw(298, 4, "HP", 0xFFFFu);          /* the hull bar */
     {
         int i;
         for (i = 0; i < sd->hull; i++)
-            arcade1_rect(308 + i * 12, 4, 10, 8,
+            arcade1_rect(318 + i * 12, 4, 10, 8,
                          i < hp ? (hp == 1 ? c_warn : c_hp) : c_edge);
     }
     text_draw(408, 4, "ALT", 0xFFFFu);
