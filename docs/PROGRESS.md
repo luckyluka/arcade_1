@@ -21,30 +21,28 @@ condensed current view.
 | Wave 9 | freeze-readiness dossier | NOT STARTED |
 | Wave 10 | ARCADE-1 on FPGA (RTL + board) | NOT STARTED |
 
-## Shipped games (the regression)
+## Shipped games
 
-**17 committed ROMs** (`tests/roms/*.arc1`) and **18 golden session files**
-(`tests/golden/*.txt`): Breakout, Tetris, Platformer, Asteroid Run,
-Flappy, Petal Blade (+ the rig variant), TEMPEST (`shmup.c`), Brickstorm,
-Sky Descent, Neon Tap, m29game, plus the demo/example sessions (pong,
-snake, colour, scroll, conditions).
-
-A golden is the game's observable behaviour: per-frame hashes of a
-scripted session. They change only when a game's behaviour changes —
-deliberately, in the commit that says why.
+Active development is in `games/` (currently `games/flyover/`). The
+earlier **17 committed ROMs** (`tests/roms/*.arc1`) and **18 golden
+session files** (`tests/golden/*.txt`) — Breakout, Tetris, Platformer,
+Asteroid Run, Flappy, Petal Blade, TEMPEST, Brickstorm, Sky Descent, Neon
+Tap, m29game, and demo sessions — were retired into `archive/` when the
+repo moved to the `games/`-only workflow ([../AGENTS.md](../AGENTS.md)).
 
 ## Verification
 
 ```
-make              # build arcade1_libretro.so (desktop, x86-64 Linux)
-make android      # cross-build the same core for Android (NDK)
-make check        # every test target + the golden regression
-make test-<name>  # one target
+make                  # build arcade1_libretro.so (desktop, x86-64 Linux)
+make android          # cross-build the same core for Android (NDK)
+make cli              # build build/arcade1
+make verify G=flyover # lint + rv32im warnings + 600-frame smoke + determinism
 ```
 
-All builds use `-Wall -Wextra` and must stay warning-free.
+All builds use `-Wall -Wextra` (`-Wpedantic` for guest code) and must
+stay warning-free.
 
-### `make check` wall time
+### Historical `make check` wall time (retired suite)
 
 **Budget: 500 s** (owner's decision 2026-10-26; raised from 300 s, before
 that 120 s). If a new test would push the total over, **report it before

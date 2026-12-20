@@ -25,37 +25,35 @@ a first-class subsystem under [arcforge/](arcforge/README.md), with its own
 ```sh
 make                 # build arcade1_libretro.so (desktop x86-64 Linux)
 make android         # cross-build the same core for Android (NDK)
-make build/arcade1   # build the headless CLI (run/build/test/golden/…)
+make cli             # build build/arcade1 (run/build/test/capture/inspect/info)
 
-retroarch -L ./arcade1_libretro.so tests/roms/breakout.arc1   # play
-./build/arcade1 run tests/roms/breakout.arc1 --frames 600     # headless
-
-make check           # the whole regression (every test + the goldens)
-make test-<name>     # one target
+make game G=flyover     # build games/flyover/flyover.arc1
+make live G=flyover     # play in an SDL3 window
+make verify G=flyover   # lint + -Wall/-Wextra/-Wpedantic + smoke + determinism
 ```
 
-`make check` has a **500 s budget** and must stay warning-free — see
-[docs/PROGRESS.md](docs/PROGRESS.md) for recent wall times.
+See [AGENTS.md](AGENTS.md) for the current `games/`-only workflow (the old
+`make check` suite was retired into `archive/`).
 
 ## Build a game
 
 Start at [docs/GAME_DEV_GUIDE.md](docs/GAME_DEV_GUIDE.md): write a
-freestanding C guest (`#include "arcade1.h"`, `main()` + frame loop),
-`arcade1 build game.c game.arc1`, then script a session and golden-lock
-it. The guest API is [docs/CHEATSHEET.md](docs/CHEATSHEET.md); the CLI is
-[docs/SDK.md](docs/SDK.md). Art assets go through
-[art/README.md](art/README.md) (and ArcForge for the bounded vocabulary).
+freestanding C guest under `games/<name>/` (`#include "arcade1.h"`,
+`main()` + frame loop), `build/arcade1 build game.c game.arc1`, then
+script a session and lock it with `make verify G=<name>`. The guest API
+is [docs/CHEATSHEET.md](docs/CHEATSHEET.md); the CLI is
+[docs/SDK.md](docs/SDK.md). Art assets go through `spritegen/` (and
+`arcforge/` for the bounded vocabulary).
 
 ## Where things live
 
 | path | what |
 |---|---|
+| `games/` | the games — currently `games/flyover/` |
+| `spritegen/` | the art pipeline (`out/`, `silhouettes/`, prep scripts) |
 | `src/` | the machine (`arcade1/`) + the Libretro adapter (`libretro/`) |
-| `programs/` | the guests (games, demos) + the guest SDK headers |
-| `tools/` | the `arcade1` CLI sources, the asset compiler, art generators |
-| `tests/` | the suite; the regression lives in `tests/golden/` + `tests/roms/` |
 | `arcforge/` | ArcForge: spec, reference compiler, registry, its own docs |
-| `art/` | the procedural art pipeline (library, rig, QA) |
+| `archive/` | retired `tests/`, `tools/`, `programs/`, `art/` (tracked minimal CLI/SDK only) |
 | `docs/` | current documentation (below) |
 
 ## Documentation map

@@ -1,11 +1,9 @@
 # ARCADE-1 — build the Libretro core, the Android cores, and the games.
 #
 # Scope (AGENTS.md): we make games in games/. The old suite — tests/,
-# tools/, programs/ — is retired into archive/, so nothing here points at
-# it except the CLI rules below, which read archive/tools/ and
-# archive/programs/ (archive/ is local-only and gitignored: a fresh
-# checkout can build the core and the games only if build/arcade1 is
-# already there, or if archive/ has been restored beside it).
+# tools/, programs/ — is retired into archive/ (gitignored, except the
+# minimal CLI/SDK toolchain files in archive/ that .gitignore keeps
+# tracked so a fresh clone can run `make cli` and build games).
 #
 #   make                     -> arcade1_libretro.so (desktop core)
 #   make android             -> both Android cores
@@ -134,6 +132,9 @@ cli: $(CLI_BIN)
 # G names a directory under games/ with a matching <G>.c. `verify` is the
 # per-game gate AGENTS.md prescribes — it replaces the retired `make check`.
 G        ?= flyover
+GUEST_CC ?= riscv64-unknown-elf-gcc
+GUEST_CFLAGS := -march=rv32im -mabi=ilp32 -Os -ffreestanding -nostdlib \
+                -nostartfiles -msmall-data-limit=0 -Wall -Wextra -Wpedantic
 GAME_DIR := games/$(G)
 GAME_SRC := $(GAME_DIR)/$(G).c
 GAME_ARC := $(GAME_DIR)/$(G).arc1
@@ -158,7 +159,7 @@ live: $(CLI_BIN)
 
 verify: $(CLI_BIN)
 	@if [ -f $(GAME_DIR)/level_lint.py ]; then python3 $(GAME_DIR)/level_lint.py $(GAME_DIR)/level.h; fi
-	$(CC) $(CFLAGS) -Wpedantic -fsyntax-only -Iarchive/programs \
+	$(GUEST_CC) $(GUEST_CFLAGS) -fsyntax-only -Iarchive/programs \
 	    -I$(GAME_DIR) $(GAME_SRC)
 	$(CLI_BIN) build $(GAME_SRC) $(GAME_ARC)
 	$(CLI_BIN) test $(GAME_ARC) > $(TESTDIR)/$(G).smoke
