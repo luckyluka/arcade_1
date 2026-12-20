@@ -21,6 +21,22 @@
  * LCG. A gun foe marks itself (a red bar under the hull) for the last
  * 0.4 s before it shoots: the readable tell.
  *
+ * Difficulty knobs (the DIFFICULTY block below): a slow opening — the
+ * first wave arrives after 3 s, the gap between waves starts at ~4 s
+ * and shrinks every wave down to a floor, foes fall at a per-kind
+ * percent of their speed (foe_speed_pct) and slower still in waves 1-2,
+ * and needles fall at 2 px/frame instead of 3. Everything
+ * there is a plain #define; change the numbers, not the logic.
+ *
+ * Hull: each life has PLAYER_HP hull points (the bar in the HUD). A
+ * needle costs 1, ramming a foe costs RAM_DMG; a shield still eats any
+ * one hit whole. At 0 hp a life is lost and the hull refills. *
+ * Altitude and the ground: the level sets the ship's height. Sky and
+ * stratosphere are high — your shots hit planes only. Farmland and forest
+ * are low (the HUD says LOW): the ground scrolls down, turrets and
+ * barns stand on it, and your shots (and a bomb, harder) hit them too.
+ * A destroyed one leaves rubble that scrolls away with the ground.
+ *
  * Weapons and pickups (card 11.2):
  *   A      normal volley — 2..5 bolts, the spread grows with `power`
  *   B hold charge 0.5 s; release fires one heavy bolt (2 hp, long cd)
@@ -39,7 +55,10 @@
  * (indigo, no clouds, no fields). Every 10th wave spawns the boss alone
  * instead of the fleet: hp 20+4*wave, descends to a hover line, patrols
  * and fans five needles through the same tell bar every gun foe shows;
- * 2000 points. The look (ground, haze, band/field/cloud/tree density)
+ * 2000 points. Killing it detonates a shockwave: every enemy needle
+ * and every foe still alive is destroyed (with score and drops), then
+ * the spawn clock and a short invulnerability give a breather. No fleet
+ * spawns while a boss lives. The look (ground, haze, band/field/cloud/tree density)
  * is a table lookup on `biome` — no timers, no dice beyond the LCG.
  *
  * Freestanding C for RV32IM: no libc, 32-bit arithmetic only, and fully
@@ -49,7 +68,7 @@
  * file-scope globals below, read by name with --vars).
  *
  *   arcade1 run flyover.arc1 --input demo_input.txt \
- *       --vars state,score,lives,kills,wave,biome,n_boss,boss_hp
+ *       --vars state,score,lives,hp,kills,wave,biome,n_boss,boss_hp
  *
  * States: 0 = the title, 1 = flying, 2 = game over. START begins and
  * restarts.
@@ -73,6 +92,28 @@
 #define BTN_A      0x10u
 #define BTN_B      0x20u
 #define BTN_START  0x40u
+
+/* --- DIFFICULTY ----------------------------------------------------------
+ * The one place to make the game easier or harder. All values are frames
+ * (60 = 1 s) or px/frame. "was" is the value before the slow-start pass. */
+#define FIRST_WAVE_T    180   /* frames before wave 1 arrives (was 90)      */
+#define SPAWN_START     260   /* base gap between waves (was 140)           */
+#define SPAWN_STEP      12    /* the gap shrinks this much per wave         */
+#define SPAWN_MIN       100   /* ...but never below this (was 92)           */
+#define EASY_WAVES      3     /* waves below this are extra slow...         */
+#define EASY_PCT        60    /* ...at this % of the speeds below           */
+#define FIRST_SHOT_MIN  70    /* a gun foe's first shot, min delay (was 40) */
+#define WEAVER_FIRE_MIN 90    /* weaver reload, min (was 60)                */
+#define NEEDLE_VY       2     /* enemy needle fall speed (was 3)            */
+#define ACE_BOLT_VY     4     /* the ace's twin bolts (was 5)               */
+#define BOSS_RELIEF_T   150   /* min spawn pause after a boss kill (2.5 s)  */
+#define BOSS_RELIEF_INV 60    /* invulnerable frames after a boss kill      */
+#define PLAYER_HP       4     /* hull points per life (a life is lost at 0) */
+#define RAM_DMG         2     /* hull points a collision with a foe costs   */
+#define HIT_INVULN      60    /* invulnerable frames after a non-fatal hit  */
+#define SCROLL_V        2     /* ground scroll speed, px/frame, downward    */
+#define GOBJ_MAX        10    /* ground objects alive at once               */
+#define GOBJ_SPACING    80    /* scroll px between ground-object slots      */
 
 /* --- pools --------------------------------------------------------------- */
 #define FOE_MAX   16
@@ -106,6 +147,7 @@
 int state = 0;                /* 0 title, 1 flying, 2 game over */
 int score = 0;
 int lives = 3;
+int hp = PLAYER_HP;           /* hull points left on this life       */
 int px = 219, py = 222;       /* the player's top-left */
 int kills = 0;
 int wave = 0;
@@ -135,9 +177,17 @@ int tree_step = 0;            /* band rows between trees; 0 = none   */
 int n_boss = 0;               /* bosses faced this game              */
 int boss_hp = 0;              /* the live boss's hp; 0 = none        */
 int boss_max = 0;             /* hp it entered with — the bar's scale */
+/* altitude and the ground layer — the level sets the height: high
+ * sections (sky, stratosphere) your shots hit planes only; low sections
+ * (farmland, forest) they also hit what stands on the ground */
+int altitude = 0;             /* 0 high, 1 low                       */
+int gkills = 0;               /* ground objects destroyed this game  */
+int n_gobj = 0;               /* ground objects spawned this game    */
 
 /* --- internal state ------------------------------------------------------ */
 static int fire_timer, invuln, spawn_timer, prev_pad, title_t;
+static int hit_t;             /* frames left of a non-fatal hit's feedback:
+                               * fast flicker, red ring, edge flash       */
 static int last_tap;          /* frame of the last B tap: the bomb's
                                * second-tap window (24 f)              */
 static int bomb_mark;         /* score at the last free bomb: every
@@ -146,6 +196,9 @@ static int applied = -1;      /* biome whose table is loaded; -1 = none */
 static int snd_timer, snd_len, snd_f0, snd_f1;
 static unsigned c_hud, c_score, c_lives, c_panel, c_edge, c_title, c_sub;
 static unsigned c_warn;        /* the pre-shot tell's red bar            */
+static unsigned c_hp;          /* the hull bar's filled segments         */
+static unsigned c_go[6];       /* ground objects: dark, steel, wall, roof,
+                                * rubble, window                         */
 static unsigned c_shield;      /* the ring round a buffered hull         */
 static unsigned c_haze[3];     /* the cloud's crown, body and shadow        */
 static unsigned ground_col[8];
@@ -154,7 +207,7 @@ static int clouds[CLOUD_N][3];              /* x, y, w */
 /* t = frames alive (the dart's strafe rhythm, the sentry's shift timer);
  * hold = the sentry's hover line, y. Both set for every kind so spawn
  * needs no branching beyond the movement table. */
-struct foe  { int x, y, kind, hp, vx, vy, fire, t, hold; };
+struct foe  { int x, y, kind, hp, vx, vy, fire, t, hold, ay; };
 struct shot { int x, y, vx, vy, team, age, dmg; }; /* team 0 = yours, 1 = theirs */
 struct boom { int x, y, big, age; };          /* age < 0 = free */
 struct drop { int x, y, kind, age; };         /* age < 0 = free  */
@@ -163,11 +216,45 @@ static struct shot shs[SH_MAX];
 static struct boom booms[BOOM_MAX];
 static struct drop drops[PICK_MAX];
 
+/* --- the ground layer ----------------------------------------------------- */
+/* Things that stand on the ground and scroll with it. st: 0 free, 1
+ * alive, 2 rubble (a wreck that keeps scrolling away). They exist only
+ * in low-altitude sections, and only your shots from a low section can
+ * hurt them — a pure function of `scroll`, no timers, no dice. */
+#define GO_TURRET   0         /* fixed gun: aimed needle every ~2 s     */
+#define GO_BUILDING 1         /* no gun: a barn, a depot — score only   */
+#define GO_KINDS    2
+struct gobj { int x, y, kind, st, hp, fire; };
+static struct gobj gobjs[GOBJ_MAX];
+static const unsigned char go_hp[GO_KINDS]  = { 3, 4 };
+static const int           go_pts[GO_KINDS] = { 150, 100 };
+static const unsigned char go_w[GO_KINDS]   = { 22, 30 };
+static const unsigned char go_h[GO_KINDS]   = { 22, 26 };
+/* per section: the altitude, the chance (%) a slot holds an object and
+ * which kind the slot's hash picks (4 entries, chosen by hash bits) */
+static const unsigned char alt_tab[4]   = { 0, 1, 1, 0 };
+static const unsigned char go_chance[4] = { 0, 50, 65, 0 };
+static const unsigned char go_pick[4][4] = {
+    { 0, 0, 0, 0 },           /* sky: none (high altitude)               */
+    { 1, 1, 0, 1 },           /* farmland: barns, the odd turret         */
+    { 0, 0, 1, 0 },           /* forest: hidden turrets                  */
+    { 0, 0, 0, 0 },           /* stratosphere: no ground                 */
+};
+
 /* --- the fleet's tables --------------------------------------------------- */
 static const unsigned char foe_hp[FOE_KINDS + 1] =
     { 1, 2, 3, 1, 5, 4, 0 };   /* boss hp is set at spawn: 20+4*wave */
 static const int foe_pts[FOE_KINDS + 1] =
     { 100, 250, 300, 200, 400, 500, 2000 };
+
+/* FALL SPEED, top to bottom, as a percent of each kind's own vy (the
+ * vy values live in spawn_foe: diver 2+, weaver 1+, sentry 1, dart 4+,
+ * tank 1-2, ace 2, boss 2). 100 = the old speed, 50 = half. Whole
+ * pixels can't go below 1 px/frame, so foes carry a fractional
+ * remainder (ay). Sideways motion is not scaled. Order: diver,
+ * weaver, sentry, dart, tank, ace, boss. */
+static const unsigned char foe_speed_pct[FOE_KINDS + 1] =
+    { 70, 70, 80, 50, 100, 80, 100 };
 
 /* Wave composition: how many of each kind spawn at wave 1..8 (row
  * wave-1); from wave 9 on the wave-8 mix stands, plus divers — capped
@@ -241,8 +328,8 @@ static const signed char vol_vx[4][5] = {
 };
 
 /* the audio: one tone at a time, with a pitch sweep (SPEC.md §6) */
-#define AUDIO_FREQ (*(volatile unsigned int *)(ARCADE1_MMIO_BASE + +0x300u))
-#define AUDIO_CTRL (*(volatile unsigned int *)(ARCADE1_MMIO_BASE + +0x304u))
+#define AUDIO_FREQ (*(volatile unsigned int *)(ARCADE1_MMIO_BASE + 0x300u))
+#define AUDIO_CTRL (*(volatile unsigned int *)(ARCADE1_MMIO_BASE + 0x304u))
 
 static void sfx(int f0, int f1, int len)
 {
@@ -380,6 +467,13 @@ static void init_world(void)
     /* the pre-shot tell: one saturated red no field colour reaches, so
      * the bar under a gun foe reads as warning, never as terrain */
     c_warn   = arcade1_rgb(0xFF, 0x40, 0x40);
+    c_hp     = arcade1_rgb(0x4C, 0xE0, 0x5A);
+    c_go[0]  = arcade1_rgb(0x2A, 0x2D, 0x35);   /* dark base / barrel */
+    c_go[1]  = arcade1_rgb(0x8A, 0x93, 0xA3);   /* steel turret       */
+    c_go[2]  = arcade1_rgb(0xB0, 0x92, 0x6E);   /* building wall      */
+    c_go[3]  = arcade1_rgb(0xC0, 0x5A, 0x48);   /* building roof      */
+    c_go[4]  = arcade1_rgb(0x3A, 0x33, 0x2D);   /* rubble             */
+    c_go[5]  = arcade1_rgb(0x20, 0x28, 0x38);   /* windows            */
     /* the shield ring: brighter than the lives cyan, one step the HUD
      * never uses, so it reads as a bubble, not as a number */
     c_shield = arcade1_rgb(0x8C, 0xF0, 0xFF);
@@ -411,6 +505,8 @@ static void pools_clear(void)
         booms[i].age = -1;
     for (i = 0; i < PICK_MAX; i++)
         drops[i].age = -1;
+    for (i = 0; i < GOBJ_MAX; i++)
+        gobjs[i].st = 0;
     enemies = 0;
 }
 
@@ -420,16 +516,16 @@ static void pools_clear(void)
  * world does — upward — and one px per frame faster than the ground scrolls
  * (3 against its 2 in flight, 2 against its 1 on the title): the parallax of
  * a NEAR layer, which is what keeps them from sliding down the fields toward
- * you. Falling downward at 3 px/frame was the exact motion of an incoming
- * needle (fire_needle: vy = 3), in the brightest colour on screen. */
+ * you. Falling downward was the exact motion of an incoming needle, in the
+ * brightest colour on screen. */
 static void clouds_update(int step)
 {
     int i;
-    step++;
+    step++;                                 /* one faster than the ground */
     for (i = 0; i < CLOUD_N; i++) {
-        clouds[i][1] -= step;
-        if (clouds[i][1] < HUD_H - CLOUD_H) {  /* off the top: re-enter low */
-            clouds[i][1] = SCREEN_H;
+        clouds[i][1] += step;
+        if (clouds[i][1] > SCREEN_H) {      /* off the bottom: re-enter top */
+            clouds[i][1] = HUD_H - CLOUD_H;
             clouds[i][0] = arcade1_rand(SCREEN_W);
         }
     }
@@ -446,15 +542,15 @@ static void fire_needle(struct foe *f)
     shs[s].x = f->x + 16;
     shs[s].y = f->y + 30;
     shs[s].vx = (px + PLAYER_W / 2 > f->x + 17) ? 1 : -1;  /* lean at you */
-    shs[s].vy = 3;
+    shs[s].vy = NEEDLE_VY;
     shs[s].team = 1;
     shs[s].dmg = 1;
     shs[s].age = 0;
 }
 
 /* The sentry leads its shot: vx = the drift that closes the horizontal
- * gap by the time the needle has fallen `dy` at vy 3, clamped to ±3 so a
- * close-range snap never becomes a sideways bullet. */
+ * gap by the time the needle has fallen `dy` at NEEDLE_VY, clamped to
+ * ±NEEDLE_VY so a close-range snap never becomes a sideways bullet. */
 static void fire_aimed(struct foe *f)
 {
     int s, dx, dy, v;
@@ -467,15 +563,15 @@ static void fire_aimed(struct foe *f)
     dy = (py + PLAYER_H / 2) - (f->y + 30);
     if (dy < 24)
         dy = 24;                     /* muzzle-to-player, never ~0 */
-    v = (3 * dx) / dy;
-    if (v > 3)
-        v = 3;
-    if (v < -3)
-        v = -3;
+    v = (NEEDLE_VY * dx) / dy;
+    if (v > NEEDLE_VY)
+        v = NEEDLE_VY;
+    if (v < -NEEDLE_VY)
+        v = -NEEDLE_VY;
     shs[s].x = f->x + 16;
     shs[s].y = f->y + 30;
     shs[s].vx = v;
-    shs[s].vy = 3;
+    shs[s].vy = NEEDLE_VY;
     shs[s].team = 1;
     shs[s].dmg = 1;
     shs[s].age = 0;
@@ -496,15 +592,15 @@ static void fire_spray(struct foe *f)
         shs[s].x = f->x + 16;
         shs[s].y = f->y + 40;
         shs[s].vx = d;
-        shs[s].vy = 3;
+        shs[s].vy = NEEDLE_VY;
         shs[s].team = 1;
         shs[s].dmg = 1;
         shs[s].age = 0;
     }
 }
 
-/* The ace's twin bolts: straight and fast (vy 5) from both wingtips —
- * your own volley, mirrored back at you. */
+/* The ace's twin bolts: straight and fast (ACE_BOLT_VY) from both
+ * wingtips — your own volley, mirrored back at you. */
 static void fire_twin(struct foe *f)
 {
     int side;
@@ -518,7 +614,7 @@ static void fire_twin(struct foe *f)
         shs[s].x = f->x + (side ? ACE_W - 6 : 2);
         shs[s].y = f->y + 20;
         shs[s].vx = 0;
-        shs[s].vy = 5;
+        shs[s].vy = ACE_BOLT_VY;
         shs[s].team = 1;
         shs[s].dmg = 1;
         shs[s].age = 0;
@@ -542,11 +638,102 @@ static void fire_arc(struct foe *f)
         shs[s].x = f->x + foe_ref(f->kind)->w / 2 - 1 + d * 6;
         shs[s].y = f->y + foe_ref(f->kind)->h - 6;
         shs[s].vx = d;
-        shs[s].vy = 3;
+        shs[s].vy = NEEDLE_VY;
         shs[s].team = 1;
         shs[s].dmg = 1;
         shs[s].age = 0;
     }
+}
+
+/* A turret's shot: one needle aimed at where you are now. */
+static void fire_ground(const struct gobj *g)
+{
+    int s, dx, dy, v;
+    for (s = 0; s < SH_MAX; s++)
+        if (shs[s].age < 0)
+            break;
+    if (s == SH_MAX)
+        return;
+    dx = (px + PLAYER_W / 2) - (g->x + go_w[g->kind] / 2);
+    dy = (py + PLAYER_H / 2) - (g->y + go_h[g->kind] / 2);
+    if (dy < 24)
+        dy = 24;
+    v = (NEEDLE_VY * dx) / dy;
+    if (v > NEEDLE_VY)
+        v = NEEDLE_VY;
+    if (v < -NEEDLE_VY)
+        v = -NEEDLE_VY;
+    shs[s].x = g->x + go_w[g->kind] / 2 - 1;
+    shs[s].y = g->y + go_h[g->kind] - 2;
+    shs[s].vx = v;
+    shs[s].vy = NEEDLE_VY;
+    shs[s].team = 1;
+    shs[s].dmg = 1;
+    shs[s].age = 0;
+}
+
+/* One ground slot every GOBJ_SPACING px of scroll: whether it holds an
+ * object, which kind and where across is one hash of the slot index — the
+ * same ground, every game. Objects enter above the top edge and scroll
+ * down at SCROLL_V, locked to the terrain. */
+static void spawn_gobj(void)
+{
+    unsigned h = hash((unsigned)(scroll / GOBJ_SPACING) * 977u + 5u);
+    int s, k;
+    if ((int)(h % 100u) >= go_chance[biome])
+        return;
+    for (s = 0; s < GOBJ_MAX; s++)
+        if (gobjs[s].st == 0)
+            break;
+    if (s == GOBJ_MAX)
+        return;
+    k = go_pick[biome][(h >> 8) & 3u];
+    gobjs[s].kind = k;
+    gobjs[s].st = 1;
+    gobjs[s].hp = go_hp[k];
+    gobjs[s].x = 16 + (int)((h >> 16) % (unsigned)(SCREEN_W - 32 - go_w[k]));
+    gobjs[s].y = -go_h[k];
+    gobjs[s].fire = 70 + (int)((h >> 4) % 60u);
+    n_gobj++;
+}
+
+static void gobjs_update(void)
+{
+    int i;
+    for (i = 0; i < GOBJ_MAX; i++) {
+        struct gobj *g = &gobjs[i];
+        if (g->st == 0)
+            continue;
+        g->y += SCROLL_V;
+        if (g->y > SCREEN_H) {
+            g->st = 0;
+            continue;
+        }
+        if (g->st == 1 && g->kind == GO_TURRET && altitude &&
+            g->y > HUD_H + 4 && --g->fire <= 0) {
+            g->fire = 110 + g->x % 40;
+            fire_ground(g);
+        }
+    }
+}
+
+static void spawn_boom(int x, int y, int big);
+
+/* One hit on a ground object: hp, and at 0 it becomes rubble — score,
+ * a blast, and the wreck scrolls away with the ground. */
+static void damage_gobj(struct gobj *g, int dmg)
+{
+    g->hp -= dmg;
+    if (g->hp > 0)
+        return;
+    g->hp = 0;
+    g->st = 2;
+    gkills++;
+    score += go_pts[g->kind];
+    spawn_boom(g->x + go_w[g->kind] / 2 - (g->kind == GO_BUILDING ? 32 : 16),
+               g->y + go_h[g->kind] / 2 - (g->kind == GO_BUILDING ? 32 : 16),
+               g->kind == GO_BUILDING);
+    sfx(700, 160, 14);
 }
 
 /* One foe enters the field: hp, first-shot delay, hover line and the
@@ -560,7 +747,8 @@ static void spawn_foe(int s, int k, int x, int y)
     f->kind = k;
     f->hp = foe_hp[k];
     f->t = 0;
-    f->fire = 40 + arcade1_rand(60);          /* first shot: never early */
+    f->ay = 0;                                    /* fall remainder */
+    f->fire = FIRST_SHOT_MIN + arcade1_rand(60);  /* first shot: never early */
     f->hold = HUD_H + 14 + arcade1_rand(4) * 16;  /* sentry hover line   */
     switch (k) {
     case FOE_BOSS:                       /* overrides the defaults above */
@@ -685,7 +873,7 @@ static void foes_update(void)
             break;
         case FOE_WEAVER:                    /* bounce + lean a needle */
             if (--f->fire <= 0) {
-                f->fire = 60 + arcade1_rand(60);
+                f->fire = WEAVER_FIRE_MIN + arcade1_rand(60);
                 if (f->y > HUD_H)
                     fire_needle(f);
             }
@@ -733,8 +921,19 @@ static void foes_update(void)
         default:                            /* diver: pure gravity */
             break;
         }
-        f->x += f->vx;
-        f->y += f->vy;
+        /* fall speed: vy scaled by the kind's percent (and by EASY_PCT in
+         * the opening waves), with the fraction carried in ay so 70% of
+         * 2 px is 1,2,1,1,2... Timers above run at full rate, so the
+         * hover and strafe rhythms are unchanged. vy is never negative. */
+        {
+            int pct = foe_speed_pct[f->kind];
+            if (wave < EASY_WAVES)
+                pct = pct * EASY_PCT / 100;
+            f->x += f->vx;
+            f->ay += f->vy * pct;
+            f->y += f->ay / 100;
+            f->ay %= 100;
+        }
         if (f->y > SCREEN_H) {                  /* slipped past: recycle */
             f->hp = 0;
             enemies--;
@@ -817,6 +1016,29 @@ static void spawn_drop(const struct foe *f)
     n_drops++;
 }
 
+static void damage_foe(struct foe *f, int dmg);
+
+/* The boss's death throes: every enemy needle vanishes and every foe
+ * still alive goes down with it (kills score and drop exactly as a bolt
+ * would, through damage_foe). The reward and the breather in one: the
+ * spawn timer is pushed out and the hull is briefly untouchable. The
+ * boss itself is already at hp 0 when this runs, so the loop skips it. */
+static void boss_shockwave(void)
+{
+    int i;
+    for (i = 0; i < SH_MAX; i++)
+        if (shs[i].age >= 0 && shs[i].team == 1)
+            shs[i].age = -1;
+    for (i = 0; i < FOE_MAX; i++)
+        if (foes[i].hp > 0)
+            damage_foe(&foes[i], 99);
+    if (spawn_timer < BOSS_RELIEF_T)
+        spawn_timer = BOSS_RELIEF_T;
+    if (invuln < BOSS_RELIEF_INV)
+        invuln = BOSS_RELIEF_INV;
+    sfx(1400, 120, 30);
+}
+
 /* One hit landed (a bolt or the bomb): hp, score, blast, drop — shared
  * so the bomb awards exactly what a shot would. */
 static void damage_foe(struct foe *f, int dmg)
@@ -834,11 +1056,13 @@ static void damage_foe(struct foe *f, int dmg)
                f->kind == FOE_BOSS);
     spawn_drop(f);
     sfx(900, 220, 12);
+    if (f->kind == FOE_BOSS)
+        boss_shockwave();
 }
 
 static void fire_bolt(void)
 {
-    int s, n = 0, k = power < 0 ? 0 : (power > 3 ? 3 : power);
+    int s, n, k = power < 0 ? 0 : (power > 3 ? 3 : power);
     for (n = 0; n < 5 && vol_dx[k][n] >= 0; n++) {
         for (s = 0; s < SH_MAX; s++)
             if (shs[s].age < 0)
@@ -896,20 +1120,37 @@ static void use_bomb(void)
     for (i = 0; i < FOE_MAX; i++)
         if (foes[i].hp > 0)
             damage_foe(&foes[i], 3);
+    if (altitude)                       /* a low bomb shakes the ground too */
+        for (i = 0; i < GOBJ_MAX; i++)
+            if (gobjs[i].st == 1)
+                damage_gobj(&gobjs[i], 4);
     spawn_boom(px + PLAYER_W / 2 - 32, py + PLAYER_H / 2 - 32, 1);
     sfx(1400, 120, 30);
 }
 
-static void player_hit(void)
+/* A hit costs hull points, not a life: the hull bar drains, and only at
+ * 0 hp does a life go (full hull, back to the start spot, long grace).
+ * A non-fatal hit just flickers you for HIT_INVULN frames in place. */
+static void player_hit(int dmg)
 {
-    lives--;
     hits_taken++;
+    hp -= dmg;
+    if (hp > 0) {                    /* a scratch: no blast, its own look */
+        invuln = HIT_INVULN;
+        hit_t = HIT_INVULN;
+        sfx(500, 200, 14);
+        return;
+    }
+    hit_t = 0;
+    lives--;
     spawn_boom(px + PLAYER_W / 2 - 32, py + PLAYER_H / 2 - 32, 1);
     sfx(600, 40, 45);
     if (lives <= 0) {
+        hp = 0;
         state = 2;
         return;
     }
+    hp = PLAYER_HP;
     invuln = 150;
     px = (SCREEN_W - PLAYER_W) / 2;
     py = SCREEN_H - PLAYER_H - 8;
@@ -942,6 +1183,27 @@ static void collide(void)
             break;                              /* one bolt, one target */
         }
     }
+
+    /* your bolts vs the ground — only from a low section, and only the
+     * bolts the fleet did not already take */
+    if (altitude)
+        for (i = 0; i < SH_MAX; i++) {
+            struct shot *s = &shs[i];
+            if (s->age < 0 || s->team != 0)
+                continue;
+            for (j = 0; j < GOBJ_MAX; j++) {
+                struct gobj *g = &gobjs[j];
+                if (g->st != 1)
+                    continue;
+                if (!overlap(s->x + bolt_frames[0].cx, s->y + bolt_frames[0].cy,
+                             bolt_frames[0].cw, bolt_frames[0].ch,
+                             g->x, g->y, go_w[g->kind], go_h[g->kind]))
+                    continue;
+                s->age = -1;
+                damage_gobj(g, s->dmg);
+                break;
+            }
+        }
 
     /* pickups vs you: touch collects, even mid-invulnerability */
     for (i = 0; i < PICK_MAX; i++) {
@@ -983,7 +1245,7 @@ static void collide(void)
                 invuln = 45;               /* the break, not a lost life */
                 sfx(300, 900, 8);
             } else {
-                player_hit();
+                player_hit(s->dmg);
             }
             return;
         }
@@ -1012,7 +1274,7 @@ static void collide(void)
                 invuln = 45;
                 sfx(300, 900, 8);
             } else {
-                player_hit();
+                player_hit(RAM_DMG);
             }
             return;
         }
@@ -1052,6 +1314,8 @@ static void start_game(void)
 {
     score = 0;
     lives = 3;
+    hp = PLAYER_HP;
+    hit_t = 0;
     kills = 0;
     wave = 0;
     shots = 0;
@@ -1067,13 +1331,15 @@ static void start_game(void)
     n_boss = 0;
     boss_hp = 0;
     boss_max = 0;
+    gkills = 0;
+    n_gobj = 0;
     last_tap = -1000;               /* no bomb window carries over      */
     bomb_mark = 0;
     px = (SCREEN_W - PLAYER_W) / 2;
     py = SCREEN_H - PLAYER_H - 8;
     fire_timer = 0;
     invuln = 90;
-    spawn_timer = 90;               /* first wave arrives quickly */
+    spawn_timer = FIRST_WAVE_T;     /* a calm opening: time to find the pad */
     pools_clear();
     sfx(520, 1040, 10);
     state = 1;
@@ -1096,6 +1362,7 @@ static void update(unsigned pad)
         apply_biome(biome);
         applied = biome;
     }
+    altitude = alt_tab[biome];      /* the level sets the height */
 
     if (state != 1) {               /* title and game over drift on */
         if (state == 0) {
@@ -1116,10 +1383,14 @@ static void update(unsigned pad)
         return;
     }
 
-    scroll += 2;                    /* the world rushes past beneath you */
-    clouds_update(2);
+    scroll += SCROLL_V;             /* the world rushes past beneath you */
+    clouds_update(SCROLL_V);
+    if (altitude && scroll % GOBJ_SPACING < SCROLL_V)
+        spawn_gobj();               /* one slot per GOBJ_SPACING px */
     if (invuln > 0)
         invuln--;
+    if (hit_t > 0)
+        hit_t--;
     if (fire_timer > 0)
         fire_timer--;
 
@@ -1159,14 +1430,19 @@ static void update(unsigned pad)
         charge = 0;
     }
 
-    if (--spawn_timer <= 0) {
+    /* no fleet stacks on a living boss: the spawn clock waits for it */
+    if (boss_hp == 0 && --spawn_timer <= 0) {
         spawn_wave();
-        /* spawn rate is part of the curve: 132 frames after wave 1,
-         * 92 from wave 6 on (the fleet grows and arrives faster) */
-        spawn_timer = 140 - 8 * (wave < 6 ? wave : 6);
+        /* spawn rate is part of the curve: the gap after wave n is
+         * SPAWN_START - SPAWN_STEP*n frames (248 after wave 1), shrinking
+         * every wave down to SPAWN_MIN, which it reaches at wave 14 */
+        spawn_timer = SPAWN_START - SPAWN_STEP * wave;
+        if (spawn_timer < SPAWN_MIN)
+            spawn_timer = SPAWN_MIN;
     }
 
     foes_update();
+    gobjs_update();
     shots_update();
     booms_update();
     drops_update();
@@ -1189,18 +1465,35 @@ static void update(unsigned pad)
 
 static void draw_ground(void)
 {
-    int i = -1, y;
-    arcade1_clear(ground_col[0]);
-    for (y = i * band_h - scroll % band_h; y < SCREEN_H;
-         y = ++i * band_h - scroll % band_h) {
-        int row = scroll / band_h + i;
-        arcade1_rect(0, y, SCREEN_W, band_h,
-                     ground_col[hash((unsigned)row >> 2) & 7]);
+    /* Row r sits at screen y = r*band_h + scroll, so the ground moves DOWN
+     * as scroll grows. Two band rows form one patch; a patch's column
+     * edges are offset by a hash of the patch row, so the seams do not
+     * line up from row to row — fields, not stripes. Every pixel is
+     * covered by a rect, so no arcade1_clear (a whole screen of wasted
+     * pixel writes). */
+    int i, q = scroll / band_h, m = scroll % band_h;
+    for (i = -1; i * band_h + m < SCREEN_H; i++) {
+        int y = i * band_h + m;
+        unsigned row = (unsigned)(q - i);
+        unsigned br = row >> 1;                 /* the patch row */
+        if (!field_w) {                         /* stratosphere: smooth slabs */
+            arcade1_rect(0, y, SCREEN_W, band_h, ground_col[hash(row >> 2) & 7]);
+            continue;
+        }
+        {
+            int off = (int)(hash(br * 3u + 1u) % (unsigned)field_w);
+            int k, x = -off;
+            for (k = 0; x < SCREEN_W; k++, x += field_w) {
+                unsigned c = hash(br * 131u + (unsigned)k) & 7u;
+                if (c == 5u)                    /* 5 is the seam colour */
+                    c = 4u;
+                arcade1_rect(x, y, field_w, band_h, ground_col[c]);
+                arcade1_rect(x, y, 1, band_h, ground_col[5]);   /* left seam */
+                if (row & 1u)                                   /* patch top */
+                    arcade1_rect(x, y, field_w, 1, ground_col[5]);
+            }
+        }
     }
-    if (field_w)                          /* 0 = no fields (stratosphere) */
-        for (i = 0; i < SCREEN_W; i += field_w)
-            arcade1_rect(i, HUD_H, 2, SCREEN_H - HUD_H,
-                         ground_col[5]);
 }
 
 /* A tree where the band row's hash lands on one: the canopy is ground
@@ -1210,17 +1503,16 @@ static void draw_ground(void)
  * per 2; sky and stratosphere have tree_step 0. */
 static void draw_trees(void)
 {
-    int i = -1, y;
+    int i, q = scroll / band_h, m = scroll % band_h;
     if (!tree_step)
         return;
-    for (y = i * band_h - scroll % band_h; y < SCREEN_H;
-         y = ++i * band_h - scroll % band_h) {
-        int row = scroll / band_h + i;
+    for (i = -1; i * band_h + m < SCREEN_H; i++) {
+        int y = i * band_h + m;
+        unsigned row = (unsigned)(q - i);
         unsigned x;
-        if (hash((unsigned)row) % (unsigned)tree_step)
+        if (hash(row) % (unsigned)tree_step)
             continue;
-        x = hash((unsigned)row * 7u + 3u) %
-            (unsigned)(SCREEN_W - TREE_W + 1);
+        x = hash(row * 7u + 3u) % (unsigned)(SCREEN_W - TREE_W + 1);
         asset_sprite4(&tree_frames[0], (int)x, y, 0u);
     }
 }
@@ -1241,6 +1533,38 @@ static void draw_clouds(void)
     }
 }
 
+/* Ground objects are drawn from rects for now (every palette bank is
+ * taken): a steel turret on a dark base with a barrel toward you, a
+ * barn with a red roof. Rubble is a dark scar. They sit above the
+ * terrain and under the clouds and everything that flies. */
+static void draw_gobjs(void)
+{
+    int i;
+    for (i = 0; i < GOBJ_MAX; i++) {
+        struct gobj *g = &gobjs[i];
+        int w, h;
+        if (g->st == 0)
+            continue;
+        w = go_w[g->kind];
+        h = go_h[g->kind];
+        if (g->st == 2) {
+            arcade1_rect(g->x + 2, g->y + 4, w - 4, h - 8, c_go[4]);
+            arcade1_rect(g->x + 6, g->y + 8, w - 12, h - 16, c_go[0]);
+        } else if (g->kind == GO_TURRET) {
+            arcade1_rect(g->x, g->y, w, h, c_go[0]);
+            arcade1_rect(g->x + 3, g->y + 3, w - 6, h - 6, c_go[1]);
+            arcade1_rect(g->x + w / 2 - 2, g->y + h / 2, 4, h / 2 + 2, c_go[0]);
+            if (g->fire <= 24 && altitude && g->y + h + 4 <= SCREEN_H)
+                arcade1_rect(g->x + w / 2 - 5, g->y + h + 2, 10, 2, c_warn);
+        } else {
+            arcade1_rect(g->x, g->y, w, h, c_go[2]);
+            arcade1_rect(g->x + 2, g->y + 2, w - 4, h / 2 - 2, c_go[3]);
+            arcade1_rect(g->x + 5, g->y + h - 9, 6, 6, c_go[5]);
+            arcade1_rect(g->x + w - 11, g->y + h - 9, 6, 6, c_go[5]);
+        }
+    }
+}
+
 static void draw_hud(void)
 {
     arcade1_rect(0, 0, SCREEN_W, HUD_H, c_hud);
@@ -1248,6 +1572,14 @@ static void draw_hud(void)
     text_u32(48, 4, (unsigned)score, 6, c_score);
     text_draw(112, 4, "LIVES", 0xFFFFu);
     text_u32(160, 4, (unsigned)lives, 1, c_lives);
+    text_draw(340, 4, "HP", 0xFFFFu);          /* the hull bar */
+    text_draw(436, 4, altitude ? "LOW" : "HIGH", altitude ? c_warn : c_sub);
+    {
+        int i;
+        for (i = 0; i < PLAYER_HP; i++)
+            arcade1_rect(360 + i * 14, 4, 12, 8,
+                         i < hp ? (hp == 1 ? c_warn : c_hp) : c_edge);
+    }
     text_draw(192, 4, "WAVE", 0xFFFFu);
     text_u32(232, 4, (unsigned)wave, 2, c_score);
     text_draw(264, 4, "BOMB", 0xFFFFu);
@@ -1288,6 +1620,7 @@ static void draw(void)
 
     draw_ground();
     draw_trees();
+    draw_gobjs();
     draw_clouds();
 
     for (i = 0; i < FOE_MAX; i++) {            /* flag 2 = flip Y: they dive */
@@ -1334,9 +1667,31 @@ static void draw(void)
                       d->x, d->y, 0u);
     }
 
+    /* two looks for two kinds of grace: a scratch (hit_t) flickers fast,
+     * every 2 frames; a respawn or a shield break blinks slowly, every 8 */
     if (state == 0 ||
-        (state == 1 && (!invuln || ((invuln >> 3) & 1) == 0)))
+        (state == 1 && (!invuln ||
+                        (((invuln >> (hit_t > 0 ? 1 : 3)) & 1) == 0))))
         asset_sprite4(&player_frames[0], px, py, 0u);
+
+    /* the hit's feedback — only for a non-fatal hit (a death has its big
+     * blast): a red ring that widens off the hull for 16 frames, and a
+     * red frame round the playfield for the first 6 */
+    if (state == 1 && hit_t > HIT_INVULN - 16) {
+        int m = 2 + (HIT_INVULN - hit_t);          /* 2..17 px, growing */
+        arcade1_rect(px - m, py - m, PLAYER_W + 2 * m, 2, c_warn);
+        arcade1_rect(px - m, py + PLAYER_H + m - 2, PLAYER_W + 2 * m, 2,
+                     c_warn);
+        arcade1_rect(px - m, py - m, 2, PLAYER_H + 2 * m, c_warn);
+        arcade1_rect(px + PLAYER_W + m - 2, py - m, 2, PLAYER_H + 2 * m,
+                     c_warn);
+    }
+    if (state == 1 && hit_t > HIT_INVULN - 6) {
+        arcade1_rect(0, HUD_H, SCREEN_W, 3, c_warn);
+        arcade1_rect(0, SCREEN_H - 3, SCREEN_W, 3, c_warn);
+        arcade1_rect(0, HUD_H, 3, SCREEN_H - HUD_H, c_warn);
+        arcade1_rect(SCREEN_W - 3, HUD_H, 3, SCREEN_H - HUD_H, c_warn);
+    }
 
     /* the shield: a cyan ring round the hull while one hit is buffered */
     if (state == 1 && shield) {
