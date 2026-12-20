@@ -71,7 +71,50 @@ def tracer(size, col, k, n=4):             # head with a fading tail
     head = np.exp(-(np.hypot(x, y + .35) / .13) ** 2)
     return glow[..., None] * col + head[..., None] * WHITE
 
-PROJ = {"bolt": bolt, "needle": needle, "orb": orb, "tracer": tracer}
+def thruster(size, col, k, n=4):           # flickering exhaust cone (top-pinned)
+    x, y = grid(size)
+    flick = 0.82 + 0.18 * math.sin(2 * math.pi * k / n)
+    t = np.clip((y + 0.85) / (1.55 * flick), 0, 1)
+    w = 0.34 * (1 - 0.65 * t)
+    d = np.abs(x) / np.maximum(w, 1e-4)
+    cone = np.exp(-(d ** 2)) * np.clip(1 - t, 0, 1) * (y > -0.88)
+    core = np.exp(-((x / 0.14) ** 2 + ((y + 0.55) / 0.35) ** 2))
+    return cone[..., None] * col + core[..., None] * WHITE
+
+def mine(size, col, k, n=4):               # spiky pulsing hazard mine
+    x, y = grid(size)
+    r = np.hypot(x, y)
+    ang = np.arctan2(y, x) + 0.25 * math.pi * (k / n)
+    spikes = 0.42 + 0.18 * np.cos(6 * ang)
+    pulse = 0.92 + 0.08 * math.sin(2 * math.pi * k / n)
+    body = np.clip(1 - r / (spikes * pulse), 0, 1)
+    glow = np.exp(-(r / 0.62) ** 2)
+    core = np.exp(-(r / 0.18) ** 2)
+    return glow[..., None] * col * 0.7 + body[..., None] * col + core[..., None] * WHITE
+
+PROJ = {"bolt": bolt, "needle": needle, "orb": orb, "tracer": tracer,
+        "thruster": thruster, "mine": mine}
+
+def spark_frame(size, t):                  # crisp 4-frame hit/muzzle flash
+    x, y = grid(size)
+    r = np.hypot(x, y)
+    ang = np.arctan2(y, x)
+    rays = np.exp(-((np.abs(np.sin(4 * ang)) * r) / 0.07) ** 2)
+    ring = np.exp(-((r - (0.15 + 0.65 * t)) / 0.08) ** 2)
+    fade = 1 - 0.7 * t
+    light = (rays * np.clip(1 - r, 0, 1) + ring * 0.8) * fade
+    col = np.array([1.0, 0.85, 0.45])
+    core = np.exp(-(r / (0.22 * (1 - 0.4 * t))) ** 2)
+    return to_rgba(light[..., None] * col + core[..., None] * WHITE)
+
+def shockwave_frame(size, t):              # expanding bomb/boss energy ring
+    x, y = grid(size)
+    r = np.hypot(x, y)
+    rad = 0.12 + 0.82 * (1 - (1 - t) ** 2)
+    ring = np.exp(-((r - rad) / 0.07) ** 2) * (1 - 0.85 * t)
+    inner = np.exp(-((r - rad * 0.7) / 0.05) ** 2) * (1 - t) * 0.45
+    col = np.array([0.45, 0.90, 1.0])
+    return to_rgba(ring[..., None] * WHITE + inner[..., None] * col)
 
 # ------------------------------------------------------------ explosion
 RAMP_T = [0.0, 0.18, 0.42, 0.72, 1.0]
@@ -154,4 +197,10 @@ if __name__ == "__main__":
         strip(frames, OUT / "explosion" / f"boom_{variant}_strip.png")
     big = [Image.open(OUT / "explosion" / f"boom_big_{i:02d}.png") for i in range(12)]
     preview([big[:6], big[6:]], OUT / "explosion_preview.png")
+
+    (OUT / "effects").mkdir(parents=True, exist_ok=True)
+    sparks = [spark_frame(32, i / 3) for i in range(4)]
+    strip(sparks, OUT / "effects" / "spark_strip.png")
+    waves = [shockwave_frame(96, i / 7) for i in range(8)]
+    strip(waves, OUT / "effects" / "shockwave_strip.png")
     print("wrote", OUT)
