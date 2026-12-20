@@ -1,48 +1,55 @@
 # FLYOVER demo session: the title, a long weave-and-fire run, then the
 # ship stops dodging, dies, and START restarts it (twice).
-# Start at frame 10; from 15 the ship sweeps side to side on A.
+# Start at frame 10; from 15 the ship sweeps side to side on A. Eight
+# weave segments also hold B past the 0.5 s charge, so each release
+# fires a heavy bolt, and two quick taps at 1391/1401 attempt the bomb.
 0    9    none
 10   11   start
 12   14   none
-15   60   a right
+15 60 a b right
 61   110  a left
 111  158  a right
 159  206  a left
-207  252  a right
+207 252 a b right
 253  300  a left
 301  346  a right
 347  394  a left
-395  440  a right
+395 440 a b right
 441  490  a left
 491  536  a right
 537  584  a left
-585  630  a right
+585 630 a b right
 631  678  a left
 679  724  a right
 725  772  a left
-773  818  a right
+773 818 a b right
 819  866  a left
 867  912  a right
 913  960  a left
-961  1010 a right
+961 1010 a b right
 1011 1058 a left
 1059 1104 a right
 1105 1152 a left
-1153 1198 a right
+1153 1198 a b right
 1199 1246 a left
 1247 1292 a right
 1293 1340 a left
-1341 1390 a right
-# here the pilot stops dodging: straight and idle until the fleet wins
-1391 1600 none
+1341 1390 a b right
+# here the pilot stops dodging: straight and idle until the fleet wins.
+# release first (the weave above holds B), then two quick taps = bomb
+1391 1392 none
+1393 1397 b
+1398 1400 none
+1401 1405 b
+1406 1600 none
 1601 1602 start
 1603 1810 none
 1811 1812 start
-1813 1900 a right
+1813 1900 a b right
 1901 1950 a left
 1951 2000 a right
 2001 2050 a left
-2051 2100 a right
+2051 2100 a b right
 2101 2150 a left
 2151 2152 start
 2153 2200 a right

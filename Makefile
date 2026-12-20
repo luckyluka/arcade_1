@@ -138,7 +138,14 @@ GAME_DIR := games/$(G)
 GAME_SRC := $(GAME_DIR)/$(G).c
 GAME_ARC := $(GAME_DIR)/$(G).arc1
 GAME_IN  := $(GAME_DIR)/demo_input.txt
+# The determinism lock: what `verify` diffs between the two runs.
+# A game may extend it (VARS_<game>); flyover's card-11.2 lock adds the
+# weapons/pickup state.
 VARS     := state,score,lives,kills,wave,px,py
+VARS_flyover := $(VARS),power,shield,bombs
+ifneq ($(VARS_$(G)),)
+VARS     := $(VARS_$(G))
+endif
 
 game: $(CLI_BIN)
 	$(CLI_BIN) build $(GAME_SRC) $(GAME_ARC)

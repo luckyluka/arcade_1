@@ -54,12 +54,18 @@ SPRITES = [
     ("needle", "spritegen/out/fx/projectiles/needle_red_strip.png", 4, 20, "needle"),
     ("boom_s", "spritegen/out/fx/explosion/boom_small_strip.png", 12, 32, None),
     ("boom_b", "spritegen/out/fx/explosion/boom_big_strip.png", 12, 64, None),
+    # the three pickups (card 11.2): the orb strips' colours are the
+    # labels -- P green, S cyan, B orange -- at 16x16
+    ("orb_p",  "spritegen/out/fx/projectiles/orb_green_strip.png", 4, 16, "bolt"),
+    ("orb_s",  "spritegen/out/fx/projectiles/orb_cyan_strip.png", 4, 16, "bolt"),
+    ("orb_b",  "spritegen/out/fx/projectiles/orb_orange_strip.png", 4, 16, "bolt"),
 ]
 
-# 16 banks total: 0..10 here, 11..15 free for cards 11.2+
+# 16 banks total: 0..13 here, 14..15 free for cards 11.3+
 BANKS = {"player": 0, "foe_a": 1, "foe_b": 2, "bolt": 3,
          "needle": 4, "boom_s": 5, "boom_b": 6,
-         "sentry": 7, "dart": 8, "tank": 9, "ace": 10}
+         "sentry": 7, "dart": 8, "tank": 9, "ace": 10,
+         "orb_p": 11, "orb_s": 12, "orb_b": 13}
 
 PROV_SHIP = {"tool": "agent-authored", "model": "stable-diffusion-v1-5 + lcm-lora",
              "prompt": "top-down sci-fi spaceship (spritegen owner batch)",

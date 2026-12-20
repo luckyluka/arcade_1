@@ -1,10 +1,10 @@
 /* FLYOVER — a vertical shooter for ARCADE-1.
  *
  * You fly a delta fighter over patchwork farmland while a fleet attacks
- * in composed waves (card 11.1): the D-pad flies, A fires. Every sprite
- * is spritegen art (ships keyed from cutouts, fx from fx.py) compiled by
- * arc1-assetc from games/flyover/assets.json — prep_art.py regenerates
- * both that manifest and the art strips.
+ * in composed waves (card 11.1): the D-pad flies, A fires, B charges
+ * (card 11.2). Every sprite is spritegen art (ships keyed from cutouts,
+ * fx from fx.py) compiled by arc1-assetc from games/flyover/assets.json
+ * — prep_art.py regenerates both that manifest and the art strips.
  *
  * The fleet — kind, behaviour, hit points, score:
  *   0 diver   straight dive, no gun                    1 hp   100
@@ -21,6 +21,18 @@
  * LCG. A gun foe marks itself (a red bar under the hull) for the last
  * 0.4 s before it shoots: the readable tell.
  *
+ * Weapons and pickups (card 11.2):
+ *   A      normal volley — 2..5 bolts, the spread grows with `power`
+ *   B hold charge 0.5 s; release fires one heavy bolt (2 hp, long cd)
+ *   B tap  twice within 0.4 s = the bomb: clears every enemy needle
+ *          and deals 3 hp to every foe (SELECT is unbound in the live
+ *          keymap, so the bomb cannot live there — README)
+ *   bomb   earned every 3000 points, also dropped by tanks and every
+ *          5th kill; count shown in the HUD
+ *   drops  kills leave pickups behind: P power (3 levels), S shield
+ *          (absorbs one hit, ring round the hull), B bomb charge.
+ *          Which drop is a pure function of the kind + `kills`.
+ *
  * Freestanding C for RV32IM: no libc, 32-bit arithmetic only, and fully
  * deterministic — the LCG seeds to 12345 at power-on, so the spawn
  * schedule, the wave formations and the clouds are a pure function of
@@ -28,7 +40,7 @@
  * file-scope globals below, read by name with --vars).
  *
  *   arcade1 run flyover.arc1 --input demo_input.txt \
- *       --vars state,score,lives,kills,wave,n_diver,n_ace
+ *       --vars state,score,lives,kills,wave,power,shield,bombs
  *
  * States: 0 = the title, 1 = flying, 2 = game over. START begins and
  * restarts.
@@ -49,14 +61,23 @@
 #define BTN_LEFT   0x4u
 #define BTN_RIGHT  0x8u
 #define BTN_A      0x10u
+#define BTN_B      0x20u
 #define BTN_START  0x40u
 
 /* --- pools --------------------------------------------------------------- */
 #define FOE_MAX   16
-#define SH_MAX    24          /* bolts + needles, one pool, team-tagged */
+#define SH_MAX    32          /* bolts + needles, one pool, team-tagged;
+                               * the power-3 volley is 5 wide, so the
+                               * player needs headroom over the fleet's */
 #define BOOM_MAX  8
+#define PICK_MAX  8           /* pickups on the field at once          */
 #define CLOUD_N   4           /* few, wide: haze over the fields, not clutter */
 #define CLOUD_H   9           /* three 3 px steps, the puff's total height    */
+
+/* the pickup kinds — indices into drop_ref and the collect switch */
+#define PICK_POWER  0
+#define PICK_SHIELD 1
+#define PICK_BOMB   2
 
 /* the fleet's kinds — indices into foe_hp/foe_pts/fleet_tab and the
  * sprite tables (foe_ref) */
@@ -84,12 +105,24 @@ int scroll = 0;               /* how far the world has scrolled, px */
  * table changes with the wave (card 11.1's acceptance) */
 int n_diver = 0, n_weaver = 0, n_sentry = 0;
 int n_dart = 0, n_tank = 0, n_ace = 0;
+/* weapons and pickups (card 11.2) — the lock vars of the acceptance */
+int power = 0;                /* 0..3: the volley's level            */
+int shield = 0;               /* 1 = one hit still buffered          */
+int bombs = 0;                /* bomb charges in store               */
+int charge = 0;               /* B held: frames of charge, 0..30     */
+int picks = 0;                /* pickups collected this game         */
+int n_drops = 0;              /* pickups dropped this game           */
 
 /* --- internal state ------------------------------------------------------ */
 static int fire_timer, invuln, spawn_timer, prev_pad, title_t;
+static int last_tap;          /* frame of the last B tap: the bomb's
+                               * second-tap window (24 f)              */
+static int bomb_mark;         /* score at the last free bomb: every
+                               * 3000 points the store refills        */
 static int snd_timer, snd_len, snd_f0, snd_f1;
 static unsigned c_hud, c_score, c_lives, c_panel, c_edge, c_title, c_sub;
 static unsigned c_warn;        /* the pre-shot tell's red bar            */
+static unsigned c_shield;      /* the ring round a buffered hull         */
 static unsigned c_haze[3];     /* the cloud's crown, body and shadow        */
 static unsigned ground_col[8];
 static int clouds[CLOUD_N][3];              /* x, y, w */
@@ -98,11 +131,13 @@ static int clouds[CLOUD_N][3];              /* x, y, w */
  * hold = the sentry's hover line, y. Both set for every kind so spawn
  * needs no branching beyond the movement table. */
 struct foe  { int x, y, kind, hp, vx, vy, fire, t, hold; };
-struct shot { int x, y, vx, vy, team, age; }; /* team 0 = yours, 1 = theirs */
+struct shot { int x, y, vx, vy, team, age, dmg; }; /* team 0 = yours, 1 = theirs */
 struct boom { int x, y, big, age; };          /* age < 0 = free */
+struct drop { int x, y, kind, age; };         /* age < 0 = free  */
 static struct foe  foes[FOE_MAX];
 static struct shot shs[SH_MAX];
 static struct boom booms[BOOM_MAX];
+static struct drop drops[PICK_MAX];
 
 /* --- the fleet's tables --------------------------------------------------- */
 static const unsigned char foe_hp[FOE_KINDS] =
@@ -147,6 +182,38 @@ static const sprite4_ref *foe_ref(int kind)
                                                : &foe_a_frames[0];
     }
 }
+
+/* One sprite per pickup kind (P green, S cyan, B orange — the orb
+ * strips' colours are the labels). */
+static const sprite4_ref *drop_ref(int kind)
+{
+    if (kind == PICK_SHIELD) return &orb_s_frames[0];
+    if (kind == PICK_BOMB)   return &orb_b_frames[0];
+    return &orb_p_frames[0];
+}
+
+static int drop_frames(int kind)
+{
+    if (kind == PICK_SHIELD) return ORB_S_FRAMES;
+    if (kind == PICK_BOMB)   return ORB_B_FRAMES;
+    return ORB_P_FRAMES;
+}
+
+/* Your volley per power level: dx from the hull and vx per bolt, -1 = no
+ * slot. p0 wingtips; p1 adds the centre shot; p2 widens it into a
+ * four-bolt fan; p3 keeps both (centre + fan). */
+static const signed char vol_dx[4][5] = {
+    {  2, 32, -1, -1, -1 },
+    {  2, 32, 17, -1, -1 },
+    {  2, 32, 10, 24, -1 },
+    {  2, 32, 17, 10, 24 },
+};
+static const signed char vol_vx[4][5] = {
+    { 0,  0,  0,  0, 0 },
+    { 0,  0,  0,  0, 0 },
+    { 0,  0, -1,  1, 0 },
+    { 0,  0,  0, -1, 1 },
+};
 
 /* the audio: one tone at a time, with a pitch sweep (SPEC.md §6) */
 #define AUDIO_FREQ (*(volatile unsigned int *)(ARCADE1_MMIO_BASE + +0x300u))
@@ -202,7 +269,7 @@ static void init_world(void)
 {
     int i;
 
-    /* the eleven spritegen palettes land in banks 0..10 (assets.h declares
+    /* the fourteen spritegen palettes land in banks 0..13 (assets.h declares
      * them; asset_sprite4 selects the bank per draw, this loads them) */
     gfx_pal_upload(0 * 16, player_palette, 16);
     gfx_pal_upload(1 * 16, foe_a_palette, 16);
@@ -215,6 +282,9 @@ static void init_world(void)
     gfx_pal_upload(8 * 16, dart_palette, 16);
     gfx_pal_upload(9 * 16, tank_palette, 16);
     gfx_pal_upload(10 * 16, ace_palette, 16);
+    gfx_pal_upload(11 * 16, orb_p_palette, 16);
+    gfx_pal_upload(12 * 16, orb_s_palette, 16);
+    gfx_pal_upload(13 * 16, orb_b_palette, 16);
 
     c_hud    = arcade1_rgb(0x18, 0x1C, 0x28);
     c_score  = arcade1_rgb(0xFF, 0xE0, 0x60);
@@ -226,6 +296,9 @@ static void init_world(void)
     /* the pre-shot tell: one saturated red no field colour reaches, so
      * the bar under a gun foe reads as warning, never as terrain */
     c_warn   = arcade1_rgb(0xFF, 0x40, 0x40);
+    /* the shield ring: brighter than the lives cyan, one step the HUD
+     * never uses, so it reads as a bubble, not as a number */
+    c_shield = arcade1_rgb(0x8C, 0xF0, 0xFF);
     /* the haze sits in one narrow blue-grey band, a whole step below the
      * bolts and the HUD: visible as sky, never as a target */
     c_haze[0] = arcade1_rgb(0x9C, 0xB2, 0xC6);  /* lit crown    */
@@ -245,6 +318,8 @@ static void init_world(void)
         shs[i].age = -1;
     for (i = 0; i < BOOM_MAX; i++)
         booms[i].age = -1;
+    for (i = 0; i < PICK_MAX; i++)
+        drops[i].age = -1;
     for (i = 0; i < CLOUD_N; i++) {               /* seeded, never time */
         clouds[i][0] = arcade1_rand(SCREEN_W);
         clouds[i][1] = HUD_H + arcade1_rand(SCREEN_H - HUD_H);
@@ -261,6 +336,8 @@ static void pools_clear(void)
         shs[i].age = -1;
     for (i = 0; i < BOOM_MAX; i++)
         booms[i].age = -1;
+    for (i = 0; i < PICK_MAX; i++)
+        drops[i].age = -1;
     enemies = 0;
 }
 
@@ -298,6 +375,7 @@ static void fire_needle(struct foe *f)
     shs[s].vx = (px + PLAYER_W / 2 > f->x + 17) ? 1 : -1;  /* lean at you */
     shs[s].vy = 3;
     shs[s].team = 1;
+    shs[s].dmg = 1;
     shs[s].age = 0;
 }
 
@@ -326,6 +404,7 @@ static void fire_aimed(struct foe *f)
     shs[s].vx = v;
     shs[s].vy = 3;
     shs[s].team = 1;
+    shs[s].dmg = 1;
     shs[s].age = 0;
 }
 
@@ -346,6 +425,7 @@ static void fire_spray(struct foe *f)
         shs[s].vx = d;
         shs[s].vy = 3;
         shs[s].team = 1;
+        shs[s].dmg = 1;
         shs[s].age = 0;
     }
 }
@@ -367,6 +447,7 @@ static void fire_twin(struct foe *f)
         shs[s].vx = 0;
         shs[s].vy = 5;
         shs[s].team = 1;
+        shs[s].dmg = 1;
         shs[s].age = 0;
     }
 }
@@ -575,23 +656,114 @@ static void spawn_boom(int x, int y, int big)
     booms[i].age = 0;
 }
 
+/* What a kill leaves behind — pure function of the kind, `kills` and the
+ * current store: aces drop power (bomb charge at full power), tanks a
+ * bomb charge, an unhurt sentry a shield, and every fifth kill pays out
+ * regardless. Deterministic: no dice, no timers. */
+static void spawn_drop(const struct foe *f)
+{
+    int k = -1, i;
+    if (f->kind == FOE_ACE)
+        k = power < 3 ? PICK_POWER : PICK_BOMB;
+    else if (f->kind == FOE_TANK)
+        k = PICK_BOMB;
+    else if (f->kind == FOE_SENTRY && !shield)
+        k = PICK_SHIELD;
+    if (k < 0 && kills % 5 == 0)
+        k = power < 3 ? PICK_POWER : PICK_BOMB;
+    if (k < 0)
+        return;
+    for (i = 0; i < PICK_MAX; i++)
+        if (drops[i].age < 0)
+            break;
+    if (i == PICK_MAX)
+        return;
+    drops[i].x = f->x + foe_ref(f->kind)->w / 2 - 8;
+    drops[i].y = f->y + foe_ref(f->kind)->h / 2 - 8;
+    drops[i].kind = k;
+    drops[i].age = 0;
+    n_drops++;
+}
+
+/* One hit landed (a bolt or the bomb): hp, score, blast, drop — shared
+ * so the bomb awards exactly what a shot would. */
+static void damage_foe(struct foe *f, int dmg)
+{
+    const sprite4_ref *eref = foe_ref(f->kind);
+    f->hp -= dmg;
+    if (f->hp > 0)
+        return;
+    f->hp = 0;
+    enemies--;
+    kills++;
+    score += foe_pts[f->kind];
+    spawn_boom(f->x + eref->w / 2 - 16, f->y + eref->h / 2 - 16, 0);
+    spawn_drop(f);
+    sfx(900, 220, 12);
+}
+
 static void fire_bolt(void)
 {
-    int s, n = 0;
-    for (s = 0; s < SH_MAX && n < 2; s++) {
-        if (shs[s].age >= 0)
-            continue;
-        shs[s].x = px + (n ? PLAYER_W - 10 : 2);
+    int s, n = 0, k = power < 0 ? 0 : (power > 3 ? 3 : power);
+    for (n = 0; n < 5 && vol_dx[k][n] >= 0; n++) {
+        for (s = 0; s < SH_MAX; s++)
+            if (shs[s].age < 0)
+                break;
+        if (s == SH_MAX)
+            break;
+        shs[s].x = px + vol_dx[k][n];
         shs[s].y = py + 4;
-        shs[s].vx = 0;
+        shs[s].vx = vol_vx[k][n];
         shs[s].vy = -7;
         shs[s].team = 0;
+        shs[s].dmg = 1;
         shs[s].age = 0;
-        n++;
     }
     shots += n;
     fire_timer = 9;
     sfx(1600, 800, 5);
+}
+
+/* The charged shot: one heavy bolt up the middle (2 hp), drawn as a
+ * double-length streak, on a 0.5 s cooldown — hold B for 30 frames and
+ * release. */
+static void fire_heavy(void)
+{
+    int s;
+    for (s = 0; s < SH_MAX; s++)
+        if (shs[s].age < 0)
+            break;
+    if (s == SH_MAX)
+        return;
+    shs[s].x = px + PLAYER_W / 2 - 4;
+    shs[s].y = py + 2;
+    shs[s].vx = 0;
+    shs[s].vy = -6;
+    shs[s].team = 0;
+    shs[s].dmg = 2;
+    shs[s].age = 0;
+    shots++;
+    fire_timer = 30;
+    charge = 0;
+    sfx(1200, 400, 8);
+}
+
+/* The bomb: every enemy needle gone, 3 hp on every foe (kills award
+ * score and drops exactly as a bolt would). B tapped twice inside 0.4 s
+ * — the card's choice over SELECT, which the live keymap leaves
+ * unbound, so a SELECT bomb could not be fired in --live play. */
+static void use_bomb(void)
+{
+    int i;
+    bombs--;
+    for (i = 0; i < SH_MAX; i++)
+        if (shs[i].age >= 0 && shs[i].team == 1)
+            shs[i].age = -1;
+    for (i = 0; i < FOE_MAX; i++)
+        if (foes[i].hp > 0)
+            damage_foe(&foes[i], 3);
+    spawn_boom(px + PLAYER_W / 2 - 32, py + PLAYER_H / 2 - 32, 1);
+    sfx(1400, 120, 30);
 }
 
 static void player_hit(void)
@@ -632,22 +804,38 @@ static void collide(void)
                          eref->cw, eref->ch))
                 continue;
             s->age = -1;
-            if (--f->hp <= 0) {
-                f->hp = 0;
-                enemies--;
-                kills++;
-                score += foe_pts[f->kind];
-                spawn_boom(f->x + eref->w / 2 - 16,
-                           f->y + eref->h / 2 - 16, 0);
-                sfx(900, 220, 12);
-            }
+            damage_foe(f, s->dmg);
             break;                              /* one bolt, one target */
         }
     }
+
+    /* pickups vs you: touch collects, even mid-invulnerability */
+    for (i = 0; i < PICK_MAX; i++) {
+        struct drop *d = &drops[i];
+        const sprite4_ref *r;
+        if (d->age < 0)
+            continue;
+        r = drop_ref(d->kind);
+        if (!overlap(d->x + r->cx, d->y + r->cy, r->cw, r->ch,
+                     px + pref->cx, py + pref->cy, pref->cw, pref->ch))
+            continue;
+        d->age = -1;
+        picks++;
+        if (d->kind == PICK_POWER) {
+            if (power < 3)
+                power++;
+        } else if (d->kind == PICK_SHIELD) {
+            shield = 1;
+        } else {
+            bombs++;
+        }
+        sfx(1040, 1560, 8);
+    }
+
     if (invuln > 0 || state != 1)
         return;
 
-    /* their needles vs you */
+    /* their needles vs you — the shield eats the first hit and breaks */
     for (i = 0; i < SH_MAX; i++) {
         struct shot *s = &shs[i];
         if (s->age < 0 || s->team != 1)
@@ -656,7 +844,13 @@ static void collide(void)
                     needle_frames[0].cw, needle_frames[0].ch,
                     px + pref->cx, py + pref->cy, pref->cw, pref->ch)) {
             s->age = -1;
-            player_hit();
+            if (shield) {
+                shield = 0;
+                invuln = 45;               /* the break, not a lost life */
+                sfx(300, 900, 8);
+            } else {
+                player_hit();
+            }
             return;
         }
     }
@@ -674,9 +868,44 @@ static void collide(void)
             enemies--;
             spawn_boom(f->x + eref->w / 2 - 16,
                        f->y + eref->h / 2 - 16, 0);
-            player_hit();
+            if (shield) {
+                shield = 0;
+                invuln = 45;
+                sfx(300, 900, 8);
+            } else {
+                player_hit();
+            }
             return;
         }
+    }
+}
+
+/* The drops ride the world toward you: 1 px/frame faster than the ground
+ * scrolls (the clouds' rule), downward — at needle speed, so a pickup
+ * arrives on the same cadence as a threat. They also slide toward your
+ * column: a kill's reward should be catchable by steering, not by
+ * contorting the weave. */
+static void drops_update(void)
+{
+    int i;
+    for (i = 0; i < PICK_MAX; i++) {
+        struct drop *d = &drops[i];
+        int tx;
+        if (d->age < 0)
+            continue;
+        d->y += 3;
+        tx = px + PLAYER_W / 2 - 8;           /* your column, drop-centred */
+        if (d->x + 2 < tx)
+            d->x += 2;
+        else if (d->x - 2 > tx)
+            d->x -= 2;
+        else if (d->x < tx)
+            d->x++;
+        else if (d->x > tx)
+            d->x--;
+        d->age++;
+        if (d->y > SCREEN_H)
+            d->age = -1;
     }
 }
 
@@ -690,6 +919,14 @@ static void start_game(void)
     hits_taken = 0;
     n_diver = n_weaver = n_sentry = 0;
     n_dart = n_tank = n_ace = 0;
+    power = 0;
+    shield = 0;
+    bombs = 0;
+    charge = 0;
+    picks = 0;
+    n_drops = 0;
+    last_tap = -1000;               /* no bomb window carries over      */
+    bomb_mark = 0;
     px = (SCREEN_W - PLAYER_W) / 2;
     py = SCREEN_H - PLAYER_H - 8;
     fire_timer = 0;
@@ -703,6 +940,8 @@ static void start_game(void)
 static void update(unsigned pad)
 {
     int start = (pad & BTN_START) && !(prev_pad & BTN_START);
+    int b_rel = !(pad & BTN_B) && (prev_pad & BTN_B);
+    int b_held = (pad & BTN_B) != 0;
     prev_pad = pad;
     frame_no++;
 
@@ -752,6 +991,22 @@ static void update(unsigned pad)
     if ((pad & BTN_A) && fire_timer <= 0)
         fire_bolt();
 
+    /* B: hold to charge (30 f = 0.5 s), release fires the heavy bolt; a
+     * release before full charge counts as a tap, and two taps inside
+     * 24 frames set off the bomb. */
+    if (b_held) {
+        if (charge < 30)
+            charge++;
+    } else if (b_rel && charge > 0) {
+        if (charge >= 30)
+            fire_heavy();
+        else if (bombs > 0 && frame_no - last_tap <= 24)
+            use_bomb();
+        else
+            last_tap = frame_no;
+        charge = 0;
+    }
+
     if (--spawn_timer <= 0) {
         spawn_wave();
         /* spawn rate is part of the curve: 132 frames after wave 1,
@@ -762,7 +1017,13 @@ static void update(unsigned pad)
     foes_update();
     shots_update();
     booms_update();
+    drops_update();
     collide();
+    /* every 3000 points refills the bomb store */
+    while (score - bomb_mark >= 3000) {
+        bombs++;
+        bomb_mark += 3000;
+    }
     sfx_update();
 }
 
@@ -807,6 +1068,8 @@ static void draw_hud(void)
     text_u32(160, 4, (unsigned)lives, 1, c_lives);
     text_draw(192, 4, "WAVE", 0xFFFFu);
     text_u32(232, 4, (unsigned)wave, 2, c_score);
+    text_draw(264, 4, "BOMB", 0xFFFFu);
+    text_u32(304, 4, (unsigned)bombs, 2, c_score);
 }
 
 static void draw_title(void)
@@ -858,7 +1121,13 @@ static void draw(void)
         struct shot *s = &shs[i];
         if (s->age < 0)
             continue;
-        if (s->team == 0)
+        if (s->team == 0 && s->dmg > 1) {
+            /* the heavy bolt reads as one long streak */
+            asset_sprite4(&bolt_frames[(s->age / 4) % BOLT_FRAMES],
+                          s->x, s->y, 0u);
+            asset_sprite4(&bolt_frames[(s->age / 4) % BOLT_FRAMES],
+                          s->x, s->y + 12, 0u);
+        } else if (s->team == 0)
             asset_sprite4(&bolt_frames[(s->age / 4) % BOLT_FRAMES],
                           s->x, s->y, 0u);
         else
@@ -866,9 +1135,38 @@ static void draw(void)
                           s->x, s->y, 0u);
     }
 
+    for (i = 0; i < PICK_MAX; i++) {            /* P green, S cyan, B orange */
+        struct drop *d = &drops[i];
+        if (d->age < 0)
+            continue;
+        asset_sprite4(&drop_ref(d->kind)[(frame_no / 4) %
+                                         drop_frames(d->kind)],
+                      d->x, d->y, 0u);
+    }
+
     if (state == 0 ||
         (state == 1 && (!invuln || ((invuln >> 3) & 1) == 0)))
         asset_sprite4(&player_frames[0], px, py, 0u);
+
+    /* the shield: a cyan ring round the hull while one hit is buffered */
+    if (state == 1 && shield) {
+        arcade1_rect(px - 2, py - 2, PLAYER_W + 4, 1, c_shield);
+        arcade1_rect(px - 2, py + PLAYER_H + 1, PLAYER_W + 4, 1, c_shield);
+        arcade1_rect(px - 2, py - 2, 1, PLAYER_H + 4, c_shield);
+        arcade1_rect(px + PLAYER_W + 1, py - 2, 1, PLAYER_H + 4, c_shield);
+    }
+
+    /* the charge meter: a bar over the hull, yellow and full at ready */
+    if (state == 1 && charge > 0) {
+        int by = py - 5, bx = px + PLAYER_W / 2 - 9;
+        if (by < HUD_H + 1)                 /* never hide it under the HUD */
+            by = py + PLAYER_H + 3;
+        if (by + 2 <= SCREEN_H) {
+            arcade1_rect(bx, by, 18, 2, c_edge);
+            arcade1_rect(bx, by, 2 + charge / 2, 2,
+                         charge >= 30 ? c_score : c_sub);
+        }
+    }
 
     for (i = 0; i < BOOM_MAX; i++) {
         struct boom *b = &booms[i];

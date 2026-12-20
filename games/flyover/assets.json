@@ -231,6 +231,69 @@
     "#C6985C",
     "#434343"
    ]
+  },
+  "orb_p": {
+   "bank": 11,
+   "colors": [
+    "#FF00FF",
+    "#67FF5A",
+    "#FFFFFF",
+    "#B2FFA6",
+    "#8AFF7F",
+    "#DFFFD8",
+    "#9FFF94",
+    "#76FF6B",
+    "#E9FFE2",
+    "#82FF76",
+    "#A9FF9E",
+    "#70FF62",
+    "#7BFF71",
+    "#E5FFDD",
+    "#AEFFA1",
+    "#A5FF9A"
+   ]
+  },
+  "orb_s": {
+   "bank": 12,
+   "colors": [
+    "#FF00FF",
+    "#3FCCFF",
+    "#FFFFFF",
+    "#8FF8FF",
+    "#C7FFFF",
+    "#67E2FF",
+    "#55D2FF",
+    "#7DEAFF",
+    "#45E0FF",
+    "#D1FFFF",
+    "#5FDDFF",
+    "#48CBFF",
+    "#41D4FF",
+    "#89F3FF",
+    "#82F0FF",
+    "#5AD9FF"
+   ]
+  },
+  "orb_b": {
+   "bank": 13,
+   "colors": [
+    "#FF00FF",
+    "#FF9B27",
+    "#FFFFFF",
+    "#FFDC76",
+    "#FFFBB8",
+    "#FFB950",
+    "#FFA33F",
+    "#FFC967",
+    "#FFA82A",
+    "#FFAA48",
+    "#FFD46F",
+    "#FF9B31",
+    "#FFF6B0",
+    "#FFB24A",
+    "#FFD06B",
+    "#FFAC43"
+   ]
   }
  },
  "sprites": [
@@ -441,6 +504,66 @@
     "seed": 0,
     "licence": "owner to confirm"
    }
+  },
+  {
+   "name": "orb_p",
+   "file": "art/orb_p.png",
+   "palette": "orb_p",
+   "frames": 4,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    4,
+    4,
+    8,
+    8
+   ]
+  },
+  {
+   "name": "orb_s",
+   "file": "art/orb_s.png",
+   "palette": "orb_s",
+   "frames": 4,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    4,
+    4,
+    8,
+    8
+   ]
+  },
+  {
+   "name": "orb_b",
+   "file": "art/orb_b.png",
+   "palette": "orb_b",
+   "frames": 4,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    4,
+    4,
+    8,
+    8
+   ]
   }
  ],
  "roles": {
