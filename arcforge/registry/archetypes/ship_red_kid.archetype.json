@@ -1,0 +1,1450 @@
+{
+ "archetype": "ship_red_kid",
+ "version": "1.0.0",
+ "description": "Imported by kid2ship from red_kid.svg: conservative cleanup, inferred symmetry, 60 px long, nose up. Anchors are ESTIMATED -- check them in the Composer.",
+ "view": "top",
+ "canvas": {
+  "default": [
+   74,
+   64
+  ],
+  "supported": [
+   [
+    74,
+    64
+   ]
+  ]
+ },
+ "params": {
+  "body_ramp": {
+   "type": "ramp",
+   "default": "red",
+   "allow": [
+    "blue",
+    "gold",
+    "green",
+    "red",
+    "steel"
+   ]
+  },
+  "trim_ramp": {
+   "type": "ramp",
+   "default": "steel",
+   "allow": [
+    "blue",
+    "gold",
+    "green",
+    "red",
+    "steel"
+   ]
+  }
+ },
+ "layers": [
+  "back",
+  "body",
+  "foreground",
+  "fx"
+ ],
+ "parts": {
+  "root": {
+   "shapes": []
+  },
+  "hull": {
+   "shapes": [
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 36,
+     "y": 3,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 35,
+     "y": 6,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 34,
+     "y": 7,
+     "w": 1,
+     "h": 2,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 33,
+     "y": 9,
+     "w": 1,
+     "h": 3,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 32,
+     "y": 12,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 31,
+     "y": 13,
+     "w": 1,
+     "h": 3,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 30,
+     "y": 16,
+     "w": 1,
+     "h": 2,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 29,
+     "y": 18,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 27,
+     "y": 19,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 25,
+     "y": 20,
+     "w": 1,
+     "h": 2,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 23,
+     "y": 22,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 22,
+     "y": 23,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 21,
+     "y": 24,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 20,
+     "y": 25,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 19,
+     "y": 26,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 28,
+     "y": 26,
+     "w": 2,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 18,
+     "y": 27,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 27,
+     "y": 27,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 30,
+     "y": 27,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 17,
+     "y": 28,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 26,
+     "y": 28,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 29,
+     "y": 28,
+     "w": 1,
+     "h": 2,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 15,
+     "y": 29,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 25,
+     "y": 29,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 14,
+     "y": 30,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 24,
+     "y": 30,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 30,
+     "y": 30,
+     "w": 1,
+     "h": 5,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 13,
+     "y": 31,
+     "w": 1,
+     "h": 2,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 23,
+     "y": 31,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 21,
+     "y": 32,
+     "w": 2,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 12,
+     "y": 33,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 20,
+     "y": 33,
+     "w": 1,
+     "h": 2,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 11,
+     "y": 34,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 10,
+     "y": 35,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 18,
+     "y": 35,
+     "w": 2,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 31,
+     "y": 35,
+     "w": 1,
+     "h": 17,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 8,
+     "y": 36,
+     "w": 1,
+     "h": 4,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 17,
+     "y": 36,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 16,
+     "y": 37,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 15,
+     "y": 38,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 14,
+     "y": 39,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 7,
+     "y": 40,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 13,
+     "y": 40,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 8,
+     "y": 41,
+     "w": 1,
+     "h": 2,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 12,
+     "y": 41,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 11,
+     "y": 42,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 9,
+     "y": 43,
+     "w": 2,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 30,
+     "y": 52,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 29,
+     "y": 53,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 28,
+     "y": 54,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 27,
+     "y": 55,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 35,
+     "y": 55,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 26,
+     "y": 56,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 34,
+     "y": 56,
+     "w": 1,
+     "h": 2,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 36,
+     "y": 56,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 25,
+     "y": 57,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 24,
+     "y": 58,
+     "w": 1,
+     "h": 2,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 33,
+     "y": 58,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 30,
+     "y": 59,
+     "w": 2,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 25,
+     "y": 60,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 27,
+     "y": 60,
+     "w": 3,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 26,
+     "y": 61,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 35,
+     "y": 7,
+     "w": 1,
+     "h": 2,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 34,
+     "y": 9,
+     "w": 2,
+     "h": 3,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 33,
+     "y": 12,
+     "w": 3,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 32,
+     "y": 13,
+     "w": 4,
+     "h": 3,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 31,
+     "y": 16,
+     "w": 5,
+     "h": 2,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 30,
+     "y": 18,
+     "w": 6,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 29,
+     "y": 19,
+     "w": 7,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 27,
+     "y": 20,
+     "w": 9,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 26,
+     "y": 21,
+     "w": 10,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 25,
+     "y": 22,
+     "w": 11,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 23,
+     "y": 23,
+     "w": 13,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 22,
+     "y": 24,
+     "w": 14,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 21,
+     "y": 25,
+     "w": 15,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 20,
+     "y": 26,
+     "w": 8,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 30,
+     "y": 26,
+     "w": 6,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 19,
+     "y": 27,
+     "w": 8,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 31,
+     "y": 27,
+     "w": 5,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 18,
+     "y": 28,
+     "w": 8,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 30,
+     "y": 28,
+     "w": 6,
+     "h": 2,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 17,
+     "y": 29,
+     "w": 8,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 15,
+     "y": 30,
+     "w": 9,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 31,
+     "y": 30,
+     "w": 5,
+     "h": 5,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 14,
+     "y": 31,
+     "w": 9,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 14,
+     "y": 32,
+     "w": 7,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 13,
+     "y": 33,
+     "w": 7,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 12,
+     "y": 34,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 14,
+     "y": 34,
+     "w": 6,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 11,
+     "y": 35,
+     "w": 7,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 32,
+     "y": 35,
+     "w": 4,
+     "h": 16,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 10,
+     "y": 36,
+     "w": 7,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 9,
+     "y": 37,
+     "w": 7,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 9,
+     "y": 38,
+     "w": 6,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 9,
+     "y": 39,
+     "w": 5,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 8,
+     "y": 40,
+     "w": 5,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 9,
+     "y": 41,
+     "w": 3,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 9,
+     "y": 42,
+     "w": 2,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 32,
+     "y": 51,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 34,
+     "y": 51,
+     "w": 2,
+     "h": 3,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 31,
+     "y": 52,
+     "w": 2,
+     "h": 2,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 29,
+     "y": 54,
+     "w": 7,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 28,
+     "y": 55,
+     "w": 7,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 27,
+     "y": 56,
+     "w": 2,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 30,
+     "y": 56,
+     "w": 4,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 26,
+     "y": 57,
+     "w": 2,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 30,
+     "y": 57,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 33,
+     "y": 57,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 25,
+     "y": 58,
+     "w": 2,
+     "h": 2,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 29,
+     "y": 58,
+     "w": 3,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 28,
+     "y": 59,
+     "w": 2,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 26,
+     "y": 60,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 36,
+     "y": 4,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.light",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 36,
+     "y": 11,
+     "w": 1,
+     "h": 28,
+     "fill": "$body_ramp.light",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 28,
+     "y": 19,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.light",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 26,
+     "y": 20,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.light",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 24,
+     "y": 22,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.light",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 16,
+     "y": 29,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.light",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 9,
+     "y": 36,
+     "w": 1,
+     "h": 1,
+     "fill": "$body_ramp.light",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "body",
+     "x": 36,
+     "y": 40,
+     "w": 1,
+     "h": 13,
+     "fill": "$body_ramp.light",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 35,
+     "y": 4,
+     "w": 1,
+     "h": 1,
+     "fill": "$trim_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 35,
+     "y": 5,
+     "w": 2,
+     "h": 1,
+     "fill": "$trim_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 36,
+     "y": 6,
+     "w": 1,
+     "h": 2,
+     "fill": "$trim_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 28,
+     "y": 57,
+     "w": 1,
+     "h": 1,
+     "fill": "$trim_ramp.shadow",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 36,
+     "y": 8,
+     "w": 1,
+     "h": 1,
+     "fill": "$trim_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 29,
+     "y": 56,
+     "w": 1,
+     "h": 2,
+     "fill": "$trim_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 27,
+     "y": 58,
+     "w": 2,
+     "h": 1,
+     "fill": "$trim_ramp.base",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 36,
+     "y": 9,
+     "w": 1,
+     "h": 2,
+     "fill": "$trim_ramp.light",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 36,
+     "y": 53,
+     "w": 1,
+     "h": 3,
+     "fill": "$trim_ramp.light",
+     "mirror": "x"
+    },
+    {
+     "shape": "rect",
+     "layer": "foreground",
+     "x": 27,
+     "y": 59,
+     "w": 1,
+     "h": 1,
+     "fill": "$trim_ramp.light",
+     "mirror": "x"
+    }
+   ]
+  }
+ },
+ "anchors": {
+  "origin": {
+   "part": "root",
+   "at": [
+    37,
+    54
+   ]
+  },
+  "nose": {
+   "part": "hull",
+   "at": [
+    37,
+    4
+   ]
+  },
+  "cockpit": {
+   "part": "hull",
+   "at": [
+    37,
+    21
+   ]
+  },
+  "wing_l": {
+   "part": "hull",
+   "at": [
+    20,
+    30
+   ]
+  },
+  "wing_r": {
+   "part": "hull",
+   "at": [
+    53,
+    30
+   ]
+  },
+  "tip_l": {
+   "part": "hull",
+   "at": [
+    7,
+    40
+   ]
+  },
+  "tip_r": {
+   "part": "hull",
+   "at": [
+    66,
+    40
+   ]
+  },
+  "engine_l": {
+   "part": "hull",
+   "at": [
+    34,
+    57
+   ]
+  },
+  "engine_r": {
+   "part": "hull",
+   "at": [
+    39,
+    57
+   ]
+  },
+  "tail": {
+   "part": "hull",
+   "at": [
+    37,
+    60
+   ]
+  }
+ },
+ "animations": {
+  "idle": {
+   "fps": 8,
+   "loop": true,
+   "frames": [
+    {
+     "offsets": {}
+    }
+   ]
+  }
+ },
+ "collision": {
+  "hurtbox": {
+   "rect": [
+    32,
+    8,
+    8,
+    47
+   ]
+  }
+ }
+}
