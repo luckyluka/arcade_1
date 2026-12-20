@@ -40,7 +40,8 @@
 #define FOE_MAX   16
 #define SH_MAX    24          /* bolts + needles, one pool, team-tagged */
 #define BOOM_MAX  8
-#define CLOUD_N   6
+#define CLOUD_N   4           /* few, wide: haze over the fields, not clutter */
+#define CLOUD_H   9           /* three 3 px steps, the puff's total height    */
 
 /* --- observable state: file-scope globals, the tools read them by name -- */
 int state = 0;                /* 0 title, 1 flying, 2 game over */
@@ -59,6 +60,7 @@ int scroll = 0;               /* how far the world has scrolled, px */
 static int fire_timer, invuln, spawn_timer, prev_pad, title_t;
 static int snd_timer, snd_len, snd_f0, snd_f1;
 static unsigned c_hud, c_score, c_lives, c_panel, c_edge, c_title, c_sub;
+static unsigned c_haze[3];     /* the cloud's crown, body and shadow        */
 static unsigned ground_col[8];
 static int clouds[CLOUD_N][3];              /* x, y, w */
 
@@ -140,6 +142,11 @@ static void init_world(void)
     c_edge   = arcade1_rgb(0x42, 0x59, 0x7B);
     c_title  = arcade1_rgb(0xFF, 0xE0, 0x60);
     c_sub    = arcade1_rgb(0xDE, 0xE7, 0xF7);
+    /* the haze sits in one narrow blue-grey band, a whole step below the
+     * bolts and the HUD: visible as sky, never as a target */
+    c_haze[0] = arcade1_rgb(0x9C, 0xB2, 0xC6);  /* lit crown    */
+    c_haze[1] = arcade1_rgb(0x88, 0xA0, 0xB6);  /* body         */
+    c_haze[2] = arcade1_rgb(0x78, 0x90, 0xA6);  /* shadowed base */
     ground_col[0] = arcade1_rgb(0x2E, 0x5A, 0x28);  /* deep green   */
     ground_col[1] = arcade1_rgb(0x3E, 0x74, 0x33);  /* meadow       */
     ground_col[2] = arcade1_rgb(0x55, 0x8C, 0x3A);  /* light green  */
@@ -157,7 +164,7 @@ static void init_world(void)
     for (i = 0; i < CLOUD_N; i++) {               /* seeded, never time */
         clouds[i][0] = arcade1_rand(SCREEN_W);
         clouds[i][1] = HUD_H + arcade1_rand(SCREEN_H - HUD_H);
-        clouds[i][2] = 24 + arcade1_rand(4) * 8;
+        clouds[i][2] = 40 + arcade1_rand(4) * 12;   /* 40..76 px wide */
     }
 }
 
@@ -175,13 +182,20 @@ static void pools_clear(void)
 
 /* --- world update -------------------------------------------------------- */
 
-static void clouds_update(void)
+/* The clouds hang between you and the fields, so they travel the way the
+ * world does — upward — and one px per frame faster than the ground scrolls
+ * (3 against its 2 in flight, 2 against its 1 on the title): the parallax of
+ * a NEAR layer, which is what keeps them from sliding down the fields toward
+ * you. Falling downward at 3 px/frame was the exact motion of an incoming
+ * needle (fire_needle: vy = 3), in the brightest colour on screen. */
+static void clouds_update(int step)
 {
     int i;
+    step++;
     for (i = 0; i < CLOUD_N; i++) {
-        clouds[i][1] += 3;
-        if (clouds[i][1] > SCREEN_H) {
-            clouds[i][1] = HUD_H - 6;
+        clouds[i][1] -= step;
+        if (clouds[i][1] < HUD_H - CLOUD_H) {  /* off the top: re-enter low */
+            clouds[i][1] = SCREEN_H;
             clouds[i][0] = arcade1_rand(SCREEN_W);
         }
     }
@@ -431,7 +445,7 @@ static void update(unsigned pad)
     if (state != 1) {               /* title and game over drift on */
         if (state == 0) {
             scroll += 1;            /* the title's attract-mode drift */
-            clouds_update();
+            clouds_update(1);
             {                       /* the ship sweeps across the title */
                 int span = SCREEN_W - PLAYER_W;
                 int t = title_t++ % (span * 2);
@@ -448,7 +462,7 @@ static void update(unsigned pad)
     }
 
     scroll += 2;                    /* the world rushes past beneath you */
-    clouds_update();
+    clouds_update(2);
     if (invuln > 0)
         invuln--;
     if (fire_timer > 0)
@@ -503,13 +517,18 @@ static void draw_ground(void)
                      ground_col[5]);
 }
 
+/* The puff is three stepped rows, widest at the base, so the silhouette
+ * tapers instead of ending in a hard bar — haze lit from above, in one
+ * blue-grey family (c_haze), never white. */
 static void draw_clouds(void)
 {
     int i;
     for (i = 0; i < CLOUD_N; i++) {
         int x = clouds[i][0], y = clouds[i][1], w = clouds[i][2];
-        arcade1_rect(x, y, w, 5, 0xFFFFu);
-        arcade1_rect(x + 4, y - 3, w - 8, 4, 0xEF7Du);
+        int s1 = w / 5, s2 = w / 12;       /* shoulder insets */
+        arcade1_rect(x + s1, y,           w - 2 * s1, 3, c_haze[0]);
+        arcade1_rect(x + s2, y + 3,       w - 2 * s2, 3, c_haze[1]);
+        arcade1_rect(x,      y + CLOUD_H - 3, w,      3, c_haze[2]);
     }
 }
 
