@@ -1,4 +1,4 @@
-# arc1-syms crc32=0x72515422
+# arc1-syms crc32=0xe769a184
 20000028 D alt
 200009cc b alt_flash
 2000099c B altitude

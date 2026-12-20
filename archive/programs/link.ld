@@ -1,10 +1,10 @@
 /* ARCADE-1 guest linker script (milestone 10).
  *
- * Memory map (v0.2; matches src/arcade1/memory.h and programs/arcade1_map.h):
- *   ROM 0x00000000..0x0003FFFF  256 KiB  code + read-only data + the stored
+ * Memory map (v0.3; matches src/arcade1/memory.h and programs/arcade1_map.h):
+ *   ROM 0x00000000..0x003FFFFF    4 MiB  code + read-only data + the stored
  *                                        image of .data
- *   RAM 0x20000000..0x2000FFFF   64 KiB  .data/.bss + stack (grows down from
- *                                        the top, 0x20010000)
+ *   RAM 0x20000000..0x2007FFFF  512 KiB  .data/.bss + stack (grows down from
+ *                                        the top, 0x20080000)
  *
  * .text.init (crt0's _start) is forced to ROM base so it sits at 0x0000 —
  * where the CPU resets. .data is *stored* in ROM (LMA) but *lives* in RAM
@@ -14,8 +14,8 @@
 
 MEMORY
 {
-    rom (rx)  : ORIGIN = 0x00000000, LENGTH = 256K
-    ram (rwx) : ORIGIN = 0x20000000, LENGTH = 64K
+    rom (rx)  : ORIGIN = 0x00000000, LENGTH = 4M
+    ram (rwx) : ORIGIN = 0x20000000, LENGTH = 512K
 }
 
 ENTRY(_start)

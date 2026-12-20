@@ -6,8 +6,8 @@ games on it. Everything is deterministic — same inputs, same hashes.
 
 ## What is the machine?
 
-A RISC-V (RV32IM) console: 480×270 @ 60 fps video, 48 kHz audio, 256 KiB
-ROM / 64 KiB RAM / 4 KiB MMIO. The contract — memory map, devices, frame
+A RISC-V (RV32IM) console: 480×270 @ 60 fps video, 48 kHz audio, 4 MiB
+ROM / 512 KiB RAM / 4 KiB MMIO. The contract — memory map, devices, frame
 protocol, determinism — is [docs/SPEC.md](docs/SPEC.md); why it is designed
 that way is [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). When a document
 and the CLI disagree, `arcade1 info` is right.

@@ -1,6 +1,6 @@
 # ARCADE-1 Cheat Sheet — guest API + tools
 
-Memory map: ROM 256KiB at 0x00000000 (code + const data), RAM 64KiB at
+Memory map: ROM 4MiB at 0x00000000 (code + const data), RAM 512KiB at
 0x20000000 (data/bss/stack), MMIO 4KiB at 0x40000000. Images and cell
 maps must point into ROM or RAM.
 
@@ -212,7 +212,7 @@ A 16-byte little-endian header, then the flat guest binary (the bytes
 
     offset 0x00  char[4]  magic "ARC1"
     offset 0x04  u32      format version = 1
-    offset 0x08  u32      payload size in bytes (1..262144 = ROM size)
+    offset 0x08  u32      payload size in bytes (1..4194304 = ROM size)
     offset 0x0C  u32      CRC-32 of the payload (standard zlib CRC-32)
     offset 0x10  payload  flat RV32IM .bin, loaded at 0x00000000
 

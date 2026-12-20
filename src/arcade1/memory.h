@@ -8,8 +8,8 @@
  * ROM is loaded once (arcade1_load_rom) and is read-only at runtime; RAM is
  * read/write; MMIO (milestone 11) routes to a host-registered device handler,
  * which is how a guest program reaches a device register. The growth-friendly
- * map (ROM 256 KiB, RAM 64 KiB, MMIO 4 KiB, each at a 512 MiB boundary) is
- * pinned in SPEC.md section 6.
+ * map (ROM 4 MiB, RAM 512 KiB, MMIO 4 KiB, each at a 512 MiB boundary) is
+ * pinned in SPEC.md section 2/6.
  *
  * No dependency on libretro or any host frontend.
  */
@@ -21,17 +21,17 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* --- Memory map (v0.2, pinned in SPEC.md section 6) ---------------------- *
+/* --- Memory map (v0.3, pinned in SPEC.md) -------------------------------- *
  * ROM is loaded once (arcade1_load_rom) and is read-only at runtime; RAM is
  * read/write; MMIO routes to a device handler. Addresses are byte addresses;
  * accesses are little-endian. Each region sits at a 512 MiB boundary so the
  * map has room to grow (more ROM/RAM/MMIO) without moving anything.
  *
- *   ROM   0x00000000..0x0003FFFF   256 KiB  program image (read-only)
- *   gap   0x00040000..0x1FFFFFFF            unused (out of range)
- *   RAM   0x20000000..0x2000FFFF    64 KiB  data + stack (grows down from
- *                                           0x20010000)
- *   gap   0x20010000..0x3FFFFFFF            unused (out of range)
+ *   ROM   0x00000000..0x003FFFFF     4 MiB  program image (read-only)
+ *   gap   0x00400000..0x1FFFFFFF            unused (out of range)
+ *   RAM   0x20000000..0x2007FFFF   512 KiB  data + stack (grows down from
+ *                                           0x20080000)
+ *   gap   0x20080000..0x3FFFFFFF            unused (out of range)
  *   MMIO  0x40000000..0x40000FFF     4 KiB  device registers (routed to a
  *                                           handler)
  *
@@ -41,9 +41,9 @@
  * (keep the two in sync — see SPEC.md section 6). */
 
 #define ARCADE1_ROM_BASE  0x00000000u
-#define ARCADE1_ROM_SIZE  0x00040000u       /* 256 KiB */
+#define ARCADE1_ROM_SIZE  0x00400000u       /* 4 MiB */
 #define ARCADE1_RAM_BASE  0x20000000u
-#define ARCADE1_RAM_SIZE  0x00010000u       /* 64 KiB */
+#define ARCADE1_RAM_SIZE  0x00080000u       /* 512 KiB */
 #define ARCADE1_MMIO_BASE 0x40000000u
 #define ARCADE1_MMIO_SIZE 0x00001000u       /* 4 KiB device-register window */
 

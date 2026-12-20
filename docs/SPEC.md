@@ -1,4 +1,4 @@
-# ARCADE-1 — Machine Specification, v0.1 Candidate (Milestone 24)
+# ARCADE-1 — Machine Specification, v0.3
 
 This is the first complete machine specification, written from the M23
 architecture review (`ARCHITECTURE.md`) and pinned against the reference
@@ -46,22 +46,21 @@ OS, syscall, or halt handling; a program "ends" by parking in a self-loop.
 Flat, byte-addressed, little-endian. Three regions:
 
 ```
-ROM    0x00000000..0x0003FFFF   256 KiB   program image (read-only at runtime)
-gap    0x00040000..0x1FFFFFFF             unused (out of range)
-RAM    0x20000000..0x2000FFFF    64 KiB   .data/.bss + stack (grows down from
-                                          0x20010000)
-gap    0x20010000..0x3FFFFFFF             unused (out of range)
+ROM    0x00000000..0x003FFFFF     4 MiB   program image (read-only at runtime)
+gap    0x00400000..0x1FFFFFFF             unused (out of range)
+RAM    0x20000000..0x2007FFFF   512 KiB   .data/.bss + stack (grows down from
+                                          0x20080000)
+gap    0x20080000..0x3FFFFFFF             unused (out of range)
 MMIO   0x40000000..0x40000FFF      4 KiB   device registers (routed to the
                                           handler)
 ```
 
-**v0.2 (M26) adopts the growth-friendly map above** — ROM 256 KiB, RAM 64 KiB,
-each region on a 512 MiB boundary so sizes can grow later without moving
-anything. The v0.1 placeholder (ROM 4 KiB at 0x0000, RAM 4 KiB at 0x1000,
-MMIO 4 KiB at 0x4000) is **superseded**; the M23 review had already
-recommended growing RAM (≥16 KiB) because the 32-bit tilemap cell format is
-the dominant RAM cost of any non-trivial game. The map above is normative
-for v0.2.
+**v0.3 (Card 11.0) grows the regions within the same 512 MiB-aligned map** —
+ROM 4 MiB (was 256 KiB in v0.2), RAM 512 KiB (was 64 KiB in v0.2) — without
+moving any base address, to accommodate larger generated asset packs,
+decompression buffers, and longer authored levels. The v0.1 placeholder (ROM
+4 KiB at 0x0000, RAM 4 KiB at 0x1000, MMIO 4 KiB at 0x4000) and v0.2 sizes
+(256 KiB / 64 KiB) are **superseded**. The map above is normative for v0.3.
 
 **Access rules** (the single clear interface the CPU goes through for every
 access):
@@ -77,7 +76,7 @@ access):
 - **No access ever faults.** The bus is deterministic and side-effect-free
   beyond the cases above.
 
-The gaps (0x00040000..0x1FFFFFFF and 0x20010000..0x3FFFFFFF) exist to keep
+The gaps (0x00400000..0x1FFFFFFF and 0x20080000..0x3FFFFFFF) exist to keep
 MMIO a distinct region rather than a continuation of RAM; they carry no
 semantics.
 
@@ -373,7 +372,7 @@ it.
 A program is a **flat RV32IM image** loaded into ROM and entered at the reset
 vector (0x0000). It runs bare-metal: no libc, no OS, no SDK at runtime. `.data`
 is stored in the image and copied to RAM at startup, `.bss` is zeroed, and the
-stack grows down from the top of RAM (0x20010000). `crt0` provides `_start`, which
+stack grows down from the top of RAM (0x20080000). `crt0` provides `_start`, which
 calls `main()`.
 
 The **`.arc1` v1** container wraps the image (defined in `src/arcade1/rom.h`,

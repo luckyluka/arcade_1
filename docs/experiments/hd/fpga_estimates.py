@@ -214,7 +214,7 @@ def asset_table():
     out.append("The framebuffer is in neither: SPEC.md section 5 has the device")
     out.append("drawing into its own RGB565 buffer, priced in the *Framebuffer")
     out.append("RAM* table above and absent from `arcade1 info`'s guest memory")
-    out.append("map (rom 262144, ram 65536, mmio 4096).")
+    out.append("map (rom 4194304, ram 524288, mmio 4096) — v0.3.")
     return out
 
 

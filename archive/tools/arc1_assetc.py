@@ -87,7 +87,7 @@ import sys
 import zlib
 
 FORMAT = 1
-ROM_BUDGET = 262144    # CHEATSHEET: .arc1 payload 1..262144 (ROM size)
+ROM_BUDGET = 4194304   # .arc1 payload 1..4194304 (ROM size, 4 MiB)
 
 # Errors are collected per asset (exactly one line per failing asset) and
 # printed together, so one run shows every broken entry, not just the first.
