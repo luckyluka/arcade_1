@@ -10,7 +10,29 @@ programs/build/
 # Test executables (built by the make test-* targets)
 /build/
 /out/
-/archive
+# The retired suite stays out of git — except the toolchain a clone needs
+# in order to build a game at all: the developer CLI (`make cli`), the asset
+# compiler, and the guest SDK headers the CLI's embedded copy is generated
+# from. Without these a fresh checkout can build the core but no games.
+/archive/*
+!/archive/tools/
+!/archive/tests/
+!/archive/programs/
+/archive/tools/*
+!/archive/tools/arcade1.c
+!/archive/tools/arc1_assetc.py
+!/archive/tools/sdk_data.h
+!/archive/tools/gen_sdk_data.awk
+/archive/tests/*
+!/archive/tests/state_hash.h
+/archive/programs/*
+!/archive/programs/crt0.S
+!/archive/programs/link.ld
+!/archive/programs/arcade1.h
+!/archive/programs/gfx.h
+!/archive/programs/arcade1_map.h
+!/archive/programs/asset.h
+!/archive/programs/text.h
 arcforge/archive/
 spritegen/archive/
 # Python bytecode left by running tools/*.py in tests
