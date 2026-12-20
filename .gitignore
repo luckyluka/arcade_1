@@ -10,7 +10,9 @@ programs/build/
 # Test executables (built by the make test-* targets)
 /build/
 /out/
-
+/archive
+arcforge/archive/
+spritegen/archive/
 # Python bytecode left by running tools/*.py in tests
 __pycache__/
 *.pyc
@@ -48,6 +50,7 @@ spritegen/out/raw_*
 spritegen/out/*/raw_*
 spritegen/out/sprites/
 spritegen/out/*/sprites/
+spritegen/out/*/cutouts/
 spritegen/out/*/sheet.png
 spritegen/sprites/
 spritegen/sheet.png
