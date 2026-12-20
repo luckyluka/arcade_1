@@ -139,10 +139,10 @@ GAME_SRC := $(GAME_DIR)/$(G).c
 GAME_ARC := $(GAME_DIR)/$(G).arc1
 GAME_IN  := $(GAME_DIR)/demo_input.txt
 # The determinism lock: what `verify` diffs between the two runs.
-# A game may extend it (VARS_<game>); flyover's card-11.2 lock adds the
-# weapons/pickup state.
+# A game may extend it (VARS_<game>); flyover's lock covers the
+# weapons/pickup state (11.2) and the section/boss state (11.3).
 VARS     := state,score,lives,kills,wave,px,py
-VARS_flyover := $(VARS),power,shield,bombs
+VARS_flyover := $(VARS),power,shield,bombs,biome,n_boss,boss_hp
 ifneq ($(VARS_$(G)),)
 VARS     := $(VARS_$(G))
 endif

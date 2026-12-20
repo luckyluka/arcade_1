@@ -33,6 +33,15 @@
  *          (absorbs one hit, ring round the hull), B bomb charge.
  *          Which drop is a pure function of the kind + `kills`.
  *
+ * Sections and a boss (card 11.3): the world is four sections, one per
+ * five waves — biome = ((wave-1)/5) & 3 — sky (the shipped look),
+ * farmland (warm, dense), forest (canopy greens + trees), stratosphere
+ * (indigo, no clouds, no fields). Every 10th wave spawns the boss alone
+ * instead of the fleet: hp 20+4*wave, descends to a hover line, patrols
+ * and fans five needles through the same tell bar every gun foe shows;
+ * 2000 points. The look (ground, haze, band/field/cloud/tree density)
+ * is a table lookup on `biome` — no timers, no dice beyond the LCG.
+ *
  * Freestanding C for RV32IM: no libc, 32-bit arithmetic only, and fully
  * deterministic — the LCG seeds to 12345 at power-on, so the spawn
  * schedule, the wave formations and the clouds are a pure function of
@@ -40,7 +49,7 @@
  * file-scope globals below, read by name with --vars).
  *
  *   arcade1 run flyover.arc1 --input demo_input.txt \
- *       --vars state,score,lives,kills,wave,power,shield,bombs
+ *       --vars state,score,lives,kills,wave,biome,n_boss,boss_hp
  *
  * States: 0 = the title, 1 = flying, 2 = game over. START begins and
  * restarts.
@@ -53,8 +62,9 @@
 #define SCREEN_W 480
 #define SCREEN_H 270
 #define HUD_H    16
-#define BAND_H   16          /* ground band height, px */
-#define FIELD_W  96          /* vertical field boundary spacing */
+/* ground geometry is per-biome now (band_h, field_w below): the section
+ * tables pick the band height and the field spacing, 0 field_w = no
+ * boundary lines at all (the stratosphere has no fields to divide) */
 
 #define BTN_UP     0x1u
 #define BTN_DOWN   0x2u
@@ -88,6 +98,9 @@
 #define FOE_TANK   4
 #define FOE_ACE    5
 #define FOE_KINDS  6
+/* the boss is a kind for damage/ref purposes but never a fleet kind:
+ * wave 10, 20, ... spawn it INSTEAD of a wave composition */
+#define FOE_BOSS   6
 
 /* --- observable state: file-scope globals, the tools read them by name -- */
 int state = 0;                /* 0 title, 1 flying, 2 game over */
@@ -112,6 +125,16 @@ int bombs = 0;                /* bomb charges in store               */
 int charge = 0;               /* B held: frames of charge, 0..30     */
 int picks = 0;                /* pickups collected this game         */
 int n_drops = 0;              /* pickups dropped this game           */
+/* sections and the boss (card 11.3) — biome is the boundary evidence,
+ * the rest is the look it selects and the boss fight's state */
+int biome = 0;                /* 0 sky, 1 farmland, 2 forest, 3 strat */
+int band_h = 16;              /* ground band height, px              */
+int field_w = 96;             /* field boundary spacing; 0 = none    */
+int cloud_n = CLOUD_N;        /* clouds drawn this section           */
+int tree_step = 0;            /* band rows between trees; 0 = none   */
+int n_boss = 0;               /* bosses faced this game              */
+int boss_hp = 0;              /* the live boss's hp; 0 = none        */
+int boss_max = 0;             /* hp it entered with — the bar's scale */
 
 /* --- internal state ------------------------------------------------------ */
 static int fire_timer, invuln, spawn_timer, prev_pad, title_t;
@@ -119,6 +142,7 @@ static int last_tap;          /* frame of the last B tap: the bomb's
                                * second-tap window (24 f)              */
 static int bomb_mark;         /* score at the last free bomb: every
                                * 3000 points the store refills        */
+static int applied = -1;      /* biome whose table is loaded; -1 = none */
 static int snd_timer, snd_len, snd_f0, snd_f1;
 static unsigned c_hud, c_score, c_lives, c_panel, c_edge, c_title, c_sub;
 static unsigned c_warn;        /* the pre-shot tell's red bar            */
@@ -140,10 +164,10 @@ static struct boom booms[BOOM_MAX];
 static struct drop drops[PICK_MAX];
 
 /* --- the fleet's tables --------------------------------------------------- */
-static const unsigned char foe_hp[FOE_KINDS] =
-    { 1, 2, 3, 1, 5, 4 };
-static const int foe_pts[FOE_KINDS] =
-    { 100, 250, 300, 200, 400, 500 };
+static const unsigned char foe_hp[FOE_KINDS + 1] =
+    { 1, 2, 3, 1, 5, 4, 0 };   /* boss hp is set at spawn: 20+4*wave */
+static const int foe_pts[FOE_KINDS + 1] =
+    { 100, 250, 300, 200, 400, 500, 2000 };
 
 /* Wave composition: how many of each kind spawn at wave 1..8 (row
  * wave-1); from wave 9 on the wave-8 mix stands, plus divers — capped
@@ -174,6 +198,7 @@ static int wscale(void)
 static const sprite4_ref *foe_ref(int kind)
 {
     switch (kind) {
+    case FOE_BOSS:   return &boss_frames[0];
     case FOE_SENTRY: return &sentry_frames[0];
     case FOE_DART:   return &dart_frames[0];
     case FOE_TANK:   return &tank_frames[0];
@@ -265,12 +290,69 @@ static unsigned hash(unsigned x)
     return x;
 }
 
+/* --- sections (card 11.3) ------------------------------------------------ */
+/* Four sections, one per five waves: biome = ((wave-1)/5) & 3.
+ *
+ * Ground and haze colours, with their provenance:
+ *   0 SKY          the shipped field palette and haze, unchanged.
+ *   1 FARMLAND     the shipped palette warm-shifted x5/4, x9/8, x3/4
+ *                  (harvest), denser bands (12 px) and fields (64 px).
+ *   2 FOREST       forest_00.png's canopy greens (#08560D #138F12
+ *                  #2DA116 #34CA18 #4CCF19 #53E81A) with its near-black
+ *                  gap #091313 as the boundary colour and rock grey
+ *                  #394445 in the water slot; trees every 2nd row.
+ *   3 STRATOSPHERE sky_stratosphere.png's eight vertical slabs, top to
+ *                  bottom (#0B1741 .. #254B99): no fields, no clouds.
+ * The card's "palette bank" per biome is this table: the ground is
+ * rect-drawn (direct 565), so a section costs no palette bank — the
+ * last two banks went to the boss and the tree instead. */
+static const unsigned char ground_tab[4][8][3] = {
+    { {0x2E,0x5A,0x28}, {0x3E,0x74,0x33}, {0x55,0x8C,0x3A}, {0x74,0x94,0x40},
+      {0x8C,0x7A,0x3C}, {0x6B,0x53,0x33}, {0x2B,0x4E,0x63}, {0x47,0x6B,0x36} },
+    { {0x3A,0x65,0x1E}, {0x4D,0x82,0x26}, {0x6A,0x9D,0x2B}, {0x91,0xA6,0x30},
+      {0xAF,0x89,0x2D}, {0x86,0x5D,0x26}, {0x36,0x58,0x4A}, {0x59,0x78,0x28} },
+    { {0x08,0x56,0x0D}, {0x13,0x8F,0x12}, {0x2D,0xA1,0x16}, {0x34,0xCA,0x18},
+      {0x4C,0xCF,0x19}, {0x09,0x13,0x13}, {0x39,0x44,0x45}, {0x53,0xE8,0x1A} },
+    { {0x0B,0x17,0x41}, {0x0F,0x1E,0x4E}, {0x12,0x26,0x5A}, {0x16,0x2D,0x67},
+      {0x1A,0x35,0x73}, {0x1E,0x3C,0x80}, {0x21,0x44,0x8C}, {0x25,0x4B,0x99} },
+};
+static const unsigned char haze_tab[4][3][3] = {
+    { {0x9C,0xB2,0xC6}, {0x88,0xA0,0xB6}, {0x78,0x90,0xA6} },  /* shipped */
+    { {0xC3,0xC8,0x94}, {0xAA,0xB4,0x88}, {0x96,0xA2,0x7C} },  /* harvest dust */
+    { {0x9C,0xC5,0x94}, {0x88,0xB1,0x88}, {0x78,0xA0,0x7C} },  /* canopy mist */
+    { {0x0B,0x17,0x41}, {0x0F,0x1E,0x4E}, {0x12,0x26,0x5A} },  /* no clouds */
+};
+static const unsigned char band_tab[4]  = { 16, 12, 16, 24 };
+static const unsigned char field_tab[4] = { 96, 64, 96, 0 };
+static const unsigned char cloud_tab[4] = { 4, 3, 2, 0 };
+static const unsigned char tree_tab[4]  = { 0, 4, 2, 0 };
+
+/* Load a section's look. Called only when `biome` changes (update()), so
+ * the copy cost is once per five waves, not per frame. */
+static void apply_biome(int b)
+{
+    int i;
+    for (i = 0; i < 8; i++)
+        ground_col[i] = arcade1_rgb(ground_tab[b][i][0],
+                                    ground_tab[b][i][1],
+                                    ground_tab[b][i][2]);
+    for (i = 0; i < 3; i++)
+        c_haze[i] = arcade1_rgb(haze_tab[b][i][0],
+                                haze_tab[b][i][1],
+                                haze_tab[b][i][2]);
+    band_h    = band_tab[b];
+    field_w   = field_tab[b];
+    cloud_n   = cloud_tab[b];
+    tree_step = tree_tab[b];
+}
+
 static void init_world(void)
 {
     int i;
 
-    /* the fourteen spritegen palettes land in banks 0..13 (assets.h declares
-     * them; asset_sprite4 selects the bank per draw, this loads them) */
+    /* the sixteen spritegen palettes land in banks 0..15 — every bank is
+     * full after card 11.3 (assets.h declares them; asset_sprite4 selects
+     * the bank per draw, this loads them) */
     gfx_pal_upload(0 * 16, player_palette, 16);
     gfx_pal_upload(1 * 16, foe_a_palette, 16);
     gfx_pal_upload(2 * 16, foe_b_palette, 16);
@@ -285,6 +367,8 @@ static void init_world(void)
     gfx_pal_upload(11 * 16, orb_p_palette, 16);
     gfx_pal_upload(12 * 16, orb_s_palette, 16);
     gfx_pal_upload(13 * 16, orb_b_palette, 16);
+    gfx_pal_upload(14 * 16, boss_palette, 16);
+    gfx_pal_upload(15 * 16, tree_palette, 16);
 
     c_hud    = arcade1_rgb(0x18, 0x1C, 0x28);
     c_score  = arcade1_rgb(0xFF, 0xE0, 0x60);
@@ -299,19 +383,8 @@ static void init_world(void)
     /* the shield ring: brighter than the lives cyan, one step the HUD
      * never uses, so it reads as a bubble, not as a number */
     c_shield = arcade1_rgb(0x8C, 0xF0, 0xFF);
-    /* the haze sits in one narrow blue-grey band, a whole step below the
-     * bolts and the HUD: visible as sky, never as a target */
-    c_haze[0] = arcade1_rgb(0x9C, 0xB2, 0xC6);  /* lit crown    */
-    c_haze[1] = arcade1_rgb(0x88, 0xA0, 0xB6);  /* body         */
-    c_haze[2] = arcade1_rgb(0x78, 0x90, 0xA6);  /* shadowed base */
-    ground_col[0] = arcade1_rgb(0x2E, 0x5A, 0x28);  /* deep green   */
-    ground_col[1] = arcade1_rgb(0x3E, 0x74, 0x33);  /* meadow       */
-    ground_col[2] = arcade1_rgb(0x55, 0x8C, 0x3A);  /* light green  */
-    ground_col[3] = arcade1_rgb(0x74, 0x94, 0x40);  /* olive        */
-    ground_col[4] = arcade1_rgb(0x8C, 0x7A, 0x3C);  /* wheat        */
-    ground_col[5] = arcade1_rgb(0x6B, 0x53, 0x33);  /* ploughed     */
-    ground_col[6] = arcade1_rgb(0x2B, 0x4E, 0x63);  /* water        */
-    ground_col[7] = arcade1_rgb(0x47, 0x6B, 0x36);  /* grass        */
+    /* ground_col and c_haze are the current section's — apply_biome()
+     * loads them (update() calls it before the first draw) */
     for (i = 0; i < FOE_MAX; i++)
         foes[i].hp = 0;
     for (i = 0; i < SH_MAX; i++)
@@ -452,6 +525,30 @@ static void fire_twin(struct foe *f)
     }
 }
 
+/* The boss's fan: five needles from the hull's underside, vx -2..2 — a
+ * wall with gaps to fly between, telegraphed by the same tell bar every
+ * gun foe shows (foes_update only decrements `fire` while a shot is
+ * coming, so the bar's last-0.4 s range means "firing next" here too). */
+static void fire_arc(struct foe *f)
+{
+    int d;
+    for (d = -2; d <= 2; d++) {
+        int s;
+        for (s = 0; s < SH_MAX; s++)
+            if (shs[s].age < 0)
+                break;
+        if (s == SH_MAX)
+            return;
+        shs[s].x = f->x + foe_ref(f->kind)->w / 2 - 1 + d * 6;
+        shs[s].y = f->y + foe_ref(f->kind)->h - 6;
+        shs[s].vx = d;
+        shs[s].vy = 3;
+        shs[s].team = 1;
+        shs[s].dmg = 1;
+        shs[s].age = 0;
+    }
+}
+
 /* One foe enters the field: hp, first-shot delay, hover line and the
  * movement table from the header's fleet list. The n_* counters are the
  * observable mix (--vars evidence that composition follows the wave). */
@@ -466,6 +563,15 @@ static void spawn_foe(int s, int k, int x, int y)
     f->fire = 40 + arcade1_rand(60);          /* first shot: never early */
     f->hold = HUD_H + 14 + arcade1_rand(4) * 16;  /* sentry hover line   */
     switch (k) {
+    case FOE_BOSS:                       /* overrides the defaults above */
+        f->hp = 20 + 4 * wave;           /* the wave it guards sets the
+                                          * fight's length (wave 10: 60) */
+        f->hold = HUD_H + 40;            /* a fixed hover line           */
+        f->vx = 1;
+        f->vy = 2;                       /* enters at a sentry's dive    */
+        f->fire = 60;                    /* first fan: one second in     */
+        boss_max = f->hp;
+        break;
     case FOE_WEAVER:
         f->vx = 1;
         f->vy = 1 + wscale();
@@ -497,6 +603,7 @@ static void spawn_foe(int s, int k, int x, int y)
     case FOE_DART:   n_dart++;   break;
     case FOE_TANK:   n_tank++;   break;
     case FOE_ACE:    n_ace++;    break;
+    case FOE_BOSS:   n_boss++;   break;       /* not a fleet kind */
     default:         n_diver++;  break;
     }
     enemies++;
@@ -508,6 +615,16 @@ static void spawn_wave(void)
     int k, i, s;
     int base = 30 + arcade1_rand(110);  /* formation x, from the LCG */
     wave++;
+    if (wave % 10 == 0) {             /* every 10th wave: the boss, alone */
+        for (s = 0; s < FOE_MAX; s++)
+            if (foes[s].hp <= 0)
+                break;
+        if (s < FOE_MAX)
+            spawn_foe(s, FOE_BOSS,
+                      (SCREEN_W - foe_ref(FOE_BOSS)->w) / 2,
+                      -foe_ref(FOE_BOSS)->h);   /* fully above the screen */
+        return;
+    }
     for (k = 0; k < FOE_KINDS; k++) {
         int n = fleet_tab[wave <= 8 ? wave - 1 : 7][k];
         if (wave > 8 && k == FOE_DIVER) {       /* late waves add divers */
@@ -554,6 +671,18 @@ static void foes_update(void)
             f->vx = -1;
         }
         switch (f->kind) {
+        case FOE_BOSS:                    /* descend, patrol, fan of five */
+            if (f->y < f->hold) {
+                f->vy = 2;
+            } else {
+                f->vy = 0;
+                if (--f->fire <= 0) {
+                    f->fire = 80 + arcade1_rand(40);
+                    if (f->y > HUD_H)
+                        fire_arc(f);
+                }
+            }
+            break;
         case FOE_WEAVER:                    /* bounce + lean a needle */
             if (--f->fire <= 0) {
                 f->fire = 60 + arcade1_rand(60);
@@ -658,12 +787,15 @@ static void spawn_boom(int x, int y, int big)
 
 /* What a kill leaves behind — pure function of the kind, `kills` and the
  * current store: aces drop power (bomb charge at full power), tanks a
- * bomb charge, an unhurt sentry a shield, and every fifth kill pays out
- * regardless. Deterministic: no dice, no timers. */
+ * bomb charge, an unhurt sentry a shield, a boss pays out power (a bomb
+ * charge at full power), and every fifth kill pays out regardless.
+ * Deterministic: no dice, no timers. */
 static void spawn_drop(const struct foe *f)
 {
     int k = -1, i;
-    if (f->kind == FOE_ACE)
+    if (f->kind == FOE_BOSS)
+        k = power < 3 ? PICK_POWER : PICK_BOMB;
+    else if (f->kind == FOE_ACE)
         k = power < 3 ? PICK_POWER : PICK_BOMB;
     else if (f->kind == FOE_TANK)
         k = PICK_BOMB;
@@ -697,7 +829,9 @@ static void damage_foe(struct foe *f, int dmg)
     enemies--;
     kills++;
     score += foe_pts[f->kind];
-    spawn_boom(f->x + eref->w / 2 - 16, f->y + eref->h / 2 - 16, 0);
+    /* the boss goes down in the big blast, the fleet in the small one */
+    spawn_boom(f->x + eref->w / 2 - 16, f->y + eref->h / 2 - 16,
+               f->kind == FOE_BOSS);
     spawn_drop(f);
     sfx(900, 220, 12);
 }
@@ -855,7 +989,8 @@ static void collide(void)
         }
     }
 
-    /* ramming */
+    /* ramming — every foe dies to a collision but the boss: a ram costs
+     * you a life and deals 3 hp, it never insta-kills 60 hp */
     for (i = 0; i < FOE_MAX; i++) {
         struct foe *f = &foes[i];
         const sprite4_ref *eref;
@@ -864,10 +999,14 @@ static void collide(void)
         eref = foe_ref(f->kind);
         if (overlap(f->x + eref->cx, f->y + eref->cy, eref->cw, eref->ch,
                     px + pref->cx, py + pref->cy, pref->cw, pref->ch)) {
-            f->hp = 0;
-            enemies--;
-            spawn_boom(f->x + eref->w / 2 - 16,
-                       f->y + eref->h / 2 - 16, 0);
+            if (f->kind == FOE_BOSS) {
+                damage_foe(f, 3);
+            } else {
+                f->hp = 0;
+                enemies--;
+                spawn_boom(f->x + eref->w / 2 - 16,
+                           f->y + eref->h / 2 - 16, 0);
+            }
             if (shield) {
                 shield = 0;
                 invuln = 45;
@@ -925,6 +1064,9 @@ static void start_game(void)
     charge = 0;
     picks = 0;
     n_drops = 0;
+    n_boss = 0;
+    boss_hp = 0;
+    boss_max = 0;
     last_tap = -1000;               /* no bomb window carries over      */
     bomb_mark = 0;
     px = (SCREEN_W - PLAYER_W) / 2;
@@ -942,8 +1084,18 @@ static void update(unsigned pad)
     int start = (pad & BTN_START) && !(prev_pad & BTN_START);
     int b_rel = !(pad & BTN_B) && (prev_pad & BTN_B);
     int b_held = (pad & BTN_B) != 0;
+    int i;
     prev_pad = pad;
     frame_no++;
+
+    /* the section is a pure function of the wave (card 11.3): waves
+     * 1-5 sky, 6-10 farmland, 11-15 forest, 16-20 stratosphere. The
+     * title (wave 0) computes to sky. Reload the look only on change. */
+    biome = ((wave - 1) / 5) & 3;
+    if (biome != applied) {
+        apply_biome(biome);
+        applied = biome;
+    }
 
     if (state != 1) {               /* title and game over drift on */
         if (state == 0) {
@@ -1019,6 +1171,12 @@ static void update(unsigned pad)
     booms_update();
     drops_update();
     collide();
+    /* the boss's hp for --vars: recomputed from the live pool each frame,
+     * 0 the frame it dies */
+    boss_hp = 0;
+    for (i = 0; i < FOE_MAX; i++)
+        if (foes[i].hp > 0 && foes[i].kind == FOE_BOSS)
+            boss_hp = foes[i].hp;
     /* every 3000 points refills the bomb store */
     while (score - bomb_mark >= 3000) {
         bombs++;
@@ -1033,24 +1191,48 @@ static void draw_ground(void)
 {
     int i = -1, y;
     arcade1_clear(ground_col[0]);
-    for (y = i * BAND_H - scroll % BAND_H; y < SCREEN_H;
-         y = ++i * BAND_H - scroll % BAND_H) {
-        int row = scroll / BAND_H + i;
-        arcade1_rect(0, y, SCREEN_W, BAND_H,
+    for (y = i * band_h - scroll % band_h; y < SCREEN_H;
+         y = ++i * band_h - scroll % band_h) {
+        int row = scroll / band_h + i;
+        arcade1_rect(0, y, SCREEN_W, band_h,
                      ground_col[hash((unsigned)row >> 2) & 7]);
     }
-    for (i = 0; i < SCREEN_W; i += FIELD_W)      /* field boundaries */
-        arcade1_rect(i, HUD_H, 2, SCREEN_H - HUD_H,
-                     ground_col[5]);
+    if (field_w)                          /* 0 = no fields (stratosphere) */
+        for (i = 0; i < SCREEN_W; i += field_w)
+            arcade1_rect(i, HUD_H, 2, SCREEN_H - HUD_H,
+                         ground_col[5]);
+}
+
+/* A tree where the band row's hash lands on one: the canopy is ground
+ * decoration (drawn under everything that flies), so the same hash that
+ * picks a field's colour also places the trees — no extra state, and a
+ * pure function of `scroll`. Farmland gets one per 4 rows, forest one
+ * per 2; sky and stratosphere have tree_step 0. */
+static void draw_trees(void)
+{
+    int i = -1, y;
+    if (!tree_step)
+        return;
+    for (y = i * band_h - scroll % band_h; y < SCREEN_H;
+         y = ++i * band_h - scroll % band_h) {
+        int row = scroll / band_h + i;
+        unsigned x;
+        if (hash((unsigned)row) % (unsigned)tree_step)
+            continue;
+        x = hash((unsigned)row * 7u + 3u) %
+            (unsigned)(SCREEN_W - TREE_W + 1);
+        asset_sprite4(&tree_frames[0], (int)x, y, 0u);
+    }
 }
 
 /* The puff is three stepped rows, widest at the base, so the silhouette
  * tapers instead of ending in a hard bar — haze lit from above, in one
- * blue-grey family (c_haze), never white. */
+ * blue-grey family (c_haze), never white. The section picks how many:
+ * sky 4, farmland 3, forest 2, stratosphere none (above the weather). */
 static void draw_clouds(void)
 {
     int i;
-    for (i = 0; i < CLOUD_N; i++) {
+    for (i = 0; i < cloud_n; i++) {
         int x = clouds[i][0], y = clouds[i][1], w = clouds[i][2];
         int s1 = w / 5, s2 = w / 12;       /* shoulder insets */
         arcade1_rect(x + s1, y,           w - 2 * s1, 3, c_haze[0]);
@@ -1070,6 +1252,13 @@ static void draw_hud(void)
     text_u32(232, 4, (unsigned)wave, 2, c_score);
     text_draw(264, 4, "BOMB", 0xFFFFu);
     text_u32(304, 4, (unsigned)bombs, 2, c_score);
+    /* the boss's health bar while it lives, scaled to the hp it entered
+     * with (boss_max) so the bar never rescales mid-fight */
+    if (state == 1 && boss_hp > 0 && boss_max > 0) {
+        int w = (boss_hp * 168) / boss_max;
+        arcade1_rect(156, HUD_H + 2, 168, 3, c_edge);
+        arcade1_rect(156, HUD_H + 2, w, 3, c_warn);
+    }
 }
 
 static void draw_title(void)
@@ -1098,6 +1287,7 @@ static void draw(void)
     int i;
 
     draw_ground();
+    draw_trees();
     draw_clouds();
 
     for (i = 0; i < FOE_MAX; i++) {            /* flag 2 = flip Y: they dive */

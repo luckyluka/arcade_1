@@ -4,6 +4,8 @@
 Sources (all gitignored spritegen output, owner art):
     ships   spritegen/out/ships/cutouts/ship_*.png   keyed RGBA cutouts
     fx      spritegen/out/fx/...                     procedural glow, RGBA
+    terrain spritegen/out/terrain/forest_00.png      canopy, keyed gaps
+                                                     (the tree, card 11.3)
 
 Per sprite, deterministic steps (PIL only, no randomness):
 
@@ -27,6 +29,7 @@ and colors[0] as the never-drawn key slot.
 Run from anywhere:  .venv/bin/python3 games/flyover/prep_art.py
 """
 import json
+import math
 from pathlib import Path
 from PIL import Image
 
@@ -59,13 +62,21 @@ SPRITES = [
     ("orb_p",  "spritegen/out/fx/projectiles/orb_green_strip.png", 4, 16, "bolt"),
     ("orb_s",  "spritegen/out/fx/projectiles/orb_cyan_strip.png", 4, 16, "bolt"),
     ("orb_b",  "spritegen/out/fx/projectiles/orb_orange_strip.png", 4, 16, "bolt"),
+    # card 11.3: the boss (the widest unused cutout, 126x128 natural ->
+    # 94x96) and the forest canopy (a disc cut from forest_00, see
+    # make_tree_frame). The tree is not a ship: kind "tree" means no
+    # key_ship pass (its source is RGB, keyed by colour family below).
+    ("boss",   "spritegen/out/ships/cutouts/ship_072.png", 1, 96, "ship"),
+    ("tree",   "spritegen/out/terrain/forest_00.png", 1, 40, "tree"),
 ]
 
-# 16 banks total: 0..13 here, 14..15 free for cards 11.3+
+# 16 banks total: 0..13 from cards 11.1/11.2, 14..15 from card 11.3 --
+# the last two free banks, so cards 11.4/11.5 add no art.
 BANKS = {"player": 0, "foe_a": 1, "foe_b": 2, "bolt": 3,
          "needle": 4, "boom_s": 5, "boom_b": 6,
          "sentry": 7, "dart": 8, "tank": 9, "ace": 10,
-         "orb_p": 11, "orb_s": 12, "orb_b": 13}
+         "orb_p": 11, "orb_s": 12, "orb_b": 13,
+         "boss": 14, "tree": 15}
 
 PROV_SHIP = {"tool": "agent-authored", "model": "stable-diffusion-v1-5 + lcm-lora",
              "prompt": "top-down sci-fi spaceship (spritegen owner batch)",
@@ -73,6 +84,10 @@ PROV_SHIP = {"tool": "agent-authored", "model": "stable-diffusion-v1-5 + lcm-lor
 PROV_FX = {"tool": "procedural", "model": "",
            "prompt": "spritegen/fx.py glow fx", "seed": 0,
            "licence": "owner to confirm"}
+PROV_TERRAIN = {"tool": "local-ingest", "model": "",
+                "prompt": "crop of spritegen/out/terrain/forest_00.png "
+                          "(owner art, canopy disc)",
+                "seed": 0, "licence": "owner to confirm"}
 
 
 def rgb565(r, g, b):
@@ -189,6 +204,64 @@ def collision_box(kind, w, h):
     return None
 
 
+# --- the tree (card 11.3) -------------------------------------------------
+#
+# forest_00 is canopy art with keyed-out gaps: magenta #DC00F8 and the
+# purple edge family #7100BD/#A700DB. Key them by colour family (red and
+# blue high, green low) rather than key_ship's distance-to-magenta: the
+# purple sits 208 units from (255,0,255) and would survive.
+
+def tree_is_keyed(r, g, b):
+    return r > 90 and b > 90 and g < 70
+
+
+def pick_tree_window(src, size=96, step=16):
+    """The window of forest_00 with the most canopy and the least keyed
+    gap: scan every (step, step) offset, score = unkeyed fraction x
+    distinct-colour count (capped so a noisy flat patch cannot win on
+    variety alone), strict > keeps the first -- deterministic."""
+    px = src.load()
+    n = (size // 2) ** 2                    # sampled pixels per window
+    best, best_score = (0, 0), -1
+    for y in range(0, src.height - size + 1, step):
+        for x in range(0, src.width - size + 1, step):
+            keyed, cols = 0, set()
+            for yy in range(y, y + size, 2):
+                for xx in range(x, x + size, 2):
+                    r, g, b = px[xx, yy]
+                    if tree_is_keyed(r, g, b):
+                        keyed += 1
+                    else:
+                        cols.add(rgb565(r, g, b))
+            score = (n - keyed) * min(len(cols), 40)
+            if score > best_score:
+                best, best_score = (x, y), score
+    return best
+
+
+def make_tree_frame(src, size=96):
+    """A round canopy crown: the best window of forest_00, its keyed gaps
+    cut out, then masked to a lumpy disc -- a tree reads as a circle from
+    straight above, which is the view this game has of the ground."""
+    x0, y0 = pick_tree_window(src, size)
+    sp = src.load()
+    out = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    op = out.load()
+    c = (size - 1) / 2.0
+    for y in range(size):
+        for x in range(size):
+            dx, dy = x - c, y - c
+            if (dx * dx + dy * dy) ** 0.5 > \
+               44.0 * (0.90 + 0.10 * math.sin(5.0 * math.atan2(dy, dx) + 0.7)):
+                continue
+            r, g, b = sp[x0 + x, y0 + y]
+            if tree_is_keyed(r, g, b):
+                continue
+            op[x, y] = (r, g, b, 255)
+    print("     tree window (%d,%d) from forest_00" % (x0, y0))
+    return out
+
+
 def main():
     art_dir = HERE / "art"
     art_dir.mkdir(exist_ok=True)
@@ -196,8 +269,12 @@ def main():
                 "roles": {}, "animations": [], "maps": []}
     for name, src, frames_n, target_h, kind in SPRITES:
         is_ship = kind in ("ship",)
-        frames = split_strip(str(ROOT / src), frames_n)
-        frames = [key_ship(f) if is_ship else key_fx(f) for f in frames]
+        if kind == "tree":
+            # RGB canopy source: window + key + disc mask, no alpha pass
+            frames = [make_tree_frame(Image.open(ROOT / src).convert("RGB"))]
+        else:
+            frames = split_strip(str(ROOT / src), frames_n)
+            frames = [key_ship(f) if is_ship else key_fx(f) for f in frames]
         frames = scale(trim(frames), target_h)
         w, h = frames[0].size
         strip = Image.new("RGBA", (w * frames_n, h))
@@ -209,9 +286,11 @@ def main():
             "bank": BANKS[name],
             "colors": ["#%02X%02X%02X" % KEY] +
                       ["#%02X%02X%02X" % c for c in pal]}
+        prov = PROV_SHIP if is_ship else \
+               PROV_TERRAIN if kind == "tree" else PROV_FX
         entry = {"name": name, "file": "art/%s.png" % name, "palette": name,
                  "frames": frames_n, "quantize": "nearest",
-                 "provenance": PROV_SHIP if is_ship else PROV_FX}
+                 "provenance": prov}
         box = collision_box(kind, w, h)
         if box:
             entry["collision"] = box

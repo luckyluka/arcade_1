@@ -1,8 +1,9 @@
 # FLYOVER
 
-A prototype for ARCADE-1: you fly a delta fighter over patchwork farmland
-while waves of enemy fighters dive at you. D-pad flies, A fires, B is the
-charged shot, START begins and restarts.
+A prototype for ARCADE-1: you fly a delta fighter over four sections —
+sky, farmland, forest, stratosphere — while waves of enemy fighters dive
+at you and a boss guards every tenth wave. D-pad flies, A fires, B is
+the charged shot, START begins and restarts.
 
 States: 0 = title, 1 = flying, 2 = game over.
 
@@ -34,6 +35,31 @@ Drops drift down at the clouds' rule (1 px/frame faster than the ground)
 and slide toward your column, so a kill's reward is catchable by
 steering. An unhurt sentry drops S, a tank drops B, an ace drops P
 (bomb charge at full power), and every fifth kill pays out regardless.
+
+## Sections and the boss (card 11.3)
+
+The world is four sections, one per five waves — `biome = ((wave-1)/5)
+& 3`, a pure function of the wave, no timers:
+
+| biome | waves | ground / haze | density |
+|---|---|---|---|
+| 0 sky | 1–5 | the shipped palette, blue-grey haze | bands 16, fields 96, 4 clouds, no trees |
+| 1 farmland | 6–10 | shipped palette warm-shifted (harvest), dust-gold haze | bands 12, fields 64, 3 clouds, trees every 4th band row |
+| 2 forest | 11–15 | `forest_00.png` canopy greens, canopy mist | bands 16, fields 96, 2 clouds, trees every 2nd band row |
+| 3 stratosphere | 16–20 | `sky_stratosphere.png`'s eight indigo slabs, no haze | bands 24, no fields, no clouds, no trees |
+
+Every 10th wave (10, 20, …) spawns **the boss alone** instead of a
+fleet wave: `ship_072` at 94x96, hp `20+4*wave` (60 at wave 10), 2000
+points. It descends to a hover line (y 56), patrols wall to wall, and
+fans five needles through the same telegraphed tell bar every gun foe
+shows; ramming it costs 3 hp instead of insta-killing, and its kill
+pays out power (a bomb charge at full power). The HP bar under the HUD
+is scaled to the hp it entered with, so it never rescales mid-fight.
+
+The look is table lookup on `biome` — the ground, haze, band height,
+field spacing, cloud count and tree step are reloaded only when the
+section changes (`apply_biome`). Section transitions, trees and cloud
+placement are all pure functions of `scroll` and `wave`.
 
 ## Build and run
 
@@ -68,11 +94,14 @@ Every sprite is spritegen output compiled by arc1-assetc:
 | orb_p | `spritegen/out/fx/projectiles/orb_green_strip.png` | 16x16 x4 | 11 |
 | orb_s | `.../orb_cyan_strip.png` | 16x16 x4 | 12 |
 | orb_b | `.../orb_orange_strip.png` | 16x16 x4 | 13 |
+| boss | `.../cutouts/ship_072.png` (widest unused cutout) | 94x96 | 14 |
+| tree | `spritegen/out/terrain/forest_00.png` (canopy disc) | 40x40 | 15 |
 
 The fleet's six kinds map to ships by silhouette separation (card 11.1):
 diver = foe_a, weaver = foe_b, plus the four above. The orb strips are
-the pickups (card 11.2); their colour is the label. Banks 14–15 are
-free for later cards.
+the pickups (card 11.2); their colour is the label. Bank 14 is the
+boss, bank 15 the tree — **all sixteen banks are full**, so no later
+card adds art without evicting something.
 
 `prep_art.py` regenerates `art/*.png` + `assets.json` from those sources
 (keys the cutouts, trims to the union content box, scales to height,
