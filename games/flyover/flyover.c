@@ -76,6 +76,7 @@
 #include "arcade1.h"
 #include "asset.h"
 #include "assets.h"
+#include "level.h"
 #include "text.h"
 
 #define SCREEN_W 480
@@ -104,11 +105,11 @@
 #define EASY_PCT        60    /* ...at this % of the speeds below           */
 #define FIRST_SHOT_MIN  70    /* a gun foe's first shot, min delay (was 40) */
 #define WEAVER_FIRE_MIN 90    /* weaver reload, min (was 60)                */
-#define NEEDLE_VY       2     /* enemy needle fall speed (was 3)            */
-#define ACE_BOLT_VY     4     /* the ace's twin bolts (was 5)               */
+#define NEEDLE_VY       3     /* enemy needle fall speed (retuned 11.6; was 2) */
+#define ACE_BOLT_VY     5     /* the ace's twin bolts (retuned 11.6; was 4) */
 #define BOSS_RELIEF_T   150   /* min spawn pause after a boss kill (2.5 s)  */
 #define BOSS_RELIEF_INV 60    /* invulnerable frames after a boss kill      */
-#define PLAYER_HP       4     /* hull points per life (a life is lost at 0) */
+#define PLAYER_HP       3     /* hull points per life (retuned 11.6; was 4) */
 #define RAM_DMG         2     /* hull points a collision with a foe costs   */
 #define HIT_INVULN      60    /* invulnerable frames after a non-fatal hit  */
 #define CHAIN_T         120   /* frames before kill chain breaks (2 s)      */
@@ -195,9 +196,14 @@ int chain = 0;                /* kills in the current streak         */
 int mult = 1;                 /* score multiplier, 1..8              */
 int chain_t = 0;              /* frames left before streak breaks    */
 int best_chain = 0;           /* highest chain reached this game     */
+/* level script (card 11.6) */
+int ev_i = 0;                 /* script cursor in level[]            */
+int ev_dropped = 0;           /* tail units dropped by cap           */
+int banner = 0;               /* current banner id (EV_BANNER)       */
 
 /* --- internal state ------------------------------------------------------ */
 static int fire_timer, invuln, spawn_timer, prev_pad, title_t;
+static int wait_clear;        /* 1 while EV_BOSS/EV_WAIT_CLEAR holds */
 static int hit_t;             /* frames left of a non-fatal hit's feedback:
                                * fast flicker, red ring, edge flash       */
 static int alt_flash;         /* HUD flash frames on ALT_GROUND crossing  */
@@ -226,7 +232,14 @@ static int clouds[CLOUD_N][3];              /* x, y, w */
 /* t = frames alive (the dart's strafe rhythm, the sentry's shift timer);
  * hold = the sentry's hover line, y. Both set for every kind so spawn
  * needs no branching beyond the movement table. */
-struct foe  { int x, y, kind, hp, vx, vy, fire, t, hold, ay; };
+#define PATH_NONE    0
+#define PATH_SWEEP_R 1
+#define PATH_SWEEP_L 2
+#define PATH_CROSS_R 3
+#define PATH_CROSS_L 4
+#define PATH_LOOP    5
+
+struct foe  { int x, y, kind, hp, vx, vy, fire, t, hold, ay, path; };
 struct shot { int x, y, vx, vy, team, age, dmg; }; /* team 0 = yours, 1 = theirs */
 struct boom { int x, y, big, age; };          /* age < 0 = free */
 struct drop { int x, y, kind, age; };         /* age < 0 = free  */
@@ -249,16 +262,17 @@ static const unsigned char go_hp[GO_KINDS]  = { 3, 4 };
 static const int           go_pts[GO_KINDS] = { 150, 100 };
 static const unsigned char go_w[GO_KINDS]   = { 22, 30 };
 static const unsigned char go_h[GO_KINDS]   = { 22, 26 };
-/* --- altitude profile and tables (card 11.7) ----------------------------- */
+/* --- altitude profile and tables (card 11.7, stretched 11.6) ----------- */
 /* Keyframes (dist, alt): linearly interpolated in integer math. Level
  * flight = two keyframes with equal alt; last keyframe holds. */
 static const struct { unsigned short dist; short alt; } profile[] = {
-    {    0, 1000 },           /* stratosphere */
-    {  500,  740 },           /* enter sky */
-    { 1200,  520 },           /* enter fade band */
-    { 1800,  340 },           /* cross ALT_GROUND into farmland */
-    { 3000,  180 },           /* enter forest */
-    { 4200,    0 },           /* treetops (holds) */
+    {     0, 1000 },          /* stratosphere */
+    {  4000,  740 },          /* enter sky */
+    { 15000,  560 },          /* hold sky across Section 1 */
+    { 21600,  440 },          /* enter farmland (Section 2) */
+    { 23000,  340 },          /* cross ALT_GROUND */
+    { 26400,  190 },          /* enter forest (Section 3) */
+    { 31200,    0 },          /* treetops (holds) */
 };
 #define PROFILE_N ((int)(sizeof(profile) / sizeof(profile[0])))
 
@@ -425,12 +439,12 @@ struct ship_def {
 };
 
 static const struct ship_def ships[SHIP_COUNT] = {
-    /* Delta: balanced, today's exact numbers */
-    { "DELTA",   48, 4,  9, 0, 1, 3, 30, 2, 3 },
-    /* Needle: fast, 3 hull, tight dense volley, weak bomb */
-    { "NEEDLE",  64, 3,  7, 1, 1, 2, 24, 2, 2 },
-    /* Bulwark: slow, 6 hull, wide spread, strong bomb, slower fire */
-    { "BULWARK", 36, 6, 12, 2, 1, 5, 36, 3, 5 },
+    /* Delta: balanced (hull retuned 4 -> 3 in card 11.6) */
+    { "DELTA",   48, 3,  9, 0, 1, 3, 30, 2, 3 },
+    /* Needle: fast, 2 hull, tight dense volley, weak bomb */
+    { "NEEDLE",  64, 2,  7, 1, 1, 2, 24, 2, 2 },
+    /* Bulwark: slow, 5 hull, wide spread, strong bomb, slower fire */
+    { "BULWARK", 36, 5, 12, 2, 1, 5, 36, 3, 5 },
 };
 static const struct ship_def *sd = &ships[0];
 
@@ -939,6 +953,7 @@ static void spawn_foe(int s, int k, int x, int y)
     f->hp = foe_hp[k];
     f->t = 0;
     f->ay = 0;                                    /* fall remainder */
+    f->path = PATH_NONE;
     f->fire = FIRST_SHOT_MIN + arcade1_rand(60);  /* first shot: never early */
     f->hold = HUD_H + 14 + arcade1_rand(4) * 16;  /* sentry hover line   */
     switch (k) {
@@ -986,6 +1001,240 @@ static void spawn_foe(int s, int k, int x, int y)
     default:         n_diver++;  break;
     }
     enemies++;
+}
+
+/* --- level script set pieces and event runner (card 11.6) ---------------- */
+/* Filler director toggle per biome (off by default on the authored route). */
+static const unsigned char filler_on[4] = { 0, 0, 0, 0 };
+
+/* Spawn a script foe at an authored (x, y) with optional path. Never draws
+ * from arcade1_rand() for position or direction; drops tail units on cap. */
+static void spawn_foe_at(int k, int x, int y, int path, int vx_override)
+{
+    int s;
+    if (k != FOE_BOSS && enemies >= 12) {
+        ev_dropped++;
+        return;
+    }
+    for (s = 0; s < FOE_MAX; s++)
+        if (foes[s].hp <= 0)
+            break;
+    if (s == FOE_MAX) {
+        ev_dropped++;
+        return;
+    }
+    spawn_foe(s, k, x, y);
+    foes[s].path = path;
+    if (vx_override != 99)
+        foes[s].vx = vx_override;
+    if (k == FOE_SENTRY)
+        foes[s].hold = HUD_H + 28 + (x & 1) * 18;
+}
+
+static void spawn_gobj_at(int k, int x)
+{
+    int s;
+    for (s = 0; s < GOBJ_MAX; s++)
+        if (gobjs[s].st == 0)
+            break;
+    if (s == GOBJ_MAX)
+        return;
+    if (x < 16)
+        x = 16;
+    if (x > SCREEN_W - 16 - go_w[k])
+        x = SCREEN_W - 16 - go_w[k];
+    gobjs[s].kind = k;
+    gobjs[s].st = 1;
+    gobjs[s].hp = go_hp[k];
+    gobjs[s].x = x;
+    gobjs[s].y = -go_h[k];
+    gobjs[s].fire = 70 + (x % 50);
+    n_gobj++;
+}
+
+static void spawn_drop_at(int kind, int x, int y)
+{
+    int i;
+    for (i = 0; i < PICK_MAX; i++)
+        if (drops[i].age < 0)
+            break;
+    if (i == PICK_MAX)
+        return;
+    drops[i].x = x;
+    drops[i].y = y;
+    drops[i].kind = kind;
+    drops[i].age = 0;
+    n_drops++;
+}
+
+static void piece_wall(int gap_x, int gap_w)
+{
+    int x;
+    if (gap_w <= 0)
+        gap_w = 72;
+    for (x = 20; x <= SCREEN_W - 54; x += 48) {
+        if (x + 34 > gap_x && x < gap_x + gap_w)
+            continue;
+        spawn_foe_at(FOE_DIVER, x, HUD_H - 36, PATH_NONE, 0);
+    }
+}
+
+static void piece_rain(int start_x, int end_x)
+{
+    int i, n = 6;
+    for (i = 0; i < n; i++) {
+        int x = start_x + ((end_x - start_x) * i) / (n - 1);
+        spawn_foe_at(FOE_DIVER, x, HUD_H - 32 - i * 28, PATH_NONE, 0);
+    }
+}
+
+static void piece_pincer(int y_off, int pairs)
+{
+    int i;
+    if (pairs <= 0)
+        pairs = 2;
+    for (i = 0; i < pairs; i++) {
+        int y = HUD_H + y_off + i * 26;
+        spawn_foe_at(FOE_WEAVER, 8, y, PATH_SWEEP_R, 2);
+        spawn_foe_at(FOE_WEAVER, SCREEN_W - 44, y, PATH_SWEEP_L, -2);
+    }
+}
+
+static void piece_sweep(int dir, int y_band)
+{
+    int i;
+    int y = HUD_H + 30 + y_band;
+    int path = dir ? PATH_CROSS_L : PATH_CROSS_R;
+    int vx = dir ? -4 : 4;
+    for (i = 0; i < 5; i++) {
+        int x = dir ? (SCREEN_W + i * 32) : (-20 - i * 32);
+        spawn_foe_at(FOE_DART, x, y + (i & 1) * 14, path, vx);
+    }
+}
+
+static void piece_nest(int cx, int divers)
+{
+    int i;
+    spawn_foe_at(FOE_SENTRY, cx - 72, HUD_H - 28, PATH_NONE, 1);
+    spawn_foe_at(FOE_SENTRY, cx + 50, HUD_H - 28, PATH_NONE, -1);
+    for (i = 0; i < divers; i++)
+        spawn_foe_at(FOE_DIVER, cx - 24 + (i % 3) * 24,
+                     HUD_H - 48 - i * 26, PATH_NONE, 0);
+}
+
+static void piece_curtain(int cx, int tanks)
+{
+    int i;
+    if (tanks <= 0)
+        tanks = 1;
+    for (i = 0; i < tanks; i++) {
+        int x = cx + (i - tanks / 2) * 84;
+        if (x < 24) x = 24;
+        if (x > SCREEN_W - 64) x = SCREEN_W - 64;
+        spawn_foe_at(FOE_TANK, x, HUD_H - 48, PATH_NONE, 0);
+    }
+}
+
+static void piece_mirror(int cx, int count)
+{
+    int i;
+    if (count <= 0)
+        count = 1;
+    for (i = 0; i < count; i++)
+        spawn_foe_at(FOE_ACE, cx + i * 48, HUD_H - 40 - i * 24, PATH_NONE, 0);
+}
+
+static void piece_column_g(int col_x, int count)
+{
+    int i;
+    if (count <= 0)
+        count = 3;
+    for (i = 0; i < count; i++)
+        spawn_gobj_at(i & 1 ? GO_BUILDING : GO_TURRET,
+                      col_x + (i & 1) * 44);
+    spawn_foe_at(FOE_TANK, col_x, HUD_H - 48, PATH_NONE, 0);
+}
+
+static void piece_silence(int pickup_x, int count)
+{
+    int i;
+    if (count <= 0)
+        count = 2;
+    for (i = 0; i < count; i++)
+        spawn_drop_at(i % 3, pickup_x + (i - count / 2) * 32,
+                      HUD_H - 18 - i * 16);
+}
+
+static void piece_swarm(int cx, int count)
+{
+    int i;
+    if (count <= 0)
+        count = 6;
+    for (i = 0; i < count; i++) {
+        int dx = (i - count / 2) * 28;
+        int dy = (i < count / 2 ? i : count - 1 - i) * 18;
+        int x = cx + dx;
+        if (x < 16) x = 16;
+        if (x > SCREEN_W - 50) x = SCREEN_W - 50;
+        spawn_foe_at(FOE_DIVER, x, HUD_H - 36 - dy, PATH_NONE, 0);
+    }
+}
+
+static void run_piece(int piece, int x, int b)
+{
+    switch (piece) {
+    case PIECE_WALL:     piece_wall(x, b);     break;
+    case PIECE_RAIN:     piece_rain(x, b);     break;
+    case PIECE_PINCER:   piece_pincer(x, b);   break;
+    case PIECE_SWEEP:    piece_sweep(x, b);    break;
+    case PIECE_NEST:     piece_nest(x, b);     break;
+    case PIECE_CURTAIN:  piece_curtain(x, b);  break;
+    case PIECE_MIRROR:   piece_mirror(x, b);   break;
+    case PIECE_COLUMN_G: piece_column_g(x, b); break;
+    case PIECE_SILENCE:  piece_silence(x, b);  break;
+    case PIECE_SWARM:    piece_swarm(x, b);    break;
+    default: break;
+    }
+}
+
+static void level_step(void)
+{
+    if (wait_clear) {
+        if (enemies > 0)
+            return;
+        wait_clear = 0;
+    }
+    while (ev_i < LEVEL_N && (int)level[ev_i].at <= dist) {
+        const struct ev *e = &level[ev_i++];
+        switch (e->op) {
+        case EV_PIECE:
+            run_piece(e->a, e->x, e->b);
+            break;
+        case EV_GROUND:
+            spawn_gobj_at(e->a, e->x);
+            break;
+        case EV_BOSS:
+            spawn_foe_at(FOE_BOSS,
+                         (SCREEN_W - foe_ref(FOE_BOSS)->w) / 2,
+                         -foe_ref(FOE_BOSS)->h, PATH_NONE, 1);
+            wait_clear = 1;
+            return;
+        case EV_WAIT_CLEAR:
+            if (enemies > 0) {
+                wait_clear = 1;
+                return;
+            }
+            break;
+        case EV_BEAT:
+            wave++;
+            break;
+        case EV_BANNER:
+            banner = e->a;
+            break;
+        default:
+            break;
+        }
+    }
 }
 
 static void spawn_wave(void)
@@ -1041,15 +1290,36 @@ static void foes_update(void)
             continue;
         f->t++;
         w = foe_ref(f->kind)->w;
-        /* shared wall bounce, sized by the kind's own hull */
-        if (f->x < 4) {
-            f->x = 4;
-            f->vx = 1;
-        } else if (f->x > SCREEN_W - w - 4) {
-            f->x = SCREEN_W - w - 4;
-            f->vx = -1;
+        /* shared wall bounce for non-cross paths */
+        if (f->path != PATH_CROSS_R && f->path != PATH_CROSS_L) {
+            if (f->x < 4) {
+                f->x = 4;
+                f->vx = 1;
+            } else if (f->x > SCREEN_W - w - 4) {
+                f->x = SCREEN_W - w - 4;
+                f->vx = -1;
+            }
         }
-        switch (f->kind) {
+        if (f->path == PATH_SWEEP_R || f->path == PATH_SWEEP_L) {
+            if (f->t < 60) {
+                f->vx = (f->path == PATH_SWEEP_R) ? 2 : -2;
+                f->vy = 1;
+            } else {
+                f->vx = 0;
+                f->vy = 2;
+            }
+            if (--f->fire <= 0) {
+                f->fire = WEAVER_FIRE_MIN + arcade1_rand(60);
+                if (f->y > HUD_H)
+                    fire_needle(f);
+            }
+        } else if (f->path == PATH_CROSS_R || f->path == PATH_CROSS_L) {
+            f->vx = (f->path == PATH_CROSS_R) ? 4 : -4;
+            f->vy = (f->t > 90) ? 2 : 0;
+        } else if (f->path == PATH_LOOP) {
+            f->vx = (f->t < 60) ? 2 : -2;
+            f->vy = (f->t >= 45 && f->t < 90) ? -2 : 2;
+        } else switch (f->kind) {
         case FOE_BOSS:                    /* descend, patrol, fan of five */
             if (f->y < f->hold) {
                 f->vy = 2;
@@ -1113,9 +1383,9 @@ static void foes_update(void)
             break;
         }
         /* fall speed: vy scaled by the kind's percent (and by EASY_PCT in
-         * the opening waves), with the fraction carried in ay so 70% of
-         * 2 px is 1,2,1,1,2... Timers above run at full rate, so the
-         * hover and strafe rhythms are unchanged. vy is never negative. */
+         * the opening waves), with the fraction carried in ay. Works for
+         * signed (negative) vy too: C truncation toward zero keeps ay in
+         * (-100, 100). */
         {
             int pct = foe_speed_pct[f->kind];
             if (wave < EASY_WAVES)
@@ -1125,7 +1395,9 @@ static void foes_update(void)
             f->y += f->ay / 100;
             f->ay %= 100;
         }
-        if (f->y > SCREEN_H) {                  /* slipped past: recycle */
+        if (f->y > SCREEN_H || f->y < -160 ||
+            ((f->path == PATH_CROSS_R || f->path == PATH_CROSS_L) &&
+             (f->x < -180 || f->x > SCREEN_W + 180))) {
             f->hp = 0;
             enemies--;
         }
@@ -1555,6 +1827,10 @@ static void start_game(void)
     alt = alt_at(0);
     altitude = (alt < ALT_GROUND) ? 1 : 0;
     alt_flash = 0;
+    ev_i = 0;
+    ev_dropped = 0;
+    banner = 0;
+    wait_clear = 0;
     last_tap = -1000;               /* no bomb window carries over      */
     bomb_mark = 0;
     px = (SCREEN_W - PLAYER_W) / 2;
@@ -1696,12 +1972,11 @@ static void update(unsigned pad)
         charge = 0;
     }
 
-    /* no fleet stacks on a living boss: the spawn clock waits for it */
-    if (boss_hp == 0 && --spawn_timer <= 0) {
+    /* authored level script keyed to dist; old director gated behind
+     * filler_on[biome] (off by default) */
+    level_step();
+    if (filler_on[biome] && boss_hp == 0 && --spawn_timer <= 0) {
         spawn_wave();
-        /* spawn rate is part of the curve: the gap after wave n is
-         * SPAWN_START - SPAWN_STEP*n frames (248 after wave 1), shrinking
-         * every wave down to SPAWN_MIN, which it reaches at wave 14 */
         spawn_timer = SPAWN_START - SPAWN_STEP * wave;
         if (spawn_timer < SPAWN_MIN)
             spawn_timer = SPAWN_MIN;
@@ -1852,7 +2127,7 @@ static void draw_hud(void)
     arcade1_rect(0, 0, SCREEN_W, HUD_H, c_hud);
     text_draw(4, 4, "SCORE", 0xFFFFu);
     text_u32(46, 4, (unsigned)score, 6, c_score);
-    text_draw(96, 4, "x", mul_col);
+    text_draw(96, 4, "X", mul_col);
     text_u32(104, 4, (unsigned)mult, 1, mul_col);
     if (chain > 0) {
         int cw = (chain_t * 66) / CHAIN_T;

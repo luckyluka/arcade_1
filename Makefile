@@ -142,7 +142,7 @@ GAME_IN  := $(GAME_DIR)/demo_input.txt
 # A game may extend it (VARS_<game>); flyover's lock covers the
 # weapons/pickup state (11.2) and the section/boss state (11.3).
 VARS     := state,score,lives,kills,wave,px,py
-VARS_flyover := $(VARS),power,shield,bombs,biome,n_boss,boss_hp
+VARS_flyover := $(VARS),power,shield,bombs,biome,n_boss,boss_hp,ev_i,ev_dropped,banner
 ifneq ($(VARS_$(G)),)
 VARS     := $(VARS_$(G))
 endif
@@ -157,6 +157,7 @@ live: $(CLI_BIN)
 	$(CLI_BIN) run $(GAME_ARC) --live
 
 verify: $(CLI_BIN)
+	@if [ -f $(GAME_DIR)/level_lint.py ]; then python3 $(GAME_DIR)/level_lint.py $(GAME_DIR)/level.h; fi
 	$(CC) $(CFLAGS) -Wpedantic -fsyntax-only -Iarchive/programs \
 	    -I$(GAME_DIR) $(GAME_SRC)
 	$(CLI_BIN) build $(GAME_SRC) $(GAME_ARC)

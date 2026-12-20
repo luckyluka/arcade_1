@@ -108,6 +108,36 @@ field spacing, cloud count and tree step are reloaded only when the
 section changes (`apply_biome`). Section transitions, trees and cloud
 placement are all pure functions of `scroll` and `wave`.
 
+## Level script & set pieces (card 11.6)
+
+The route is authored ROM data in `level.h` (`struct ev level[]`, 8 bytes
+per event, sorted by `at` = `dist`), replacing the old timer-based
+`spawn_wave()` director (which stays gated behind `filler_on[biome]`, off
+by default). `EV_BEAT` advances `wave`, `EV_BOSS` holds the script until
+the boss clears, and `EV_BANNER` sets `banner`.
+
+**Set-piece vocabulary:** `WALL` (full line with gap), `RAIN` (drifting
+lane stream), `PINCER` (side-entering `PATH_SWEEP_R`/`L` weavers),
+`SWEEP` (horizontal `PATH_CROSS_R`/`L` darts), `NEST` (hovering sentries +
+divers), `CURTAIN` (spraying tanks), `MIRROR` (column-matching ace),
+`COLUMN_G` (low-altitude ground column + tank), `SILENCE` (breather +
+pickups), `SWARM` (no-gun diver cluster).
+
+**Tempo curve & lint (`level_lint.py`, wired into `make verify`):**
+- Opening lull: `0` foe HP for the first `600` px (`dist < 600`).
+- Section 1 (strat → sky, `dist` `0..21600`): ramp → peak → `SILENCE`
+  every ~2400 px → mid-boss at `21000`. Farmland (`21600..26400`) and
+  forest (`26400..31200`) stubs follow, each ending in a boss.
+- Intensity ceiling: `<= 28` foe HP per 600 px window; no two consecutive
+  pieces share a type; no type appears >2 times in 3000 px; every boss is
+  preceded by `SILENCE`.
+
+**Retune pass (with the script):**
+- `NEEDLE_VY`: `2` → `3` px/frame
+- `ACE_BOLT_VY`: `4` → `5` px/frame
+- Ship hull (`PLAYER_HP` / `ships[].hull`): Delta `4` → `3`, Needle `3` → `2`,
+  Bulwark `6` → `5`
+
 ## Build and run
 
 ```sh
