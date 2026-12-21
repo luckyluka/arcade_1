@@ -87,7 +87,7 @@
 
 /* OAM sprite table (v0.4): table address and entry count in guest RAM. */
 #define ARCADE1_VIDEO_REG_OAM_ADDR  0x1A0u /* R/W : OAM table address          */
-#define ARCADE1_VIDEO_REG_OAM_COUNT 0x1A4u /* R/W : OAM entry count 0..64      */
+#define ARCADE1_VIDEO_REG_OAM_COUNT 0x1A4u /* R/W : OAM entry count 0..255     */
 
 /* Command FIFO (v0.4): commands are pushed here instead of executing
  * synchronously when in compositor mode. */
@@ -251,10 +251,10 @@ typedef struct arcade1_video {
     uint32_t layer_alpha[4];     /* layer N global alpha 0..255           */
     uint32_t layer_ctrl[4];      /* layer N enable + priority             */
     uint32_t oam_addr;           /* OAM table address in guest RAM        */
-    uint32_t oam_count;          /* OAM entry count (0..64)               */
+    uint32_t oam_count;          /* OAM entry count (0..255)              */
 
-    /* Command FIFO (v0.4): 16 entries, circular buffer. */
-    uint32_t fifo[16];           /* command words pushed by the guest     */
+    /* Command FIFO (v0.4): 256 entries, circular buffer. */
+    uint32_t fifo[256];          /* command words pushed by the guest     */
     uint32_t fifo_head;          /* next write slot                       */
     uint32_t fifo_tail;          /* next read slot                        */
     uint32_t fifo_count;         /* entries currently in FIFO             */

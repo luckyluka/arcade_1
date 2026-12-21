@@ -78,11 +78,11 @@ static inline void arcade1_layer_enable(int n, int enable)
 }
 
 /* Set the OAM (sprite attribute table) address in guest RAM and entry count
- * (0..64). The compositor walks this table each frame. */
+ * (0..255). The compositor walks this table each frame. */
 static inline void arcade1_oam_config(const void *oam_addr, int count)
 {
     GFX_REG_OAM_ADDR  = (unsigned int)oam_addr;
-    GFX_REG_OAM_COUNT = (unsigned int)(count & 0x3Fu);
+    GFX_REG_OAM_COUNT = (unsigned int)(count & 0xFFu);
 }
 
 /* Sprite entry flags bit positions (stored at OAM entry +8): bit0 hflip,

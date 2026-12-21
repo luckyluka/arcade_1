@@ -180,11 +180,11 @@ static inline void gfx_layer_enable(int n, int enable)
 
 /* --- v0.4 OAM sprite table ----------------------------------------------- */
 
-/* Set the OAM table address and entry count (0..64). */
+/* Set the OAM table address and entry count (0..255). */
 static inline void gfx_oam_config(const void *oam_addr, int count)
 {
     GFX_REG_OAM_ADDR  = (unsigned int)oam_addr;
-    GFX_REG_OAM_COUNT = (unsigned int)(count & 0x3Fu);
+    GFX_REG_OAM_COUNT = (unsigned int)(count & 0xFFu);
 }
 
 /* Sprite entry flags bit positions (stored in OAM entry +8). */

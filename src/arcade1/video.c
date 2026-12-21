@@ -104,7 +104,7 @@ void arcade1_video_reset(arcade1_video_t *v)
     v->fifo_head = 0u;
     v->fifo_tail = 0u;
     v->fifo_count = 0u;
-    for (int i = 0; i < 16; i++)
+    for (int i = 0; i < 256; i++)
         v->fifo[i] = 0u;
     v->fb_front = NULL;
     v->fb_back = NULL;
@@ -805,10 +805,10 @@ static void video_blit_4bpp_32(arcade1_video_t *v, uint64_t src_addr,
 
 static void video_fifo_push(arcade1_video_t *v, uint32_t cmd)
 {
-    if (v->fifo_count >= 16u)
+    if (v->fifo_count >= 256u)
         return;   /* FIFO full: drop (status flag set by reader) */
     v->fifo[v->fifo_head] = cmd;
-    v->fifo_head = (v->fifo_head + 1u) & 15u;
+    v->fifo_head = (v->fifo_head + 1u) & 255u;
     v->fifo_count++;
 }
 
@@ -817,7 +817,7 @@ static uint32_t video_fifo_pop(arcade1_video_t *v)
     if (v->fifo_count == 0u)
         return 0xFFFFFFFFu;   /* empty sentinel */
     uint32_t cmd = v->fifo[v->fifo_tail];
-    v->fifo_tail = (v->fifo_tail + 1u) & 15u;
+    v->fifo_tail = (v->fifo_tail + 1u) & 255u;
     v->fifo_count--;
     return cmd;
 }
@@ -1170,7 +1170,7 @@ uint32_t arcade1_video_mmio_read(void *ctx, uint32_t offset)
     case ARCADE1_VIDEO_REG_OAM_COUNT:  return v->oam_count;
     case ARCADE1_VIDEO_REG_VIDEO_STAT: {
         uint32_t stat = 0u;
-        if (v->fifo_count >= 16u)    stat |= ARCADE1_VIDEO_STAT_FIFO_FULL;
+        if (v->fifo_count >= 256u)   stat |= ARCADE1_VIDEO_STAT_FIFO_FULL;
         if (v->fifo_count == 0u)     stat |= ARCADE1_VIDEO_STAT_FIFO_EMPTY;
         return stat;
     }
@@ -1261,7 +1261,7 @@ void arcade1_video_mmio_write(void *ctx, uint32_t offset, uint32_t value)
     case ARCADE1_VIDEO_REG_LAYER_ALPHA(3): v->layer_alpha[3] = value & 0xFFu; return;
     case ARCADE1_VIDEO_REG_LAYER_CTRL(3):  v->layer_ctrl[3]  = value; return;
     case ARCADE1_VIDEO_REG_OAM_ADDR:   v->oam_addr = value; return;
-    case ARCADE1_VIDEO_REG_OAM_COUNT:  v->oam_count = value & 0x3Fu; return;
+    case ARCADE1_VIDEO_REG_OAM_COUNT:  v->oam_count = value & 0xFFu; return;
     case ARCADE1_VIDEO_REG_VIDEO_FIFO:
         if ((v->video_mode & ARCADE1_VIDEO_MODE_COMPOSITOR) != 0u)
             video_fifo_push(v, value);
