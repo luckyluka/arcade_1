@@ -49,7 +49,7 @@ struct ev {
     unsigned char  op;
     unsigned char  a;
     short          x;
-    unsigned short b;
+    short          b;          /* signed: EV_STRUCT y can be negative (-40) */
 };
 
 static const struct ev level[] = {

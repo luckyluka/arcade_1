@@ -170,6 +170,9 @@ verify: $(CLI_BIN)
 	@cmp $(TESTDIR)/$(G).run1 $(TESTDIR)/$(G).run2 \
 	    && echo "verify [$(G)]: zero warnings, smoke exit 0, determinism OK"
 	@tail -1 $(TESTDIR)/$(G).smoke
+	@if [ -f $(GAME_DIR)/struct_smoke.py ]; then \
+	    python3 $(GAME_DIR)/struct_smoke.py; \
+	fi
 
 # Removes the build outputs. `make cli` restores the CLI from archive/.
 clean:

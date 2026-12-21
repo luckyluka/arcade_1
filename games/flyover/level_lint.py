@@ -77,7 +77,8 @@ def parse_events(text):
 
 
 def main():
-    path = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("games/flyover/level.h")
+    path = Path(sys.argv[1]) if len(sys.argv) > 1 else \
+        Path(__file__).resolve().parent / "level.h"
     text = path.read_text(encoding="utf-8")
     events = parse_events(text)
     if not events:
@@ -107,6 +108,13 @@ def main():
         if op == "EV_GROUND":
             if x < 0 or x > 480:
                 errors.append(f"at={at}: EV_GROUND x={x} out of [0, 480]")
+            continue
+
+        if op == "EV_STRUCT":
+            if b < -128 or b > 0:
+                errors.append(f"at={at}: EV_STRUCT y(b)={b} out of [-128, 0]")
+            if x < 0 or x > 480:
+                errors.append(f"at={at}: EV_STRUCT x={x} out of [0, 480]")
             continue
 
         if op == "EV_BOSS":
@@ -140,6 +148,17 @@ def main():
 
     if sec_id > 0 and not sec_has_silence:
         errors.append(f"section {sec_id} has no PIECE_SILENCE")
+
+    # Field fit: every field must fit its C type in struct ev
+    # at: unsigned short [0, 65535]; x: short [-32768, 32767];
+    # b: short [-32768, 32767]; op/a: unsigned char [0, 255]
+    for at, op, a, x, b in events:
+        if at < 0 or at > 65535:
+            errors.append(f"at={at}: EV at out of unsigned short range")
+        if x < -32768 or x > 32767:
+            errors.append(f"at={at}: EV x={x} out of short range")
+        if b < -32768 or b > 32767:
+            errors.append(f"at={at}: EV b={b} out of short range")
 
     # 600-px intensity report & ceiling check
     max_at = max(e[0] for e in events)

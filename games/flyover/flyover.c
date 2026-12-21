@@ -201,6 +201,16 @@ int ev_i = 0;                 /* script cursor in level[]            */
 int ev_dropped = 0;           /* tail units dropped by cap           */
 int banner = 0;               /* current banner id (EV_BANNER)       */
 int flak_active = 0;          /* 1 while an AA flak zone fires       */
+/* ground structure observables (card 11.5) — recomputed from the live pool
+ * each frame, plus the spawned/takeoff counters that only ever increase */
+int gst_spawned = 0;          /* structures spawned this game        */
+int gst_spawned_airstrip = 0; /* GST_AIRSTRIP spawned                */
+int gst_spawned_bridge = 0;   /* GST_BRIDGE spawned                  */
+int gst_spawned_radar = 0;    /* GST_RADAR_BNK spawned               */
+int gst_spawned_convoy = 0;   /* GST_CONVOY spawned                  */
+int gst_alive = 0;            /* structures with st == 1             */
+int gst_parts_alive = 0;      /* parts with st == 1                  */
+int gst_takeoffs = 0;         /* parked fighters that became foes    */
 
 /* --- internal state ------------------------------------------------------ */
 static int fire_timer, invuln, spawn_timer, prev_pad, title_t;
@@ -225,8 +235,8 @@ static int snd_timer, snd_len, snd_f0, snd_f1;
 static unsigned c_hud, c_score, c_lives, c_panel, c_edge, c_title, c_sub;
 static unsigned c_warn;        /* the pre-shot tell's red bar            */
 static unsigned c_hp;          /* the hull bar's filled segments         */
-static unsigned c_go[6];       /* ground objects: dark, steel, wall, roof,
-                                * rubble, window                         */
+static unsigned c_go[7];       /* ground objects: dark, steel, wall, roof,
+                                * rubble, windows, concrete (runway/bridge) */
 static unsigned c_shield;      /* the ring round a buffered hull         */
 static unsigned c_haze[3];     /* the cloud's crown, body and shadow        */
 static unsigned ground_col[8];
@@ -683,6 +693,7 @@ static void init_world(void)
     c_go[3]  = arcade1_rgb(0xC0, 0x5A, 0x48);   /* building roof      */
     c_go[4]  = arcade1_rgb(0x3A, 0x33, 0x2D);   /* rubble             */
     c_go[5]  = arcade1_rgb(0x20, 0x28, 0x38);   /* windows            */
+    c_go[6]  = arcade1_rgb(0x9A, 0x9E, 0xA6);   /* concrete: runway / bridge spans */
     /* the shield ring: brighter than the lives cyan, one step the HUD
      * never uses, so it reads as a bubble, not as a number */
     c_shield = arcade1_rgb(0x8C, 0xF0, 0xFF);
@@ -1235,6 +1246,13 @@ static void spawn_struct(int kind, int x, int y)
     if (i == GST_MAX)
         return;
     gstruct_init(&gstructs[i], kind, x, y);
+    gst_spawned++;
+    switch (kind) {
+    case GST_AIRSTRIP:   gst_spawned_airstrip++;   break;
+    case GST_BRIDGE:     gst_spawned_bridge++;     break;
+    case GST_RADAR_BNK:  gst_spawned_radar++;      break;
+    case GST_CONVOY:     gst_spawned_convoy++;      break;
+    }
 }
 
 static void gstruct_takeoff(struct gstruct *gs, int pi)
@@ -1258,6 +1276,7 @@ static void gstruct_takeoff(struct gstruct *gs, int pi)
         return;
     spawn_foe(s, FOE_DIVER, gs->parts[p].x, gs->parts[p].y, 0);
     gs->parts[p].st = 0;
+    gst_takeoffs++;
     sfx(900, 220, 12);
 }
 
@@ -1355,9 +1374,15 @@ static void gstructs_draw(void)
             if (pt->st != 1)
                 continue;
             switch (pt->role) {
-            case GP_RUNWAY:
-                arcade1_rect(pt->x, pt->y, pt->w, pt->h, ground_col[4]);
+            case GP_RUNWAY: {
+                int dx;
+                arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_go[6]);         /* concrete fill */
+                arcade1_rect(pt->x, pt->y, pt->w, 1, c_go[0]);              /* top edge */
+                arcade1_rect(pt->x, pt->y + pt->h - 1, pt->w, 1, c_go[0]);  /* bottom edge */
+                for (dx = pt->x + 4; dx + 6 <= pt->x + pt->w - 4; dx += 10) /* dashed centre */
+                    arcade1_rect(dx, pt->y + pt->h / 2 - 1, 6, 2, c_go[0]);
                 break;
+            }
             case GP_PARKED:
                 arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_go[1]);
                 arcade1_rect(pt->x + 4, pt->y + 4, pt->w - 8, pt->h - 8, c_go[0]);
@@ -2304,6 +2329,14 @@ static void start_game(void)
     ev_dropped = 0;
     banner = 0;
     flak_active = 0;
+    gst_spawned = 0;
+    gst_spawned_airstrip = 0;
+    gst_spawned_bridge = 0;
+    gst_spawned_radar = 0;
+    gst_spawned_convoy = 0;
+    gst_alive = 0;
+    gst_parts_alive = 0;
+    gst_takeoffs = 0;
     wait_clear = 0;
     last_tap = -1000;               /* no bomb window carries over      */
     bomb_mark = 0;
@@ -2400,6 +2433,17 @@ static void update(unsigned pad)
     scroll += step;                 /* every ground-locked layer uses step */
     clouds_update(step);
     gstructs_update(step);          /* authored multi-part structures */
+    /* structure observables: recomputed from the live pool each frame */
+    gst_alive = 0;
+    gst_parts_alive = 0;
+    for (i = 0; i < GST_MAX; i++) {
+        struct gstruct *gs = &gstructs[i];
+        if (gs->st == 1)
+            gst_alive++;
+        for (int p = 0; p < gs->nparts; p++)
+            if (gs->parts[p].st == 1)
+                gst_parts_alive++;
+    }
     flak_update();                  /* scripted AA flak bursts            */
     if (invuln > 0)
         invuln--;
