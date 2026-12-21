@@ -71,10 +71,6 @@ SPRITES = [
     ("radar_dish","spritegen/out/flyover_pack/ground/radar_dish.png",1, 24, "gpart"),
     ("bunker",   "spritegen/out/flyover_pack/ground/bunker.png",   1, 20, "gpart"),
     ("convoy",   "spritegen/out/flyover_pack/ground/convoy.png",   1, 16, "gpart"),
-    # sky cloud puffs (bank 13) — drawn full-precision via sprite4 instead
-    # of RGB565 rect rows in draw_clouds().
-    ("cloud_puff",  "spritegen/out/flyover_pack/ground/cloud_puff.png",  1, 32, "cloud"),
-    ("cloud_bank",  "spritegen/out/flyover_pack/ground/cloud_bank.png",  1, 48, "cloud"),
     # ground-field texture sprites (8 shades, bank 12) — drawn full-precision
     # via the 32-bit palette instead of RGB565 arcade1_rect() in draw_ground().
     # Source images are generated procedurally by gen_gfield.py.
@@ -107,8 +103,7 @@ BANKS = {"player": 0, "foe_a": 1, "foe_b": 2, "bolt": 3, "needle": 3,
          "runway": 4, "parked": 4, "flank": 4, "core": 4,
          "radar_dish": 4, "bunker": 4, "convoy": 4,
          "gfield_0": 12, "gfield_1": 12, "gfield_2": 12, "gfield_3": 12,
-         "gfield_4": 12, "gfield_5": 12, "gfield_6": 12, "gfield_7": 12,
-         "cloud_puff": 13, "cloud_bank": 13}
+         "gfield_4": 12, "gfield_5": 12, "gfield_6": 12, "gfield_7": 12}
 
 # Sprites that share one device bank (one combined palette uploaded once).
 SHARED_BANKS = {3: ["bolt", "needle"],
@@ -116,8 +111,7 @@ SHARED_BANKS = {3: ["bolt", "needle"],
                     "bunker", "convoy"],
                 11: ["orb_p", "orb_s", "orb_b"],
                 12: ["gfield_0", "gfield_1", "gfield_2", "gfield_3",
-                     "gfield_4", "gfield_5", "gfield_6", "gfield_7"],
-                13: ["cloud_puff", "cloud_bank"]}
+                     "gfield_4", "gfield_5", "gfield_6", "gfield_7"]}
 
 PROV_SHIP = {"tool": "agent-authored", "model": "stable-diffusion-v1-5 + lcm-lora",
              "prompt": "top-down sci-fi spaceship (spritegen owner batch)",

@@ -128,11 +128,7 @@
                                * player needs headroom over the fleet's */
 #define BOOM_MAX  8
 #define PICK_MAX  8           /* pickups on the field at once          */
-#define CLOUD_N   4           /* few, wide: haze over the fields, not clutter */
-#define CLOUD_H   6           /* three 2 px steps, the puff's total height    */
-
-/* the pickup kinds — indices into drop_ref and the collect switch */
-#define PICK_POWER  0
+/* the pickup kinds — indices into drop_ref and the collect switch */#define PICK_POWER  0
 #define PICK_SHIELD 1
 #define PICK_BOMB   2
 
@@ -179,7 +175,6 @@ int n_drops = 0;              /* pickups dropped this game           */
 int biome = 0;                /* 0 sky, 1 farmland, 2 forest, 3 strat */
 int band_h = 16;              /* ground band height, px              */
 int field_w = 96;             /* field boundary spacing; 0 = none    */
-int cloud_n = CLOUD_N;        /* clouds drawn this section           */
 int tree_step = 0;            /* band rows between trees; 0 = none   */
 int n_boss = 0;               /* bosses faced this game              */
 int boss_hp = 0;              /* the live boss's hp; 0 = none        */
@@ -238,9 +233,7 @@ static unsigned c_hp;          /* the hull bar's filled segments         */
 static unsigned c_go[7];       /* ground objects: dark, steel, wall, roof,
                                 * rubble, windows, concrete (runway/bridge) */
 static unsigned c_shield;      /* the ring round a buffered hull         */
-static unsigned c_haze[3];     /* the cloud's crown, body and shadow        */
 static unsigned ground_col[8];
-static int clouds[CLOUD_N][3];              /* x, y, w */
 
 /* t = frames alive (the dart's strafe rhythm, the sentry's shift timer);
  * hold = the sentry's hover line, y. Both set for every kind so spawn
@@ -622,15 +615,8 @@ static const unsigned char ground_tab[4][8][3] = {
     { {0x0B,0x17,0x41}, {0x0F,0x1E,0x4E}, {0x12,0x26,0x5A}, {0x16,0x2D,0x67},
       {0x1A,0x35,0x73}, {0x1E,0x3C,0x80}, {0x21,0x44,0x8C}, {0x25,0x4B,0x99} },
 };
-static const unsigned char haze_tab[4][3][3] = {
-    { {0x9C,0xB2,0xC6}, {0x88,0xA0,0xB6}, {0x78,0x90,0xA6} },  /* shipped */
-    { {0xC3,0xC8,0x94}, {0xAA,0xB4,0x88}, {0x96,0xA2,0x7C} },  /* harvest dust */
-    { {0x9C,0xC5,0x94}, {0x88,0xB1,0x88}, {0x78,0xA0,0x7C} },  /* canopy mist */
-    { {0x0B,0x17,0x41}, {0x0F,0x1E,0x4E}, {0x12,0x26,0x5A} },  /* no clouds */
-};
 static const unsigned char band_tab[4]  = { 16, 12, 16, 24 };
 static const unsigned char field_tab[4] = { 96, 64, 96, 0 };
-static const unsigned char cloud_tab[4] = { 4, 3, 2, 0 };
 static const unsigned char tree_tab[4]  = { 0, 4, 2, 0 };
 
 /* Load a section's look. Called only when `biome` changes (update()), so
@@ -642,13 +628,8 @@ static void apply_biome(int b)
         ground_col[i] = arcade1_rgb(ground_tab[b][i][0],
                                     ground_tab[b][i][1],
                                     ground_tab[b][i][2]);
-    for (i = 0; i < 3; i++)
-        c_haze[i] = arcade1_rgb(haze_tab[b][i][0],
-                                haze_tab[b][i][1],
-                                haze_tab[b][i][2]);
     band_h    = band_tab[b];
     field_w   = field_tab[b];
-    cloud_n   = cloud_tab[b];
     tree_step = tree_tab[b];
 }
 
@@ -672,7 +653,6 @@ static void init_world(void)
     gfx_pal_upload(10 * 16, ace_palette, 16);
     gfx_pal_upload(11 * 16, bank_11_palette, 16);
     gfx_pal_upload(12 * 16, bank_12_palette, 16);
-    gfx_pal_upload(13 * 16, bank_13_palette, 16);
     gfx_pal_upload(14 * 16, boss_palette, 16);
     gfx_pal_upload(15 * 16, tree_palette, 16);
 
@@ -707,11 +687,6 @@ static void init_world(void)
         booms[i].age = -1;
     for (i = 0; i < PICK_MAX; i++)
         drops[i].age = -1;
-    for (i = 0; i < CLOUD_N; i++) {               /* seeded, never time */
-        clouds[i][0] = arcade1_rand(SCREEN_W);
-        clouds[i][1] = HUD_H + arcade1_rand(SCREEN_H - HUD_H);
-        clouds[i][2] = 32 + arcade1_rand(4) * 8;    /* 32..60 px wide   */
-    }
 }
 
 static void pools_clear(void)
@@ -738,20 +713,6 @@ static void pools_clear(void)
  * a NEAR layer, which is what keeps them from sliding down the fields toward
  * you. Falling downward was the exact motion of an incoming needle, in the
  * brightest colour on screen. */
-static void clouds_update(int step)
-{
-    int i;
-    for (i = 0; i < CLOUD_N; i++) {
-        clouds[i][1] += step;                   /* drift with the ground */
-        if (clouds[i][1] > SCREEN_H) {          /* off the bottom: re-enter top */
-            clouds[i][1] = HUD_H - CLOUD_H;
-            clouds[i][0] = (state == 1)
-                ? arcade1_rand(SCREEN_W)
-                : (int)(hash((unsigned)title_t * 31u + (unsigned)i) %
-                        (unsigned)SCREEN_W);
-        }
-    }
-}
 
 static void fire_needle(struct foe *f)
 {
@@ -2375,7 +2336,6 @@ static void update(unsigned pad)
         gdetail = ground_detail(alt);
         if (state == 0 || state == 3) {
             scroll += 1;            /* the title/select attract drift */
-            clouds_update(1);
             {                       /* the ship sweeps across the title */
                 int span = SCREEN_W - PLAYER_W;
                 int t = title_t++ % (span * 2);
@@ -2426,7 +2386,6 @@ static void update(unsigned pad)
     step = scroll_v(alt);
 
     scroll += step;                 /* every ground-locked layer uses step */
-    clouds_update(step);
     gstructs_update(step);          /* authored multi-part structures */
     /* structure observables: recomputed from the live pool each frame */
     gst_alive = 0;
@@ -2543,12 +2502,20 @@ static void draw_ground(void)
      * covered by a rect, so no arcade1_clear (a whole screen of wasted
      * pixel writes). */
     int i, q = scroll / band_h, m = scroll % band_h;
+    /* horizon band: a dark stripe at the sky/ground boundary gives depth */
+    arcade1_rect(0, HUD_H, SCREEN_W, 2, ground_col[0]);
     for (i = -1; i * band_h + m < SCREEN_H; i++) {
         int y = i * band_h + m;
         unsigned row = (unsigned)(q - i);
         unsigned br = row >> 1;                 /* the patch row */
         if (!field_w || gdetail == 0) {         /* high / strat: smooth slabs */
-            arcade1_rect(0, y, SCREEN_W, band_h, ground_col[hash(row >> 2) & 7]);
+            /* sky gradient: four vertical slabs of slightly different
+             * shades, all from the section's palette, so the sky reads
+             * as atmosphere not a flat panel */
+            int s;
+            for (s = 0; s < 4; s++)
+                arcade1_rect(SCREEN_W * s / 4, y, SCREEN_W / 4, band_h,
+                             ground_col[(hash(row * 7u + (unsigned)s) + 2u) & 7u]);
             continue;
         }
         {
@@ -2592,21 +2559,6 @@ static void draw_trees(void)
             continue;
         x = hash(row * 7u + 3u) % (unsigned)(SCREEN_W - TREE_W + 1);
         asset_sprite4(&tree_frames[0], (int)x, y, 0u);
-    }
-}
-
-/* Cloud puffs drawn as full-precision sprite4 stamps instead of rect rows.
- * Alternates between the two cloud shapes for variety; position is the
- * top-left corner (sprite draws at its natural size). */
-static void draw_clouds(void)
-{
-    static const sprite4_ref *const cloud_sprites[2] = {
-        &cloud_puff_frames[0], &cloud_bank_frames[0],
-    };
-    int i;
-    for (i = 0; i < cloud_n; i++) {
-        int x = clouds[i][0], y = clouds[i][1];
-        asset_sprite4(cloud_sprites[i & 1u], x, y, 0u);
     }
 }
 
@@ -2737,7 +2689,6 @@ static void draw(void)
     draw_trees();
     draw_gobjs();
     gstructs_draw();
-    draw_clouds();
 
     /* flak burst flash: red flash at ground level where flak fires */
     if (flak_active) {

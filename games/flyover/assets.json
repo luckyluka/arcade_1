@@ -442,48 +442,6 @@
     "#A2426E"
    ]
   },
-  "cloud_puff": {
-   "bank": 13,
-   "colors": [
-    "#FF00FF",
-    "#101420",
-    "#CDD4E8",
-    "#B600A2",
-    "#5B807D",
-    "#B775B6",
-    "#620062",
-    "#414847",
-    "#873E93",
-    "#95B8BC",
-    "#8F9191",
-    "#400B33",
-    "#C0A8B3",
-    "#9E4FBC",
-    "#71316D",
-    "#5F615E"
-   ]
-  },
-  "cloud_bank": {
-   "bank": 13,
-   "colors": [
-    "#FF00FF",
-    "#101420",
-    "#CDD4E8",
-    "#B600A2",
-    "#5B807D",
-    "#B775B6",
-    "#620062",
-    "#414847",
-    "#873E93",
-    "#95B8BC",
-    "#8F9191",
-    "#400B33",
-    "#C0A8B3",
-    "#9E4FBC",
-    "#71316D",
-    "#5F615E"
-   ]
-  },
   "gfield_0": {
    "bank": 12,
    "colors": [
@@ -1103,34 +1061,6 @@
     22,
     16
    ]
-  },
-  {
-   "name": "cloud_puff",
-   "file": "art/cloud_puff.png",
-   "palette": "cloud_puff",
-   "frames": 1,
-   "quantize": "nearest",
-   "provenance": {
-    "tool": "procedural",
-    "model": "",
-    "prompt": "spritegen/fx.py glow fx",
-    "seed": 0,
-    "licence": "owner to confirm"
-   }
-  },
-  {
-   "name": "cloud_bank",
-   "file": "art/cloud_bank.png",
-   "palette": "cloud_bank",
-   "frames": 1,
-   "quantize": "nearest",
-   "provenance": {
-    "tool": "procedural",
-    "model": "",
-    "prompt": "spritegen/fx.py glow fx",
-    "seed": 0,
-    "licence": "owner to confirm"
-   }
   },
   {
    "name": "gfield_0",
