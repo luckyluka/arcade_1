@@ -59,6 +59,12 @@ PACK = [
     ("ground", "convoy", 507, 16, True, "rect",
      "top-down view, armored military convoy car, boxy hull, dark olive and gunmetal, small turret on roof, crisp shading, isolated on a solid magenta background"),
 
+    # Sky cloud puffs (haze-coloured, translucent shapes drawn as sprite4)
+    ("ground", "cloud_puff", 508, 32, True, "circle",
+     "top-down view, fluffy cloud puff, soft white-grey cotton silhouette, isolated on a solid magenta background"),
+    ("ground", "cloud_bank", 509, 48, True, "circle",
+     "top-down view, elongated cloud bank, soft layered haze shape, isolated on a solid magenta background"),
+
     # Terrain tiles (32x32 tileable, no magenta key / no outline)
     ("terrain", "tile_farm", 401, 32, False, "tile",
      "top-down seamless aerial terrain texture, patchwork green and golden farmland fields with dirt roads, flat orthographic view, crisp pixel-friendly detail"),

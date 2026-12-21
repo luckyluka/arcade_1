@@ -672,6 +672,7 @@ static void init_world(void)
     gfx_pal_upload(10 * 16, ace_palette, 16);
     gfx_pal_upload(11 * 16, bank_11_palette, 16);
     gfx_pal_upload(12 * 16, bank_12_palette, 16);
+    gfx_pal_upload(13 * 16, bank_13_palette, 16);
     gfx_pal_upload(14 * 16, boss_palette, 16);
     gfx_pal_upload(15 * 16, tree_palette, 16);
 
@@ -2594,19 +2595,18 @@ static void draw_trees(void)
     }
 }
 
-/* The puff is three stepped rows, widest at the base, so the silhouette
- * tapers instead of ending in a hard bar — haze lit from above, in one
- * blue-grey family (c_haze), never white. The section picks how many:
- * sky 4, farmland 3, forest 2, stratosphere none (above the weather). */
+/* Cloud puffs drawn as full-precision sprite4 stamps instead of rect rows.
+ * Alternates between the two cloud shapes for variety; position is the
+ * top-left corner (sprite draws at its natural size). */
 static void draw_clouds(void)
 {
+    static const sprite4_ref *const cloud_sprites[2] = {
+        &cloud_puff_frames[0], &cloud_bank_frames[0],
+    };
     int i;
     for (i = 0; i < cloud_n; i++) {
-        int x = clouds[i][0], y = clouds[i][1], w = clouds[i][2];
-        int s1 = w / 5, s2 = w / 12;       /* shoulder insets */
-        arcade1_rect(x + s1, y,           w - 2 * s1, 2, c_haze[0]);   /* crown */
-        arcade1_rect(x + s2, y + 2,       w - 2 * s2, 2, c_haze[1]);   /* body  */
-        arcade1_rect(x,      y + 4,       w,      2, c_haze[2]);       /* base  */
+        int x = clouds[i][0], y = clouds[i][1];
+        asset_sprite4(cloud_sprites[i & 1u], x, y, 0u);
     }
 }
 
