@@ -9,43 +9,100 @@ and the per-card commit table live in the archive —
 the owner's decisions of 2026-10-21 are in ROADMAP_V4 §7, and card 8.3
 ends at the owner's Audio-v2 decision). The X1 milestone (ArcForge
 variable-size core + language extensions) is merged to main. **Wave 11
-(the flyover completion) is in progress; waves 9 and 10 have not started.**
+(the flyover completion) is in progress — cards 11.0–11.3 and 11.6–11.9
+are landed, 11.4 and 11.5 are next; waves 9 and 10 have not started.**
+This file was last brought level with the tree at the end of that run
+(docs catch-up, after `aef4113`).
 
 ## Wave 11 — FLYOVER: from prototype to publishable game — IN PROGRESS
 
 The owner's call: *"make the flyover game actually be good and complete —
-many more ships and game mechanics — publishable. No sound."* Today
-flyover is a competent prototype: 2 enemy kinds, twin bolts, 3 lives, a
-wave counter, and a demo that dies at wave 7 (score 1200, 3600 frames).
-What it lacks is variety, decisions, a payoff, and a shell.
+many more ships and game mechanics — publishable. No sound."* It started
+as a competent prototype: 2 enemy kinds, twin bolts, 3 lives, a wave
+counter, and a demo that dies at wave 7 (score 1200, 3600 frames). Cards
+11.1–11.3 and 11.6–11.9 delivered the variety and the decisions (six
+enemies, three ships, weapons, pickups, four sections, a boss, an
+authored level script, chain scoring); what is left is **the shell and
+the finish** — attract, pause, game-over summary, hi-score (11.4) and
+the HUD/README/budget audit (11.5).
+
+**Wave 11 status**
+
+| card | what | status | commit |
+|---|---|---|---|
+| 11.0 | machine: 4 MiB ROM / 512 KiB RAM (SPEC v0.3) | done | `f3574d8` |
+| 11.1 | fleet: six enemy kinds + difficulty curve | done | `4f3a90a` |
+| 11.2 | charged B shot, bomb, P/S/B pickups | done | `da9d310` |
+| 11.3 | four sections on `wave % 5`, wave-10 boss | done | `f6b8d2f` |
+| 11.6 | authored `level.h` script, 10 set pieces, `level_lint.py` | done | `c475fd3` |
+| 11.7 | continuous descent, `scroll_v`, ground fade, ALT HUD | done | `5948660` |
+| 11.8 | choosable ships, select state, RNG reset | done | `e3c09ca` |
+| 11.9 | chain scoring, `score_add`, decay bar | done | `18902b1` |
+| **11.4** | **the shell: attract, pause, summary, hi-score** | **NEXT** | — |
+| 11.5 | the finish: HUD, budget audit, publishable README | open | — |
+
+The card text below is the plan as originally written. Where a done
+card mentions **clouds** or **"the 16 banks"**, reality has moved on:
+the clouds were removed (`4fb3af4`) and the banks are shared with one
+free — see the constraints above and `games/flyover/README.md`.
+
+Unnumbered work that landed inside the wave (all recorded in its own
+commit message): `645808e` hull HP + difficulty block + altitude ground
+layer; `be37b6c` deterministic combat, authored ground structures
+(GST), flak zones; `d35e1ae` GST bug fix, `gst_*` observables and
+`struct_smoke.py`; `76cd777`/`fa3d2bf`/`a11cb34`/`aef4113` the SD art
+pack and the asset archive; `88178a7` ground-field textures, `0fdde19`
+cloud sprites, `4fb3af4` clouds removed again (they looked bad); the
+machine's v0.4 compositor (`7125573`) and 32-bit palette (`aee63e3`).
 
 **Standing constraints for every card in this wave**
 
-- **No sound.** Existing `sfx()` calls stay untouched; no new ones.
-  Audio-v2 remains the owner's separate decision (card 8.3).
-- **No `src/` changes.** The machine is frozen; this wave is games-only
-  (AGENTS.md rule 1). If a card appears to need a machine change, stop
-  and report instead.
+- **No new sound work** (the owner's call: *"No sound"*). Cards
+  11.1–11.3 kept every `sfx()` call untouched. Two later, unnumbered
+  commits crossed that line without asking: `645808e` and `be37b6c` add
+  **six `sfx()` call sites** on existing tone-sweep recipes (hull hit
+  `500,200,14`; structure/ground kills `700,160,14` ×2; an extra
+  `1400,120,30` and `900,220,12`). No recipe is new and no card added a
+  sound *feature*, but the constraint as written is violated — **the
+  owner decides whether those six calls stay or come out.** Cards 11.4
+  and 11.5 add no sound either way; Audio-v2 remains card 8.3.
+- **Machine changes are recorded, not casual.** This wave began with
+  "no `src/` changes"; that premise is now false. Card 11.0 (SPEC v0.3:
+  4 MiB ROM / 512 KiB RAM) and the v0.4 compositor + 32-bit XRGB8888
+  palette (`7125573`, `aee63e3`) changed `src/`, each with measured
+  evidence in its commit message and a finding in
+  `docs/experiments/machine-upgrade-compositor.md`. Any further `src/`
+  change must name the SPEC version it moves to, re-measure every game's
+  `state hash` / `fb hash`, and say so in the commit. **Cards 11.4 and
+  11.5 are games-only.**
 - **Every card ends green on `make verify G=flyover`** — zero warnings
-  (`-Wall -Wextra -Wpedantic`), smoke exit 0, and a byte-identical double
-  run. One commit per card.
+  (`-Wall -Wextra -Wpedantic`), `level_lint.py`, `struct_smoke.py`,
+  smoke exit 0, and a byte-identical double run. One commit per card.
 - **All state observable and deterministic** (AGENTS.md rule 5): file-scope
-  globals readable by `--vars`, `arcade1_rand` LCG only, no wall-clock.
-  The demo must still run to completion.
+  globals readable by `--vars` (`--var-every N` prints them per frame),
+  no wall-clock, no unseeded randomness. The LCG is seeded but unused —
+  the game calls `arcade1_rand()` nowhere. The demo must still run to
+  completion.
 - **Art** only via `prep_art.py` + `archive/tools/arc1_assetc.py` into the
-  generated `assets.h` (never hand-edit `assets.h`). Every new sprite
-  costs ROM and palette: the 16 banks are 0–6 in use at the wave's
-  start (0–10 after card 11.1).
-- **Budgets are measured, not guessed.** Baseline at the end of the cloud
-  fix, measured by `arcade1 inspect` (600 inputless frames — the title
-  screen, not gameplay; `test`/`inspect` run without input):
-  `ROM_USED 40524/262144`,
-  `VIDEO_PIXELS_WRITTEN 292020` (≈2.25 screens/frame — the binding
-  budget, `docs/DEVICE_BUDGET.md`), `INSTRET_MAX 5656` of the 1 000 000
-  cap, `STRAY 0`, `VIDEO_OOB_DRAWS 0`, `VIDEO_COLOR_TRUNC 0`. Each card
-  records its own `arcade1 inspect` line in the commit message; if a card
-  pushes pixels past ~2.6 screens/frame (Petal Blade's measured worst),
-  it must say so and justify it.
+  generated `assets.h` (never hand-edit `assets.h`). Banks are **shared**
+  since `fa3d2bf`: 0 player, 1/2 foes, 3 bolt+needle, 4 the seven GST
+  ground parts, 5/6 explosions, 7–10 sentry/dart/tank/ace, 11 the three
+  pickups, 12 the eight ground-field textures, 14 boss, 15 tree.
+  **Bank 13 is free** (the clouds came out in `4fb3af4`) — that one bank
+  is all 11.4 and 11.5 have for new art.
+- **Budgets are measured, not guessed.** Current HEAD (`aef4113`),
+  `arcade1 inspect` over a 600-frame inputless run (the card convention
+  — title screen): `ROM_USED 70772/4194304`, `VIDEO_PIXELS_WRITTEN
+  159865` (1.23 screens/frame), `INSTRET_FRAME 5123` of the 1 000 000
+  cap (`arcade1 info`), `STRAY 0`, `VIDEO_OOB_DRAWS 0`,
+  `VIDEO_COLOR_TRUNC 0`. With `--input demo_input.txt` the flight frames
+  are cheaper on pixels (≤ 144 145 = 1.11 screens) and dearer on
+  instructions (`INSTRET_FRAME` 5 619 at f1800, 6 368 at f3600, 8 232
+  worst sampled at f600). The binding pixel ceiling is still
+  `docs/DEVICE_BUDGET.md`'s 336 960 px/frame (2.6 screens, the measured
+  worst a guest can paint): a card that crosses it must say so and
+  justify it. Each card records its own `arcade1 inspect` line in the
+  commit message.
 
 ### Card 11.1 — fleet: four more ships, and a difficulty curve
 
@@ -110,13 +167,25 @@ What it lacks is variety, decisions, a payoff, and a shell.
   without a written justification.
 - **Size**: L — biome table, boss state machine, one boss AI.
 
-### Card 11.4 — the shell: attract mode, pause, game-over summary, hi-score
+### Card 11.4 — the shell: attract mode, pause, game-over summary, hi-score — **NEXT**
 
 - **Files**: `games/flyover/flyover.c`, `games/flyover/README.md`,
-  `games/flyover/demo_input.txt`.
+  `games/flyover/demo_input.txt`, new `games/flyover/gen_attract.py`
+  writing a generated `attract.h` (event table — generated, never
+  hand-edited, same rule as `assets.h`).
 - **Title → attract**: title screen plays back a scripted demo flight
   (the existing demo input, replayed from frame 0) behind the logo;
   START begins, any fire button skips in.
+  **Note:** `demo_input.txt` presses START **eight times mid-flight**
+  (f1601, f1605, f1811, f2151, f2201, f2251, f2301, f2351 — all
+  measured `state 1`). Under this card those become pause toggles, so
+  the script has to be re-cut as part of it. Two measured facts the
+  re-cut must fix: (a) the demo **no longer reaches game over** —
+  `arcade1 inspect --frames 4200 --input demo_input.txt` ends at
+  `state 1, score 2800, lives 2, wave 3`, stalling once the input stops
+  at f2400; (b) `make verify` only runs the CLI's default 600 frames,
+  so everything the demo does after f600 is ungated — the card should
+  add a full-length (2400-frame) determinism run to the gate.
 - **Pause**: START during flight freezes the world and shows a PAUSED
   banner; START resumes. State must be a file-scope global so `--vars`
   can prove it.
@@ -129,6 +198,11 @@ What it lacks is variety, decisions, a payoff, and a shell.
 - **Acceptance**: `make verify` green; `--vars` captures `state`,
   `hi_score`, and the pause state; the demo reaches game-over and the
   summary renders; determinism holds with the attract playback.
+- **Also in this card**: the stale comments in `flyover.c` — the header
+  prose about clouds and "no dice beyond the LCG", `c_haze` in
+  `init_world`'s comment, "every bank is full after card 11.3" — all
+  say things the code no longer does, and `PLAYER_HP` is a `#define`
+  nothing reads. Fix the comments, drop or use the define.
 - **Size**: M — three screens, one input-mode state machine.
 
 ### Card 11.5 — the finish: HUD polish, budget audit, publishable README

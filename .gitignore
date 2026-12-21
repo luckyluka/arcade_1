@@ -70,6 +70,10 @@ kid2ship/kid2ship_out/
 spritegen/.venv/
 spritegen/out/raw_*
 spritegen/out/*/raw_*
+# ...and the per-category intermediates the pack scripts write
+# (spritegen/out/<pack>/<category>/raw/*.png — SD output, regenerable
+# from the seed, never read by prep_art.py).
+spritegen/out/**/raw/
 spritegen/out/sprites/
 spritegen/out/*/sprites/
 spritegen/out/*/cutouts/

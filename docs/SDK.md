@@ -430,7 +430,8 @@ arcade1 inspect <game.arc1|bin> [--frames N] [--input FILE] [--syms FILE]
                                     RGB565 was meant) and were truncated —
                                     the same condition `run --strict` fails
                                     on
-      ROM_USED <n> / 262144         payload bytes used / budget
+      ROM_USED <n> / 4194304        payload bytes used / budget (SPEC v0.3:
+                                    ROM grew from 262144)
       STATE_HASH 0x................ the CPU+RAM+stray fingerprint `run`
                                     prints — cross-check against any
                                     golden's `frame N hash=...` line

@@ -36,7 +36,7 @@ repo moved to the `games/`-only workflow ([../AGENTS.md](../AGENTS.md)).
 make                  # build arcade1_libretro.so (desktop, x86-64 Linux)
 make android          # cross-build the same core for Android (NDK)
 make cli              # build build/arcade1
-make verify G=flyover # lint + rv32im warnings + 600-frame smoke + determinism
+make verify G=flyover # lint + rv32im warnings + 600-frame smoke + determinism + GST smoke
 ```
 
 All builds use `-Wall -Wextra` (`-Wpedantic` for guest code) and must

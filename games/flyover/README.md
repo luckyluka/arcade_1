@@ -1,9 +1,10 @@
 # FLYOVER
 
-A prototype for ARCADE-1: you fly a delta fighter over four sections —
-sky, farmland, forest, stratosphere — while waves of enemy fighters dive
-at you and a boss guards every tenth wave. D-pad flies, A fires, B is
-the charged shot, START begins and restarts.
+A prototype for ARCADE-1: you choose one of three fighters and fly it over
+four sections — sky, farmland, forest, stratosphere — while six kinds of
+enemy attack in authored set pieces and a boss guards every tenth wave.
+D-pad flies, A fires, B is the charged shot, START opens ship select and
+restarts.
 
 States: 0 = title, 1 = flying, 2 = game over, 3 = ship select.
 
@@ -15,15 +16,21 @@ struct ship_def *sd` in flight):
 
 | ship | speed | hull | fire delay | volley | bomb dmg | heavy dmg / charge |
 |---|---|---|---|---|---|---|
-| Delta | 3.0 px/f | 4 | 9 f | balanced fan | 3 | 2 / 30 f |
-| Needle | 4.0 px/f | 3 | 7 f | tight centre | 2 | 2 / 24 f |
-| Bulwark | 2.25 px/f | 6 | 12 f | wide spread | 5 | 3 / 36 f |
+| Delta | 3.0 px/f | 3 | 9 f | balanced fan | 3 | 2 / 30 f |
+| Needle | 4.0 px/f | 2 | 7 f | tight centre | 2 | 2 / 24 f |
+| Bulwark | 2.25 px/f | 5 | 12 f | wide spread | 5 | 3 / 36 f |
 
-**Determinism note:** `arcade1.h` has no `arcade1_srand()` API, but its
-`static unsigned arcade1_rng_state` lives in the guest translation unit,
-so `start_game()` resets it to `12345u` directly and title/select cloud
-placement uses a hash of `title_t` instead of `arcade1_rand()`. Lingering
-on title or select never shifts wave positions.
+(Hull is `ships[].hull`, reloaded on every respawn — the values above
+are the card-11.6 retune: Delta 4→3, Needle 3→2, Bulwark 6→5. The
+`PLAYER_HP` `#define` is vestigial: nothing reads it, the table wins.)
+
+**Determinism note:** nothing in the game calls `arcade1_rand()` any
+more — spawns, drops, structures, flak and the level script are pure
+functions of `dist`, `scroll` and `wave`. `arcade1.h` has no
+`arcade1_srand()` API, but its `static unsigned arcade1_rng_state`
+lives in the guest translation unit, so `start_game()` still resets it
+to `12345u`, and the title/select ship sweep is a `title_t++` counter,
+not the LCG. Lingering on title or select never shifts wave positions.
 
 ## Chain scoring (card 11.9)
 
@@ -43,11 +50,11 @@ the every-3000 free bomb so multipliers do not flood bombs):
 
 | input | effect |
 |---|---|
-| arrows / WASD | fly (3 px/frame) |
+| arrows / WASD | fly (ship speed: Delta 3.0, Needle 4.0, Bulwark 2.25 px/frame) |
 | A | fire the volley — 2 bolts, up to 5 at power 3 |
-| B, hold 0.5 s | charge (meter over the hull); release fires the heavy bolt: one 2 hp streak, 0.5 s cooldown |
-| B, tapped twice within 0.4 s | the bomb: clears every enemy needle, 3 hp to every foe |
-| START | begin / restart |
+| B, hold to charge | meter over the hull (30 / 24 / 36 frames by ship); release fires the heavy bolt: one 2 hp streak, 0.5 s cooldown |
+| B, tapped twice within 0.4 s | the bomb: clears every enemy needle and deals the ship's `bomb_dmg` to every foe (Delta 3, Needle 2, Bulwark 5) |
+| START | open ship select (on title), launch / restart (in flight) |
 
 **The bomb is the second B-tap, not SELECT.** SELECT has no key binding
 in the live keymap (the CLI's premise note — `arcade1 --live` maps
@@ -63,10 +70,11 @@ kills. Foes also leave pickups behind — deterministic, by ship kind:
 | S | cyan | shield: absorbs one hit (the ring round the hull), breaks |
 | B | orange | bomb charge +1 |
 
-Drops drift down at the clouds' rule (1 px/frame faster than the ground)
-and slide toward your column, so a kill's reward is catchable by
-steering. An unhurt sentry drops S, a tank drops B, an ace drops P
-(bomb charge at full power), and every fifth kill pays out regardless.
+Drops fall at a flat 3 px/frame — independent of `scroll_v`, so they
+out-run the ground at any altitude — and slide toward your column, so a
+kill's reward is catchable by steering. An unhurt sentry drops S, a tank
+drops B, an ace drops P (bomb charge at full power), and every fifth kill
+pays out regardless.
 
 ## Descent, sections and the boss (cards 11.3, 11.7)
 
@@ -85,15 +93,15 @@ to `0` (treetops), linearly interpolated in integer math from the ROM
   below `350`.
 - Ground scroll speed `scroll_v(alt)` rises as you descend (`1` at
   `>= 650`, `2` at `350..649`, `3` below `350`). **Rule:** every
-  ground-locked layer (`scroll`, `clouds_update`, `gobjs_update`) moves
-  with `scroll_v(alt)`.
+  ground-locked layer (`scroll`, `gobjs_update`, `gstructs_update`)
+  moves with `scroll_v(alt)`.
 
-| biome | alt band | ground / haze | density |
+| biome | alt band | ground | density |
 |---|---|---|---|
-| 3 stratosphere | 1000–750 | `sky_stratosphere.png`'s eight indigo slabs, no haze | bands 24, no fields, no clouds, no trees |
-| 0 sky | 749–450 | the shipped palette, blue-grey haze | bands 16, fields 96, 4 clouds, no trees |
-| 1 farmland | 449–200 | shipped palette warm-shifted (harvest), dust-gold haze | bands 12, fields 64, 3 clouds, trees every 4th band row |
-| 2 forest | 199–0 | `forest_00.png` canopy greens, canopy mist | bands 16, fields 96, 2 clouds, trees every 2nd band row |
+| 3 stratosphere | 1000–750 | `sky_stratosphere.png`'s eight indigo slabs | bands 24, no fields, no trees |
+| 0 sky | 749–450 | the shipped palette | bands 16, fields 96, no trees |
+| 1 farmland | 449–200 | shipped palette warm-shifted (harvest) | bands 12, fields 64, trees every 4th band row |
+| 2 forest | 199–0 | `forest_00.png` canopy greens | bands 16, fields 96, trees every 2nd band row |
 
 Every 10th wave (10, 20, …) spawns **the boss alone** instead of a
 fleet wave: `ship_072` at 94x96, hp `20+4*wave` (60 at wave 10), 2000
@@ -103,10 +111,20 @@ shows; ramming it costs 3 hp instead of insta-killing, and its kill
 pays out power (a bomb charge at full power). The HP bar under the HUD
 is scaled to the hp it entered with, so it never rescales mid-fight.
 
-The look is table lookup on `biome` — the ground, haze, band height,
-field spacing, cloud count and tree step are reloaded only when the
-section changes (`apply_biome`). Section transitions, trees and cloud
-placement are all pure functions of `scroll` and `wave`.
+Above the fade band the ground is drawn as a **four-slab vertical sky
+gradient** from the section's own colours (the shade is hash-picked per
+row and slab, so no fixed pattern repeats), with a dark 2 px **horizon
+band** at `HUD_H` for depth; below it, each field patch is tiled with
+16x16 `gfield_*` sprite stamps (bank 12) instead of a flat rect, and the
+seams are 1 px rules. **There are no clouds:** the sprite pass
+(`0fdde19`) and the original rect rows both came out in `4fb3af4`, and
+bank 13 with them — `draw_clouds()`, `cloud_tab` and `c_haze` no longer
+exist.
+
+The look is table lookup on `biome` — the ground colours, band height,
+field spacing and tree step are reloaded only when the section changes
+(`apply_biome`). Section transitions, trees and field placement are all
+pure functions of `scroll` and `wave`.
 
 ## Level script & set pieces (card 11.6)
 
@@ -135,7 +153,7 @@ pickups), `SWARM` (no-gun diver cluster).
 **Retune pass (with the script):**
 - `NEEDLE_VY`: `2` → `3` px/frame
 - `ACE_BOLT_VY`: `4` → `5` px/frame
-- Ship hull (`PLAYER_HP` / `ships[].hull`): Delta `4` → `3`, Needle `3` → `2`,
+- Ship hull (`ships[].hull`): Delta `4` → `3`, Needle `3` → `2`,
   Bulwark `6` → `5`
 
 ## Build and run
@@ -147,9 +165,18 @@ build/arcade1 run games/flyover/flyover.arc1 \
     --vars state,score,lives,kills,wave,px,py
 ```
 
+The gate is one command (it also runs the level lint, the warning pass,
+the smoke run, a byte-identical double run and the GST regression test):
+
+```sh
+make verify G=flyover
+```
+
 `arcade1 capture ... --capture-dir DIR --capture-every K --format png`
 dumps frames for a look; `arcade1 inspect games/flyover/flyover.arc1`
-prints the last frame's STRAY/video-command/ROM report.
+prints the last frame's STRAY/video-command/ROM report, and
+`arcade1 run ... --bench` adds `WORK_PX_MAX` / `WORK_INST_MAX` — the
+per-frame pixel and instruction peaks the budget audit is built from.
 
 ## The art
 
@@ -160,25 +187,34 @@ Every sprite is spritegen output compiled by arc1-assetc:
 | player | `spritegen/out/ships/cutouts/ship_010.png` | 42x40 | 0 |
 | foe_a | `.../ship_003.png` | 34x36 | 1 |
 | foe_b | `.../ship_016.png` | 34x36 | 2 |
-| bolt | `spritegen/out/fx/projectiles/bolt_cyan_strip.png` | 8x20 x4 | 3 |
-| needle | `.../needle_red_strip.png` | 2x20 x4 | 4 |
+| bolt, needle | `spritegen/out/fx/projectiles/{bolt_cyan,needle_red}_strip.png` | 8x20 x4, 2x20 x4 | 3 (shared) |
+| runway, parked, flank, core, radar_dish, bunker, convoy | `spritegen/out/flyover_pack/ground/*.png` (SD 1.5 + LCM) | 10x8 … 30x30 | 4 (shared, 7 sprites) |
 | boom_s | `spritegen/out/fx/explosion/boom_small_strip.png` | 32x32 x12 | 5 |
 | boom_b | `.../boom_big_strip.png` | 64x64 x12 | 6 |
 | sentry | `.../ship_060.png` | 22x36 | 7 |
 | dart | `.../ship_045.png` | 12x28 | 8 |
 | tank | `.../ship_052.png` | 32x48 | 9 |
 | ace | `.../ship_018.png` | 42x40 | 10 |
-| orb_p | `spritegen/out/fx/projectiles/orb_green_strip.png` | 16x16 x4 | 11 |
-| orb_s | `.../orb_cyan_strip.png` | 16x16 x4 | 12 |
-| orb_b | `.../orb_orange_strip.png` | 16x16 x4 | 13 |
+| orb_p, orb_s, orb_b | `spritegen/out/fx/projectiles/orb_{green,cyan,orange}_strip.png` | 16x16 x4 | 11 (shared) |
+| gfield_0 … gfield_7 | `spritegen/out/flyover_pack/ground/gfield_*.png` (`gen_gfield.py`) | 16x16 | 12 (shared, 8 sprites) |
+| — | — | — | **13 free** |
 | boss | `.../cutouts/ship_072.png` (widest unused cutout) | 94x96 | 14 |
 | tree | `spritegen/out/terrain/forest_00.png` (canopy disc) | 40x40 | 15 |
 
 The fleet's six kinds map to ships by silhouette separation (card 11.1):
 diver = foe_a, weaver = foe_b, plus the four above. The orb strips are
-the pickups (card 11.2); their colour is the label. Bank 14 is the
-boss, bank 15 the tree — **all sixteen banks are full**, so no later
-card adds art without evicting something.
+the pickups (card 11.2); their colour is the label.
+
+**Banks are shared** since `fa3d2bf`: `arc1_assetc.py` merges a shared
+bank's unique colours into one `bank_N_palette` (≤16 colours, validated)
+and `SHARED_BANKS` in `prep_art.py` names the groups — banks 3, 4, 11
+and 12 above. The seven `flyover_pack/ground` parts are Stable
+Diffusion 1.5 + LCM output (`spritegen/flyover_pack.py`, seeded, so
+regenerable) whose `raw/` intermediates are ignored by git; the gfield
+textures are procedural (`gen_gfield.py`). A biome costs no bank at all:
+the ground itself is rect-drawn in direct RGB565, only the field stamps
+touch bank 12. **Bank 13 is the one free bank** — card 11.4/11.5 art
+gets it and nothing else does.
 
 `prep_art.py` regenerates `art/*.png` + `assets.json` from those sources
 (keys the cutouts, trims to the union content box, scales to height,
@@ -196,10 +232,14 @@ the arrays, not the upload, and a bank nobody uploads draws black.
 
 ## Determinism
 
-`arcade1_rng_state` powers on at 12345, so the spawn schedule, wave
-formations and clouds are a pure function of the frame count: the same
-input script always produces the same `state hash` and `fb hash`.
-Observable state lives in the file-scope globals (`state`, `score`,
-`lives`, `kills`, `wave`, `px`, `py`, ...) and is read by name with
-`--vars`. No libc, 32-bit arithmetic only, one `arcade1_present()` per
-frame.
+`arcade1_rng_state` powers on at 12345 and `start_game()` resets it to
+the same value — but the game no longer calls `arcade1_rand()` at all
+(card `be37b6c` replaced the last shot timers with unit-index offsets).
+The spawn schedule, drops, ground structures, flak and the level script
+are pure functions of `dist`, `scroll`, `wave` and the frame count, so
+the same input script always produces the same `state hash` and
+`fb hash`. Observable state lives in the file-scope globals (`state`,
+`score`, `lives`, `kills`, `wave`, `px`, `py`, `power`, `shield`,
+`bombs`, `biome`, `boss_hp`, `ev_i`, `ev_dropped`, `banner`, `gst_*`,
+...) and is read by name with `--vars`. No libc, 32-bit arithmetic only,
+one `arcade1_present()` per frame.

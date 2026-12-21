@@ -109,7 +109,7 @@ the manifest above:
     SPRITE spark 16x16 x4 = 512 B
     PALETTE spark bank 7 = 32 B
     PALETTE world bank 3 = 32 B
-    ROM assets 4416 / 262144 (1.7 %)
+    ROM assets 4416 / 4194304 (0.1 %)
 
 The guest includes the emitted header (`#include "assets.h"`): the
 per-sprite defines (`PLAYER_W`, `PLAYER_H`, `PLAYER_FRAMES`,
