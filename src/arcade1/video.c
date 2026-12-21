@@ -454,6 +454,17 @@ static void video_sprite4(arcade1_video_t *v)
                     (v->flags & 1u) != 0u, (v->flags & 2u) != 0u);
 }
 
+static void video_blit_4bpp_batch(arcade1_video_t *v, uint64_t table_addr,
+                                  uint32_t count, uint32_t stride,
+                                  uint8_t def_bank,
+                                  int flip_x, int flip_y);
+
+static void video_sprite4_batch(arcade1_video_t *v)
+{
+    video_blit_4bpp_batch(v, v->addr, v->x, v->y, v->pal_bank & 0xFFu,
+                          (v->flags & 1u) != 0u, (v->flags & 2u) != 0u);
+}
+
 /* --- M20: TILEMAP --------------------------------------------------------- *
  * Draw a COLSxROWS grid of cells in one command. Each cell is one 32-bit
  * little-endian word: bits [15:0] = tile index (0 = empty, skipped), bits
@@ -801,6 +812,101 @@ static void video_blit_4bpp_32(arcade1_video_t *v, uint64_t src_addr,
         (uint32_t)(((uint64_t)(x1 - x0) * (uint64_t)(y1 - y0)) / 2u);
 }
 
+/* --- v0.4 compositor: SPRITE4 batch (bullet/particle blitter) ------------ *
+ *
+ * One command draws N 4-bit sprites from an instance table in guest RAM.
+ * Each instance is 16 bytes:
+ *   +0  int16_t x      draw X (world coords, camera subtracted)
+ *   +2  int16_t y      draw Y
+ *   +4  uint32_t addr  pointer to this sprite's 4-bit pixel data
+ *   +8  uint8_t  w     width in pixels (must be even)
+ *   +9  uint8_t  h     height in pixels
+ *   +10 uint8_t  bank  palette bank (0 = use command's PAL_BANK)
+ *   +11 uint8_t  flags bit0 hflip, bit1 vflip
+ *   +12 uint8_t  alpha 0 = skip, >0 = draw (per-instance alpha later)
+ *   +13..15 reserved
+ *
+ * This is the bullet/particle primitive: hundreds of bullets cost one FIFO
+ * entry instead of one per sprite, keeping the 256-command frame budget
+ * usable for dense patterns. */
+static void video_blit_4bpp_batch(arcade1_video_t *v, uint64_t table_addr,
+                                  uint32_t count, uint32_t stride,
+                                  uint8_t def_bank,
+                                  int flip_x, int flip_y)
+{
+    if (v->fb_back == 0 || count == 0u)
+        return;
+    if (stride < 16u)
+        stride = 16u;
+
+    int64_t cam_x = (int64_t)v->cam_x;
+    int64_t cam_y = (int64_t)v->cam_y;
+    uint64_t ram_end = (uint64_t)ARCADE1_RAM_BASE + (uint64_t)ARCADE1_RAM_SIZE;
+
+    for (uint32_t i = 0; i < count; i++) {
+        uint64_t ea = table_addr + (uint64_t)i * (uint64_t)stride;
+        if (ea + 16u > ram_end) {
+            v->stats.skipped_ops += 1u;
+            continue;
+        }
+        uint8_t b[16];
+        for (int k = 0; k < 16; k++)
+            b[k] = v->ram[ea - ARCADE1_RAM_BASE + (uint64_t)k];
+
+        int16_t sx = (int16_t)((uint16_t)b[0] | ((uint16_t)b[1] << 8));
+        int16_t sy = (int16_t)((uint16_t)b[2] | ((uint16_t)b[3] << 8));
+        uint64_t sheet_addr = (uint64_t)b[4] | ((uint64_t)b[5] << 8) |
+                              ((uint64_t)b[6] << 16) | ((uint64_t)b[7] << 24);
+        uint8_t w = b[8];
+        uint8_t h = b[9];
+        uint8_t bank = b[10];
+        uint8_t flags = b[11];
+        uint8_t alpha = b[12];
+
+        if (bank == 0u)
+            bank = def_bank;
+        if (w == 0u || h == 0u || alpha == 0u)
+            continue;
+        if ((w & 1u) != 0u)
+            continue;   /* width must be even */
+
+        int hflip = ((flags & 1u) != 0u) || flip_x;
+        int vflip = ((flags & 2u) != 0u) || flip_y;
+
+        int64_t ox = (int64_t)sx - cam_x;
+        int64_t oy = (int64_t)sy - cam_y;
+
+        int64_t x0, x1, y0, y1;
+        video_clip_32(ox, oy, (uint64_t)w, (uint64_t)h, &x0, &x1, &y0, &y1);
+
+        const uint64_t istride = (uint64_t)(w + 1u) / 2u;
+        const uint32_t pal_base = (uint32_t)bank * 16u;
+
+        for (int64_t sy2 = y0; sy2 < y1; sy2++) {
+            uint64_t row = (uint64_t)(sy2 - oy);
+            if (vflip)
+                row = (uint64_t)h - 1u - row;
+            for (int64_t sx2 = x0; sx2 < x1; sx2++) {
+                uint64_t col = (uint64_t)(sx2 - ox);
+                uint8_t byte, nib;
+                if (hflip)
+                    col = (uint64_t)w - 1u - col;
+                byte = video_fetch_byte(v, sheet_addr + row * istride + col / 2u);
+                nib = ((col & 1u) != 0u) ? (uint8_t)(byte & 0x0Fu)
+                                         : (uint8_t)(byte >> 4);
+                v->stats.bytes_fetched++;
+                if (nib != 0u)
+                    video_plot_32(v, sx2, sy2,
+                        v->palette[pal_base + (uint32_t)nib]);
+            }
+        }
+        v->stats.bytes_fetched +=
+            (uint32_t)(((uint64_t)(x1 - x0) * (uint64_t)(y1 - y0)) / 2u);
+    }
+    v->stats.cmds_sprite4_batch++;
+    v->stats.commands++;
+}
+
 /* --- v0.4 compositor: command FIFO ------------------------------------- */
 
 static void video_fifo_push(arcade1_video_t *v, uint32_t cmd)
@@ -857,6 +963,10 @@ void arcade1_video_drain_fifo(arcade1_video_t *v)
             (v->flags & 1u) != 0u, (v->flags & 2u) != 0u);
             v->stats.cmds_sprite4++;
             v->stats.commands++;
+            break;
+        case ARCADE1_VIDEO_CMD_SPRITE4_BATCH:  video_blit_4bpp_batch(v,
+            v->addr, v->x, v->y, v->pal_bank & 0xFFu,
+            (v->flags & 1u) != 0u, (v->flags & 2u) != 0u);
             break;
         case ARCADE1_VIDEO_CMD_TILEMAP4:  /* handled inline below */ break;
         case ARCADE1_VIDEO_CMD_PRESENT:   /* no-op in drain (PRESENT ends) */ break;
@@ -1295,6 +1405,7 @@ void arcade1_video_mmio_write(void *ctx, uint32_t offset, uint32_t value)
             case ARCADE1_VIDEO_CMD_TILEMAP:   video_tilemap(v);   break;
             case ARCADE1_VIDEO_CMD_SPRITE4:   video_sprite4(v);   break;
             case ARCADE1_VIDEO_CMD_TILEMAP4:  video_tilemap4(v);  break;
+            case ARCADE1_VIDEO_CMD_SPRITE4_BATCH:  video_sprite4_batch(v); break;
             default:                          return;             /* ignored */
             }
         }

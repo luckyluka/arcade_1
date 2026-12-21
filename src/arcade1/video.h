@@ -123,8 +123,10 @@
 #define ARCADE1_VIDEO_CMD_SPRITE    0x5u  /* blit 1-bpp image at ADDR at (X,Y) */
 #define ARCADE1_VIDEO_CMD_TILEMAP   0x6u  /* draw the COLSxROWS tile grid     */
 #define ARCADE1_VIDEO_CMD_SPRITE4   0x7u  /* blit 4-bit image at ADDR at (X,Y) */
-#define ARCADE1_VIDEO_CMD_TILEMAP4  0x8u  /* draw the COLSxROWS grid of 4-bit
+#define ARCADE1_VIDEO_CMD_TILEMAP4 0x8u  /* draw the COLSxROWS grid of 4-bit
                                            * tiles                            */
+#define ARCADE1_VIDEO_CMD_SPRITE4_BATCH 0x9u /* blit N 4-bit sprites from an
+                                               * instance table in guest RAM */
 
 /* --- Host-side work counters (DEVICE_BUDGET.md, BEFORE_M25 task C) --------- *
  *
@@ -154,6 +156,7 @@ typedef struct arcade1_video_stats {
     uint32_t cmds_sprite;     /* SPRITE commands executed                 */
     uint32_t cmds_tilemap;    /* TILEMAP commands executed                */
     uint32_t cmds_sprite4;    /* SPRITE4 commands executed (M27)          */
+    uint32_t cmds_sprite4_batch; /* SPRITE4_BATCH commands executed        */
     uint32_t cmds_tilemap4;   /* TILEMAP4 commands executed (M27)         */
     uint32_t cmds_present;    /* PRESENT commands executed                */
     uint32_t commands;        /* total commands executed (all types)      */

@@ -121,6 +121,12 @@ static inline void arcade1_sprite(int x,int y,const void *img,int w,int h,unsign
  * bit1 = flip Y. Pixel value 0 is transparent, v draws PALETTE[bank*16+v]. */
 static inline void arcade1_sprite4(int x,int y,const void *img,int w,int h,unsigned bank,unsigned flags){ gfx_sprite4(x,y,img,w,h,bank,flags); }
 
+/* Draw N 4-bit sprites from an instance table in guest RAM with one command.
+ * Each instance is 16 bytes (see SPRITE4_BATCH): x, y, addr, w, h, bank,
+ * flags, alpha. count = number of instances; stride = bytes between them
+ * (0 = 16). The bullet/particle primitive. */
+static inline void arcade1_sprite4_batch(const void *table, int count, int stride){ gfx_sprite4_batch(table, count, stride); }
+
 /* 1-bit tilemap: cols*rows 32-bit cells; cell [15:0] = tile index (0 = empty,
  * background shows through), cell [31:16] = RGB565 tint for set bits. Tile
  * N (>=1) lives at tiles + (N-1)*tile_h*((tile_w+7)/8). */

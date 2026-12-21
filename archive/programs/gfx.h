@@ -12,6 +12,7 @@
 #define ARCADE_GFX_H
 
 #include "arcade1_map.h"   /* the shared guest memory map (MMIO base, etc.) */
+#include <stdint.h>
 
 /* Video device registers (window base + offsets). */
 #define GFX_MMIO_BASE ARCADE1_MMIO_BASE
@@ -62,6 +63,7 @@
 #define GFX_CMD_TILEMAP   0x6u
 #define GFX_CMD_SPRITE4   0x7u
 #define GFX_CMD_TILEMAP4  0x8u
+#define GFX_CMD_SPRITE4_BATCH 0x9u  /* blit N 4-bit sprites from a RAM table */
 
 /* VIDEO_MODE bit0: 1 = v0.4 compositor mode, 0 = legacy RGB565 mode. */
 #define GFX_MODE_COMPOSITOR 0x1u
@@ -242,6 +244,25 @@ static inline void gfx_sprite4(int x, int y, const void *img, int w, int h,
     gfx_cmd(GFX_CMD_SPRITE4);
 }
 
+/* Draw N 4-bit sprites from an instance table in guest RAM with one
+ * command. Each instance is 16 bytes (see SPRITE4_BATCH in video.h):
+ *   +0  int16_t x, +2  int16_t y, +4  uint32_t addr (sprite pixel data),
+ *   +8  uint8_t  w, +9  uint8_t  h, +10 uint8_t  bank (0 = use default),
+ *   +11 uint8_t  flags, +12 uint8_t  alpha (0 = skip), +13..15 reserved.
+ *
+ * `count` = number of instances. `stride` = bytes between instances (0 = 16).
+ * This is the bullet/particle primitive: one FIFO entry draws the whole
+ * batch instead of one per sprite. */
+static inline void gfx_sprite4_batch(const void *table, int count, int stride)
+{
+    if (count <= 0)
+        return;
+    GFX_REG_ADDR     = (unsigned int)table;
+    GFX_REG_X        = (unsigned int)count;
+    GFX_REG_Y        = (unsigned int)(stride > 0 ? stride : 0);
+    gfx_cmd(GFX_CMD_SPRITE4_BATCH);
+}
+
 /* Draw a cols x rows tilemap of 4-bit tiles. Each cell supplies its own
  * palette bank and flips; PAL_BANK/FLAGS are ignored. */
 static inline void gfx_tilemap4(int x, int y, const void *cells,
@@ -265,6 +286,46 @@ static inline void gfx_tilemap4(int x, int y, const void *cells,
 static inline void gfx_present(void)
 {
     gfx_cmd(GFX_CMD_PRESENT);
+}
+
+/* --- Fixed-point trigonometry (Q8.8) -------------------------------------- *
+ *
+ * Binary angles: 0..255 = 0..2*pi (one full turn fits in a byte). Results
+ * are Q8.8 fixed-point (int16_t, range -256..255), so bullet math stays in
+ * integer arithmetic — no float, no host-dependent rounding, deterministic.
+ * fx_mul(a, b) multiplies two Q8.8 values and returns Q8.8. */
+static const int16_t fx_sin_tab[256] = {
+    0, 6, 13, 19, 25, 31, 38, 44, 50, 56, 62, 68, 74, 80, 86, 92,
+    98, 104, 109, 115, 121, 126, 132, 137, 142, 147, 152, 157, 162, 167, 172, 177,
+    181, 185, 190, 194, 198, 202, 206, 209, 213, 216, 220, 223, 226, 229, 231, 234,
+    237, 239, 241, 243, 245, 247, 248, 250, 251, 252, 253, 254, 255, 255, 256, 256,
+    256, 256, 256, 255, 255, 254, 253, 252, 251, 250, 248, 247, 245, 243, 241, 239,
+    237, 234, 231, 229, 226, 223, 220, 216, 213, 209, 206, 202, 198, 194, 190, 185,
+    181, 177, 172, 167, 162, 157, 152, 147, 142, 137, 132, 126, 121, 115, 109, 104,
+    98, 92, 86, 80, 74, 68, 62, 56, 50, 44, 38, 31, 25, 19, 13, 6,
+    0, -6, -13, -19, -25, -31, -38, -44, -50, -56, -62, -68, -74, -80, -86, -92,
+    -98, -104, -109, -115, -121, -126, -132, -137, -142, -147, -152, -157, -162, -167, -172, -177,
+    -181, -185, -190, -194, -198, -202, -206, -209, -213, -216, -220, -223, -226, -229, -231, -234,
+    -237, -239, -241, -243, -245, -247, -248, -250, -251, -252, -253, -254, -255, -255, -256, -256,
+    -256, -256, -256, -255, -255, -254, -253, -252, -251, -250, -248, -247, -245, -243, -241, -239,
+    -237, -234, -231, -229, -226, -223, -220, -216, -213, -209, -206, -202, -198, -194, -190, -185,
+    -181, -177, -172, -167, -162, -157, -152, -147, -142, -137, -132, -126, -121, -115, -109, -104,
+    -98, -92, -86, -80, -74, -68, -62, -56, -50, -44, -38, -31, -25, -19, -13, -6,
+};
+
+static inline int16_t fx_sin(uint8_t angle)
+{
+    return fx_sin_tab[angle & 0xFFu];
+}
+
+static inline int16_t fx_cos(uint8_t angle)
+{
+    return fx_sin_tab[(angle + 64u) & 0xFFu];
+}
+
+static inline int16_t fx_mul(int16_t a, int16_t b)
+{
+    return (int16_t)(((int32_t)a * (int32_t)b) >> 8);
 }
 
 #endif /* ARCADE_GFX_H */
