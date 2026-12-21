@@ -107,9 +107,10 @@ class AutoPaletteError(Exception):
     """An auto palette exceeded the 15 drawable slots (ROADMAP_V3 4.2)."""
 
 
-def rgb565(r, g, b):
-    """Device upload semantics (CHEATSHEET palette section)."""
-    return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+def xrgb8888(r, g, b):
+    """Device upload semantics (CHEATSHEET palette section): 32-bit XRGB8888,
+    top byte unused, 8 bits per channel."""
+    return (r << 16) | (g << 8) | b
 
 
 def parse_hex_color(text):
@@ -162,7 +163,7 @@ def build_palette(name, spec):
             return None
         if i == 0:
             key_rgb = rgb
-        val = rgb565(*rgb)
+        val = xrgb8888(*rgb)
         if val in seen_at:
             fail_asset(where,
                        "duplicate color %s at indices %d and %d — list each "
@@ -559,17 +560,16 @@ def _c_ident(s):
 
 
 def _nearest_index(pal, r, g, b):
-    """Nearest drawable colour by squared RGB distance (8-bit expansion of
-    each RGB565 entry); ties go to the lowest index (ROADMAP_V3 4.2)."""
+    """Nearest drawable colour by squared RGB distance; ties go to the lowest
+    index (ROADMAP_V3 4.2)."""
     entries = pal["entries"]
     best, bestd = None, None
     for idx in range(1, pal["count"]):
         e = entries[idx]
-        er, eg, eb = (e >> 11) & 31, (e >> 5) & 63, e & 31
-        er8 = (er << 3) | (er >> 2)
-        eg8 = (eg << 2) | (eg >> 4)
-        eb8 = (eb << 3) | (eb >> 2)
-        d = (r - er8) ** 2 + (g - eg8) ** 2 + (b - eb8) ** 2
+        er = (e >> 16) & 0xFF
+        eg = (e >> 8) & 0xFF
+        eb = e & 0xFF
+        d = (r - er) ** 2 + (g - eg) ** 2 + (b - eb) ** 2
         if bestd is None or d < bestd:
             best, bestd = idx, d
     return best, bestd
@@ -697,7 +697,7 @@ def compile_sprites(doc, palettes, base_dir):
                            '"%s" — rename one of them' % name)
                 continue
             try:
-                pal = collect_auto(name, (None if a == 0 else rgb565(r, g, b)
+                pal = collect_auto(name, (None if a == 0 else xrgb8888(r, g, b)
                                           for (r, g, b, a) in px))
             except AutoPaletteError as e:
                 fail_asset(where, str(e))
@@ -726,7 +726,7 @@ def compile_sprites(doc, palettes, base_dir):
                        "no drawable colours; add at least one color after "
                        "the key" % (idx % w, idx // w, r, g, b, pal_ref))
                 break
-            v = rgb565(r, g, b)
+            v = xrgb8888(r, g, b)
             best, d = _nearest_index(pal, r, g, b)
             if mode == "exact" and v not in exact_map:
                 err = ("pixel (%d,%d) #%02X%02X%02X not in palette '%s' "
@@ -1178,10 +1178,8 @@ def compile_solid(where, m, rows, leg, base_dir):
 
 
 def _expand565(v):
-    """RGB565 -> #RRGGBB the way the device expands it on scanout."""
-    er, eg, eb = (v >> 11) & 31, (v >> 5) & 63, v & 31
-    return (((er << 3) | (er >> 2)) << 16) | (((eg << 2) | (eg >> 4)) << 8) | \
-        ((eb << 3) | (eb >> 2))
+    """XRGB8888 -> #RRGGBB for error reporting."""
+    return "#%02X%02X%02X" % ((v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF)
 
 
 def check_banks(palettes, autos):
@@ -1342,8 +1340,8 @@ def emit_header(sprites, anims, maps, palettes, out_path):
     for b, members in sorted(bank_pals.items()):
         if len(members) == 1:
             name, p = members[0]
-            text += "static const unsigned short %s_palette[16] = {\n" % name
-            text += "    " + ", ".join("0x%04x" % v for v in p["entries"]) + ",\n"
+            text += "static const unsigned int %s_palette[16] = {\n" % name
+            text += "    " + ", ".join("0x%08x" % v for v in p["entries"]) + ",\n"
             text += "};\n\n"
         else:
             # Merge unique non-key colors from all palettes sharing this bank
@@ -1356,8 +1354,8 @@ def emit_header(sprites, anims, maps, palettes, out_path):
                         seen.add(e)
                         merged.append(e)
             merged += [0] * (16 - len(merged))
-            text += "static const unsigned short bank_%d_palette[16] = {\n" % b
-            text += "    " + ", ".join("0x%04x" % v for v in merged) + ",\n"
+            text += "static const unsigned int bank_%d_palette[16] = {\n" % b
+            text += "    " + ", ".join("0x%08x" % v for v in merged) + ",\n"
             text += "};\n\n"
 
     try:

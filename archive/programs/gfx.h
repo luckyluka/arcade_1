@@ -204,9 +204,9 @@ static inline unsigned oam_flags(int hflip, int vflip, int layer, int alpha)
 
 /* --- v0.4 palette -------------------------------------------------------- */
 
-/* Upload `n` RGB565 entries to the palette starting at entry `start`. */
+/* Upload `n` XRGB8888 entries to the palette starting at entry `start`. */
 static inline void gfx_pal_upload(unsigned int start,
-                                  const unsigned short *data, int n)
+                                  const unsigned int *data, int n)
 {
     GFX_REG_PAL_INDEX = start;
     for (int i = 0; i < n; i++)

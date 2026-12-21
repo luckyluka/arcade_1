@@ -107,8 +107,8 @@ PROV_TERRAIN = {"tool": "local-ingest", "model": "",
                 "seed": 0, "licence": "owner to confirm"}
 
 
-def rgb565(r, g, b):
-    return ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3)
+def xrgb8888(r, g, b):
+    return (r << 16) | (g << 8) | b
 
 
 def split_strip(path, frames):
@@ -180,14 +180,14 @@ def build_palette(frames, n=15, min_count=1):
 
     Deterministic: candidates in first-seen order, strict > tie-breaking.
     """
-    seen = {}                                # rgb565 -> [count, (r, g, b)]
+    seen = {}                                # xrgb8888 -> [count, (r, g, b)]
     for f in frames:
         a = f.split()[3].getdata()
         for (r, g, b, _), av in zip(f.getdata(), a):
             if not av:
                 continue
-            k = rgb565(r, g, b)
-            if k == rgb565(*KEY):
+            k = xrgb8888(r, g, b)
+            if k == xrgb8888(*KEY):
                 continue
             if k in seen:
                 seen[k][0] += 1
@@ -257,7 +257,7 @@ def pick_tree_window(src, size=96, step=16):
                     if tree_is_keyed(r, g, b):
                         keyed += 1
                     else:
-                        cols.add(rgb565(r, g, b))
+                        cols.add(xrgb8888(r, g, b))
             score = (n - keyed) * min(len(cols), 40)
             if score > best_score:
                 best, best_score = (x, y), score

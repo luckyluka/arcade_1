@@ -29,28 +29,28 @@ static int video_src_ok(uint64_t addr)
             addr < (uint64_t)ARCADE1_RAM_BASE + (uint64_t)ARCADE1_RAM_SIZE);
 }
 
-/* --- M27: power-on palette ------------------------------------------------ *
+/* M27: power-on palette ------------------------------------------------ *
  * A fixed 16-colour default (an EGA-like set) occupies entries 0..15; entry 0
  * is black (the transparent/empty colour of a 4-bit image), and entries 16..255
  * are black too. The guest rewrites any entry through PAL_INDEX/PAL_DATA. The
- * exact RGB565 values are pinned in docs.md "Color decisions, pinned at M27". */
-static const uint16_t k_default_palette[16] = {
-    0x0000u, /*  0 black         */
-    0x001Fu, /*  1 blue          */
-    0x03E0u, /*  2 green         */
-    0x03FFu, /*  3 cyan          */
-    0xF800u, /*  4 red           */
-    0xF81Fu, /*  5 magenta       */
-    0xAAA0u, /*  6 brown         */
-    0xAD55u, /*  7 light gray    */
-    0x52AAu, /*  8 dark gray     */
-    0x52BFu, /*  9 light blue    */
-    0x57EAu, /* 10 light green   */
-    0x57FFu, /* 11 light cyan    */
-    0xFAAAu, /* 12 light red     */
-    0xFABFu, /* 13 light magenta */
-    0xFFE0u, /* 14 yellow        */
-    0xFFFFu, /* 15 white         */
+ * exact XRGB8888 values are pinned in docs.md "Color decisions, pinned at M27". */
+static const uint32_t k_default_palette[16] = {
+    0x00000000u, /*  0 black         */
+    0x000000FFu, /*  1 blue          */
+    0x00007D00u, /*  2 green         */
+    0x00007DFFu, /*  3 cyan          */
+    0x00FF0000u, /*  4 red           */
+    0x00FF00FFu, /*  5 magenta       */
+    0x00AD5500u, /*  6 brown         */
+    0x00ADAAADu, /*  7 light gray    */
+    0x00525552u, /*  8 dark gray     */
+    0x005255FFu, /*  9 light blue    */
+    0x0052FF52u, /* 10 light green   */
+    0x0052FFFFu, /* 11 light cyan    */
+    0x00FF5552u, /* 12 light red     */
+    0x00FF55FFu, /* 13 light magenta */
+    0x00FFFF00u, /* 14 yellow        */
+    0x00FFFFFFu, /* 15 white         */
 };
 
 /* --- Lifecycle ------------------------------------------------------------ */
@@ -397,7 +397,7 @@ static void video_blit_4bpp(arcade1_video_t *v, uint64_t src_addr,
 {
     int64_t x0, x1, y0, y1, sx, sy;
     const uint64_t stride = (w + 1u) / 2u;   /* bytes per row (even w: w/2) */
-    const uint16_t *pal = &v->palette[(uint32_t)pal_bank * 16u];
+    const uint32_t *pal = &v->palette[(uint32_t)pal_bank * 16u];
     uint16_t *const owner = v->owner;      /* B2: loop-invariant provenance  */
     const uint16_t  id    = (uint16_t)v->rec_cur_id;
 
@@ -428,7 +428,11 @@ static void video_blit_4bpp(arcade1_video_t *v, uint64_t src_addr,
                                      : (uint8_t)(byte >> 4);
             if (nib != 0u)
                 /* value 0 is transparent: plots nothing, never counted */
-                video_plot(v, sx, sy, pal[nib], owner, id);
+                video_plot(v, sx, sy,
+                           (uint16_t)(((pal[nib] >> 19) & 0x1Fu) << 11 |
+                                      ((pal[nib] >> 10) & 0x3Fu) << 5 |
+                                      ((pal[nib] >> 3)  & 0x1Fu)),
+                           owner, id);
         }
     }
     /* bytes fetched: one per two pixels examined (two 4-bit pixels share a
@@ -764,7 +768,7 @@ static void video_blit_4bpp_32(arcade1_video_t *v, uint64_t src_addr,
 {
     int64_t x0, x1, y0, y1, sx, sy;
     const uint64_t stride = (w + 1u) / 2u;
-    const uint16_t *pal = &v->palette[(uint32_t)pal_bank * 16u];
+    const uint32_t *pal = &v->palette[(uint32_t)pal_bank * 16u];
 
     if (v->fb_back == 0)
         return;
@@ -1224,7 +1228,7 @@ void arcade1_video_mmio_write(void *ctx, uint32_t offset, uint32_t value)
         v->pal_index = (uint8_t)(value & 0xFFu);   /* 256 entries */
         return;
     case ARCADE1_VIDEO_REG_PAL_DATA:
-        v->palette[v->pal_index] = (uint16_t)(value & 0xFFFFu);
+        v->palette[v->pal_index] = value;
         v->pal_index = (uint8_t)((v->pal_index + 1u) & 0xFFu);  /* auto-inc */
         return;
     case ARCADE1_VIDEO_REG_PAL_BANK:
