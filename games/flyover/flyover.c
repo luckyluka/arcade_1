@@ -670,9 +670,8 @@ static void init_world(void)
     gfx_pal_upload(8 * 16, dart_palette, 16);
     gfx_pal_upload(9 * 16, tank_palette, 16);
     gfx_pal_upload(10 * 16, ace_palette, 16);
-    gfx_pal_upload(11 * 16, orb_p_palette, 16);
-    gfx_pal_upload(12 * 16, orb_s_palette, 16);
-    gfx_pal_upload(13 * 16, orb_b_palette, 16);
+    gfx_pal_upload(11 * 16, bank_11_palette, 16);
+    gfx_pal_upload(12 * 16, bank_12_palette, 16);
     gfx_pal_upload(14 * 16, boss_palette, 16);
     gfx_pal_upload(15 * 16, tree_palette, 16);
 
@@ -2525,6 +2524,15 @@ static void update(unsigned pad)
 
 /* --- drawing ------------------------------------------------------------- */
 
+/* One sprite4_ref per ground-field shade index (0..7). draw_ground() picks
+ * one by hash, same index it used for ground_col[] — the sprite stamps
+ * full-precision 32-bit palette colours instead of a flat RGB565 rect. */
+static const sprite4_ref *const gfield_sprites[8] = {
+    &gfield_0_frames[0], &gfield_1_frames[0], &gfield_2_frames[0],
+    &gfield_3_frames[0], &gfield_4_frames[0], &gfield_5_frames[0],
+    &gfield_6_frames[0], &gfield_7_frames[0],
+};
+
 static void draw_ground(void)
 {
     /* Row r sits at screen y = r*band_h + scroll, so the ground moves DOWN
@@ -2549,7 +2557,12 @@ static void draw_ground(void)
                 unsigned c = hash(br * 131u + (unsigned)k) & 7u;
                 if (c == 5u)                    /* 5 is the seam colour */
                     c = 4u;
-                arcade1_rect(x, y, field_w, band_h, ground_col[c]);
+                /* stamp full-precision gfield sprites across the patch
+                 * instead of a flat RGB565 rect */
+                int tx, ty;
+                for (ty = 0; ty < band_h; ty += GFIELD_0_H)
+                    for (tx = 0; tx < field_w; tx += GFIELD_0_W)
+                        asset_sprite4(gfield_sprites[c], x + tx, y + ty, 0u);
                 arcade1_rect(x, y, 1, band_h, ground_col[5]);   /* left seam */
                 if (row & 1u)                                   /* patch top */
                     arcade1_rect(x, y, field_w, 1, ground_col[5]);

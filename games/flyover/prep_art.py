@@ -71,6 +71,17 @@ SPRITES = [
     ("radar_dish","spritegen/out/flyover_pack/ground/radar_dish.png",1, 24, "gpart"),
     ("bunker",   "spritegen/out/flyover_pack/ground/bunker.png",   1, 20, "gpart"),
     ("convoy",   "spritegen/out/flyover_pack/ground/convoy.png",   1, 16, "gpart"),
+    # ground-field texture sprites (8 shades, bank 12) — drawn full-precision
+    # via the 32-bit palette instead of RGB565 arcade1_rect() in draw_ground().
+    # Source images are generated procedurally by gen_gfield.py.
+    ("gfield_0", "spritegen/out/flyover_pack/ground/gfield_0.png", 1, 16, "gfield"),
+    ("gfield_1", "spritegen/out/flyover_pack/ground/gfield_1.png", 1, 16, "gfield"),
+    ("gfield_2", "spritegen/out/flyover_pack/ground/gfield_2.png", 1, 16, "gfield"),
+    ("gfield_3", "spritegen/out/flyover_pack/ground/gfield_3.png", 1, 16, "gfield"),
+    ("gfield_4", "spritegen/out/flyover_pack/ground/gfield_4.png", 1, 16, "gfield"),
+    ("gfield_5", "spritegen/out/flyover_pack/ground/gfield_5.png", 1, 16, "gfield"),
+    ("gfield_6", "spritegen/out/flyover_pack/ground/gfield_6.png", 1, 16, "gfield"),
+    ("gfield_7", "spritegen/out/flyover_pack/ground/gfield_7.png", 1, 16, "gfield"),
     # card 11.3: the boss (the widest unused cutout, 126x128 natural ->
     # 94x96) and the forest canopy (a disc cut from forest_00, see
     # make_tree_frame). The tree is not a ship: kind "tree" means no
@@ -81,19 +92,26 @@ SPRITES = [
 
 # 16 banks total. Bank 3 is shared by bolt+needle (projectiles, simple
 # palettes); bank 4 is freed for the 7 ground-structure part sprites which
-# all share one multi-colour palette.
+# all share one multi-colour palette; bank 11 is shared by the three orbs
+# (pickups, similar glow families); bank 12 holds the 8 ground-field
+# texture sprites drawn full-precision via the 32-bit palette.
 BANKS = {"player": 0, "foe_a": 1, "foe_b": 2, "bolt": 3, "needle": 3,
          "boom_s": 5, "boom_b": 6,
          "sentry": 7, "dart": 8, "tank": 9, "ace": 10,
-         "orb_p": 11, "orb_s": 12, "orb_b": 13,
+         "orb_p": 11, "orb_s": 11, "orb_b": 11,
          "boss": 14, "tree": 15,
          "runway": 4, "parked": 4, "flank": 4, "core": 4,
-         "radar_dish": 4, "bunker": 4, "convoy": 4}
+         "radar_dish": 4, "bunker": 4, "convoy": 4,
+         "gfield_0": 12, "gfield_1": 12, "gfield_2": 12, "gfield_3": 12,
+         "gfield_4": 12, "gfield_5": 12, "gfield_6": 12, "gfield_7": 12}
 
 # Sprites that share one device bank (one combined palette uploaded once).
 SHARED_BANKS = {3: ["bolt", "needle"],
                 4: ["runway", "parked", "flank", "core", "radar_dish",
-                    "bunker", "convoy"]}
+                    "bunker", "convoy"],
+                11: ["orb_p", "orb_s", "orb_b"],
+                12: ["gfield_0", "gfield_1", "gfield_2", "gfield_3",
+                     "gfield_4", "gfield_5", "gfield_6", "gfield_7"]}
 
 PROV_SHIP = {"tool": "agent-authored", "model": "stable-diffusion-v1-5 + lcm-lora",
              "prompt": "top-down sci-fi spaceship (spritegen owner batch)",
