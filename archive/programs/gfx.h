@@ -41,11 +41,11 @@
 /* v0.4: video mode / compatibility */
 #define GFX_REG_VIDEO_MODE (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x198))
 /* v0.4: layer control registers (4 layers x 16 bytes, base 0x148) */
-#define GFX_REG_LAYER_BASE(n)  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x148 + (n) * 16))
-#define GFX_REG_LAYER_XOFF(n)  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x14C + (n) * 16))
-#define GFX_REG_LAYER_YOFF(n)  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x150 + (n) * 16))
-#define GFX_REG_LAYER_ALPHA(n) (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x154 + (n) * 16))
-#define GFX_REG_LAYER_CTRL(n)  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x158 + (n) * 16))
+#define GFX_REG_LAYER_BASE(n)  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x148 + (n) * 20))
+#define GFX_REG_LAYER_XOFF(n)  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x14C + (n) * 20))
+#define GFX_REG_LAYER_YOFF(n)  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x150 + (n) * 20))
+#define GFX_REG_LAYER_ALPHA(n) (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x154 + (n) * 20))
+#define GFX_REG_LAYER_CTRL(n)  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x158 + (n) * 20))
 /* v0.4: OAM sprite table */
 #define GFX_REG_OAM_ADDR  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x1A0))
 #define GFX_REG_OAM_COUNT (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x1A4))

@@ -11,12 +11,14 @@ v0.4 upgrades the fixed-function 2D arcade compositor:
 - **32-bit XRGB8888 framebuffer**, double buffered (front = scan-out, back =
   compositor target; PRESENT swaps them)
 - **2–4 priority layers** with per-layer global alpha and scroll offsets
-- **OAM sprite table** in guest RAM: 64 sprite entries × 16 bytes
-- **Command FIFO** (8–16 entries) decoupling CPU submission from compositor
+- **OAM sprite table** in guest RAM: 256 sprite entries × 16 bytes
+- **Command FIFO** (256 entries) decoupling CPU submission from compositor
   drain
 - Per-sprite alpha, palette/tint, nearest-neighbour scaling; rotation
   optionally available via fixed-point 2x2 inverse transform
 - Tilemap cell attributes (flip, palette bank, priority layer, alpha per cell)
+- **SPRITE4_BATCH command** (0x9u): draws N 4-bit sprites from an instance
+  table in guest RAM with one FIFO entry — the bullet/particle primitive
 
 **Explicitly NOT a modern GPU:** no programmable shaders, no geometry
 pipeline, no render-to-texture, no mipmaps, no z-buffer, no 3D.
@@ -80,7 +82,7 @@ registers, a command register, an OAM table in RAM, and a command FIFO.
 ### 5.2 Video registers (offsets from MMIO window base, `0x100..0x1FF`)
 
 | Offset | Register | Access | Behaviour |
-|---|---|---|---|
+|--------|----------|--------|-----------|
 | `0x100` | `X` | R/W | draw X; signed, clipped to screen |
 | `0x104` | `Y` | R/W | draw Y; signed, clipped to screen |
 | `0x108` | `COLOR` | R/W | RGB565, masked to 16 bits |
@@ -96,22 +98,26 @@ registers, a command register, an OAM table in RAM, and a command FIFO.
 | `0x130` | `CAM_X` | R/W | camera X, signed pixels; power-on 0 |
 | `0x134` | `CAM_Y` | R/W | camera Y, signed pixels; power-on 0 |
 | `0x138` | `PAL_INDEX` | R/W | palette entry index 0..255 |
-| `0x13C` | `PAL_DATA` | R/W | RGB565 entry at `PAL_INDEX`; write stores and auto-increments (wraps 255→0); read returns entry without incrementing |
+| `0x13C` | `PAL_DATA` | R/W | **XRGB8888 entry** at `PAL_INDEX`; write stores and auto-increments (wraps 255→0); read returns entry without incrementing |
 | `0x140` | `PAL_BANK` | R/W | palette bank 0..15, used by `SPRITE4`; power-on 0 |
 | `0x144` | `FLAGS` | R/W | bit0 = flip X, bit1 = flip Y, used by `SPRITE4`; power-on 0 |
 | `0x198` | `VIDEO_MODE` | R/W | bit0 = compositor mode (1 = v0.4 compositor, 0 = legacy RGB565); power-on 0 |
+| `0x1A0` | `OAM_ADDR` | R/W | RAM address of the OAM table |
+| `0x1A4` | `OAM_COUNT` | R/W | number of sprite entries (0..255) |
+| `0x1A8` | `VIDEO_FIFO` | W | push a command word into the FIFO |
+| `0x1AC` | `VIDEO_STATUS` | R | bit0 = FIFO full, bit1 = FIFO empty, bit2 = compositor busy |
 
 ### 5.3 Layer control registers (`0x148..0x1FF`, 4 layers)
 
-Each layer `N` (0..3) occupies 16 bytes:
+Each layer `N` (0..3) occupies 20 bytes:
 
 | Offset | Register | Access | Behaviour |
-|---|---|---|---|
-| `0x148 + N×16` | `LAYER_N_BASE` | R/W | RAM address of the layer's tilemap cell array or sprite list |
-| `0x14C + N×16` | `LAYER_N_XOFF` | R/W | layer scroll X, signed pixels |
-| `0x150 + N×16` | `LAYER_N_YOFF` | R/W | layer scroll Y, signed pixels |
-| `0x154 + N×16` | `LAYER_N_ALPHA` | R/W | layer global alpha 0..255 (0 = fully transparent) |
-| `0x158 + N×16` | `LAYER_N_CTRL` | R/W | bit0 = enable; bits 1–3 = priority 0..3; other bits ignored |
+|--------|----------|--------|-----------|
+| `0x148 + N×20` | `LAYER_N_BASE` | R/W | RAM address of the layer's tilemap cell array or sprite list |
+| `0x14C + N×20` | `LAYER_N_XOFF` | R/W | layer scroll X, signed pixels |
+| `0x150 + N×20` | `LAYER_N_YOFF` | R/W | layer scroll Y, signed pixels |
+| `0x154 + N×20` | `LAYER_N_ALPHA` | R/W | layer global alpha 0..255 (0 = fully transparent) |
+| `0x158 + N×20` | `LAYER_N_CTRL` | R/W | bit0 = enable; bits 1–3 = priority 0..3; other bits ignored |
 
 Layer 0 is the background floor; higher-priority layers draw on top. The
 compositor scans each output line front-to-back (highest priority first): for
@@ -128,14 +134,14 @@ The sprite attribute table lives in guest RAM. Its address and count are set
 through two dedicated registers:
 
 | Offset | Register | Access | Behaviour |
-|---|---|---|---|
+|--------|----------|--------|-----------|
 | `0x1A0` | `OAM_ADDR` | R/W | RAM address of the OAM table |
-| `0x1A4` | `OAM_COUNT` | R/W | number of sprite entries (0..64) |
+| `0x1A4` | `OAM_COUNT` | R/W | number of sprite entries (0..255) |
 
 Each sprite entry is 16 bytes:
 
 | Offset | Field | Meaning |
-|---|---|---|
+|--------|-------|---------|
 | `+0` | `x` | signed 16-bit screen X |
 | `+2` | `y` | signed 16-bit screen Y |
 | `+4` | `tile` | tile index into the layer's tile sheet |
@@ -147,10 +153,13 @@ The compositor walks OAM each frame, clips each sprite to the screen, fetches
 tile data (1-bpp or 4-bpp), tints with the palette, applies per-sprite alpha,
 and writes to the back buffer in priority order.
 
+Up to 256 sprite entries may be active per frame; each entry costs 16 bytes
+of guest RAM (4 KiB for a full table).
+
 ### 5.5 Command FIFO
 
 | Offset | Register | Access | Behaviour |
-|---|---|---|---|
+|--------|----------|--------|-----------|
 | `0x1A8` | `VIDEO_FIFO` | W | push a command word into the FIFO |
 | `0x1AC` | `VIDEO_STATUS` | R | bit0 = FIFO full, bit1 = FIFO empty, bit2 = compositor busy |
 
@@ -158,7 +167,7 @@ and writes to the back buffer in priority order.
 - Compositor drains the FIFO during blanking / between frames
 - `PRESENT` (both a register command and a FIFO command) swaps front/back
   buffers and increments `STATUS`
-- FIFO depth: 16 entries × 4 bytes = 64 B
+- FIFO depth: 256 entries × 4 bytes = 1 KiB
 - Power-on: FIFO empty, compositor idle
 
 ### 5.6 Commands (`CMD` or FIFO word)
@@ -173,6 +182,7 @@ and writes to the back buffer in priority order.
 | 6 | `TILEMAP` | draw `COLS`×`ROWS` grid of 32-bit cells at `MAP_ADDR`, tile set at `TILE_ADDR` |
 | 7 | `SPRITE4` | blit 4-bpp image at `ADDR`, `W`×`H`, at (`X`,`Y`), palette bank from `PAL_BANK`, flips from `FLAGS` |
 | 8 | `TILEMAP4` | draw `COLS`×`ROWS` grid of 4-bit tiles; each cell supplies its own palette bank and flips |
+| 9 | `SPRITE4_BATCH` | blit N 4-bit sprites from an instance table in guest RAM at `ADDR`; `X` = instance count, `Y` = stride (0 = 16); each instance is 16 bytes: +0 int16 x, +2 int16 y, +4 uint32 addr (sprite pixel data), +8 uint8 w, +9 uint8 h, +10 uint8 bank (0 = use `PAL_BANK`), +11 uint8 flags (bit0 hflip, bit1 vflip), +12 uint8 alpha (0 = skip), +13..15 reserved |
 
 World-space vs screen-space: `SPRITE` and `TILEMAP` draw at
 (`X − CAM_X`, `Y − CAM_Y`). `CLEAR`, `SET_PIXEL` and `FILL` are screen-space
@@ -192,10 +202,11 @@ value `v` (1..15) draws `PALETTE[bank×16 + v]`.
 = vflip; bits 20–21 = priority layer; bits 22–23 = alpha; bits `[31:24]`
 reserved.
 
-**Palette**: 256-entry RGB565 table organised as 16 banks of 16 colours. A
+**Palette**: 256-entry XRGB8888 table organised as 16 banks of 16 colours. A
 4-bit pixel value `v` (1..15) selects `PALETTE[bank×16 + v]`; value 0 is
-transparent. Entries uploaded through `PAL_INDEX`/`PAL_DATA`. Power-on: entry
-0 = black, entries 1..15 = fixed 16-colour default, entries 16..255 = black.
+transparent. Entries uploaded through `PAL_INDEX`/`PAL_DATA` as full 32-bit
+XRGB8888 values. Power-on: entry 0 = black, entries 1..15 = fixed 16-colour
+default, entries 16..255 = black.
 
 Invalid sizes: zero `W` or `H` draws nothing; odd `W` for 4-bpp draws nothing;
 source address outside ROM/RAM draws nothing with no side effects.
@@ -305,10 +316,12 @@ These make v0.4 a contract:
    three rules; the 1,000,000-instruction cap is a safety net.
 7. **`.arc1` v1 is the image format** (§9); raw `.bin` remains accepted.
 8. **Included features (v0.4):** 32-bit XRGB8888 framebuffer, double
-   buffering, priority layers, per-layer alpha, OAM sprite table, per-sprite
-   alpha, palette/tint, nearest-neighbour scaling, tilemap cell attributes,
-   command FIFO. Rotation and bilinear scaling are optional per-sprite
-   extensions, not required for conformance.
+    buffering, priority layers, per-layer alpha, OAM sprite table (256
+    entries), per-sprite alpha, palette/tint, nearest-neighbour scaling,
+    tilemap cell attributes, command FIFO (256 entries), `SPRITE4_BATCH`
+    batch draw command, fixed-point trig SDK helpers (`fx_sin`, `fx_cos`,
+    `fx_mul`). Rotation and bilinear scaling are optional per-sprite
+    extensions, not required for conformance.
 9. **Excluded features stay excluded** for v0.4: interrupts, entropy/RNG,
    floating point, programmable shaders, geometry pipeline, render-to-texture,
    mipmaps, anisotropic filtering, post-processing, 3D, z-buffer, stencil,
