@@ -245,6 +245,8 @@ void arcade1_init(arcade1_machine_t *m)
      * ROM/RAM (set once here, kept across resets). ROM/RAM are the only
      * legal sources for SPRITE image fetches. */
     m->video.framebuffer = m->framebuffer;
+    m->video.fb_front    = m->fb_front;
+    m->video.fb_back     = m->fb_back;
     m->video.rom         = m->bus.rom;
     m->video.ram         = m->bus.ram;
     /* B2 (ROADMAP_V3 §5): expose the PC of the executing store to the video
@@ -269,6 +271,8 @@ void arcade1_reset(arcade1_machine_t *m)
      * (Everything rendered by arcade1_run_frame() is regenerated from scratch
      * each frame, so this only matters for guest-drawn pixels.) */
     memset(m->framebuffer, 0, sizeof(m->framebuffer));
+    memset(m->fb_front, 0, sizeof(m->fb_front));
+    memset(m->fb_back, 0, sizeof(m->fb_back));
     arcade1_video_reset(&m->video);
 
     /* The timer restarts with the machine (count 0, enabled). */

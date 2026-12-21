@@ -1,9 +1,9 @@
-/* ARCADE-1 guest graphics API (milestone 14).
+/* ARCADE-1 guest graphics API (milestone 14, extended for v0.4 compositor).
  *
  * This is a tiny convenience layer for RV32 guest programs. It is NOT part
  * of the machine's public C API — the actual machine API is in
  * src/arcade1/machine.h. This header only wraps the video device's MMIO
- * registers (docs.md M13, extended at M19).
+ * registers (docs.md M13, extended at M19 and M27).
  *
  * Coordinates are top-left based. Colors are RGB565 (5-6-5).
  * The API is synchronous: every call returns after the device has drawn.
@@ -13,13 +13,14 @@
 
 #include "arcade1_map.h"   /* the shared guest memory map (MMIO base, etc.) */
 
-/* Video device registers (window base + M13 offsets). */
+/* Video device registers (window base + offsets). */
 #define GFX_MMIO_BASE ARCADE1_MMIO_BASE
 
 #define GFX_REG_X     (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x100))
 #define GFX_REG_Y     (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x104))
 #define GFX_REG_COLOR (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x108))
 #define GFX_REG_CMD   (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x10C))
+#define GFX_REG_STATUS (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x110))
 #define GFX_REG_ADDR  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x114))
 #define GFX_REG_W     (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x118))
 #define GFX_REG_H     (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x11C))
@@ -36,6 +37,20 @@
 #define GFX_REG_PAL_DATA  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x13C))
 #define GFX_REG_PAL_BANK  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x140))
 #define GFX_REG_FLAGS     (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x144))
+/* v0.4: video mode / compatibility */
+#define GFX_REG_VIDEO_MODE (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x198))
+/* v0.4: layer control registers (4 layers x 16 bytes, base 0x148) */
+#define GFX_REG_LAYER_BASE(n)  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x148 + (n) * 16))
+#define GFX_REG_LAYER_XOFF(n)  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x14C + (n) * 16))
+#define GFX_REG_LAYER_YOFF(n)  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x150 + (n) * 16))
+#define GFX_REG_LAYER_ALPHA(n) (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x154 + (n) * 16))
+#define GFX_REG_LAYER_CTRL(n)  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x158 + (n) * 16))
+/* v0.4: OAM sprite table */
+#define GFX_REG_OAM_ADDR  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x1A0))
+#define GFX_REG_OAM_COUNT (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x1A4))
+/* v0.4: command FIFO */
+#define GFX_REG_VIDEO_FIFO  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x1A8))
+#define GFX_REG_VIDEO_STAT  (*(volatile unsigned int *)(GFX_MMIO_BASE + 0x1AC))
 /* 0x110 (STATUS, PRESENT count) exists but the API never needs to read it. */
 
 /* VIDEO_CMD values (docs.md register table). */
@@ -48,33 +63,26 @@
 #define GFX_CMD_SPRITE4   0x7u
 #define GFX_CMD_TILEMAP4  0x8u
 
+/* VIDEO_MODE bit0: 1 = v0.4 compositor mode, 0 = legacy RGB565 mode. */
+#define GFX_MODE_COMPOSITOR 0x1u
+
+/* VIDEO_STATUS bit flags (read-only). */
+#define GFX_STAT_FIFO_FULL   0x1u
+#define GFX_STAT_FIFO_EMPTY  0x2u
+#define GFX_STAT_COMPOSITING 0x4u
+
 /* --- Compiler barrier (M29: the device reads RAM) --------------------------
  * The video device reads guest memory through the INTEGER addresses in its
- * registers (image at ADDR, cells at MAP_ADDR, tiles at TILE_ADDR). That
- * access is invisible to the compiler, so without help GCC is free to sink
- * or delete the stores that fill those tables — and the device then reads
- * stale/zero bytes and silently draws nothing (sdk docs: M29_LOG.md probe9).
+ * registers (image at ADDR, cells at MAP_ADDR, tiles at TILE_ADDR, OAM at
+ * OAM_ADDR). That access is invisible to the compiler, so without help GCC is
+ * free to sink or delete the stores that fill those tables — and the device
+ * then reads stale/zero bytes and silently draws nothing.
  *
  * THE RULE: SDK helpers are barriers. Every command goes out through
- * gfx_cmd() below, which brackets the CMD write with GFX_BARRIER(), so any
- * store made before a draw is complete before the device can see the command
- * (and no later store can be hoisted in front of it). When you poke
- * GFX_REG_CMD yourself, add the barrier yourself too:
- *
- *      GFX_BARRIER();
- *      GFX_REG_X = ...;            // hand the address to the device
- *      GFX_REG_CMD = GFX_CMD_SPRITE;
- *      GFX_BARRIER();
- *
- * The barrier is pure compile-time: it emits no instruction, so it cannot
- * change timing, hashes or behaviour — only the order the compiler is allowed
- * to assume. */
+ * gfx_cmd() below, which brackets the CMD write with GFX_BARRIER(). When you
+ * poke GFX_REG_CMD yourself, add the barrier yourself too. */
 #define GFX_BARRIER() __asm__ volatile ("" ::: "memory")
 
-/* The single place the SDK writes the video CMD register. always_inline so
- * the barrier costs no call: without it GCC keeps an out-of-line copy at -Os
- * and every command grows a jal/ret (same behaviour, needlessly fatter
- * guest code). */
 static inline __attribute__((always_inline)) void gfx_cmd(unsigned int cmd)
 {
     GFX_BARRIER();
@@ -90,9 +98,7 @@ static inline void gfx_clear(unsigned int color)
 }
 
 /* Fill a solid rectangle of `color` with its top-left corner at (x, y).
- * w/h <= 0 draws nothing. Parts outside the screen (including negative x/y)
- * are clipped by the device. The whole rectangle is drawn by one command —
- * the pixel loop lives in the video device, not in the guest. */
+ * w/h <= 0 draws nothing. Parts outside the screen are clipped by the device. */
 static inline void gfx_rect(int x, int y, int w, int h, unsigned int color)
 {
     if (w <= 0 || h <= 0)
@@ -105,13 +111,9 @@ static inline void gfx_rect(int x, int y, int w, int h, unsigned int color)
     gfx_cmd(GFX_CMD_FILL);
 }
 
-/* Draw a 1-bits-per-pixel image with its top-left corner at (x, y).
- *
- * `img` points at `h` rows of `(w + 7) / 8` bytes (rows padded to whole
- * bytes); in each byte the MSB is the leftmost pixel. Set bits are drawn in
- * `color`, clear bits are left untouched (transparent). `img` must live in
- * the machine's ROM or RAM; anything else draws nothing. Negative x/y or
- * parts past the right/bottom edge are clipped by the device. */
+/* Draw a 1-bits-per-pixel image at (x, y). Set bits drawn in `color`,
+ * clear bits transparent. World-space (camera-subtracted) like all sprite
+ * commands; clipped to the screen. */
 static inline void gfx_sprite(int x, int y, const void *img,
                               int w, int h, unsigned int color)
 {
@@ -126,17 +128,9 @@ static inline void gfx_sprite(int x, int y, const void *img,
     gfx_cmd(GFX_CMD_SPRITE);
 }
 
-/* Draw a cols x rows tilemap of cells at top-left (x, y).
- *
- * `cells` points at cols*rows 32-bit little-endian words. Each cell's low
- * 16 bits are a tile index (0 = empty cell, drawn as nothing so the
- * background shows through); its high 16 bits are an RGB565 colour that
- * tints that tile's set bits. Tile N (>= 1) has its 1-bpp image — the same
- * format gfx_sprite() takes — stored at `tiles + (N-1)*tile_bytes`, where
- * tile_bytes = tile_h * ((tile_w + 7) / 8). Cell (col, row) lands at
- * (x + col*tile_w, y + row*tile_h); each tile clips to the screen like a
- * sprite. `cells` and `tiles` must live in ROM or RAM; anything else draws
- * nothing. tile_w/tile_h <= 0 or cols/rows <= 0 draws nothing. */
+/* Draw a cols x rows tilemap of 32-bit cells at top-left (x, y).
+ * Cell low 16 bits = tile index (0 = empty); high bits = tint/attribs.
+ * World-space; windowed to on-screen cells only. */
 static inline void gfx_tilemap(int x, int y, const void *cells,
                                const void *tiles, int cols, int rows,
                                int tile_w, int tile_h)
@@ -154,24 +148,63 @@ static inline void gfx_tilemap(int x, int y, const void *cells,
     gfx_cmd(GFX_CMD_TILEMAP);
 }
 
-/* Set the camera to the world pixel (cam_x, cam_y), which becomes the
- * top-left of the view. gfx_sprite() and gfx_tilemap() are WORLD-space: the
- * device draws each at (x - cam_x, y - cam_y), so a guest keeps its objects
- * at fixed world coordinates and only the camera moves each frame. The
- * primitives (gfx_clear/gfx_rect/gfx_set_pixel) are screen-space and are
- * never scrolled — use them for the HUD. A camera of (0,0) (the power-on
- * default) draws everything exactly where its x/y say, so sprites and maps
- * drawn before any camera call are unaffected. */
+/* Set the camera to world pixel (cam_x, cam_y). Sprites and tilemaps are
+ * world-space (drawn at x - cam_x, y - cam_y). Primitives are screen-space. */
 static inline void gfx_camera(int cam_x, int cam_y)
 {
     GFX_REG_CAM_X = (unsigned int)cam_x;
     GFX_REG_CAM_Y = (unsigned int)cam_y;
 }
 
-/* --- M27 paletted 4-bit drawing ------------------------------------------- */
+/* --- v0.4 layer control -------------------------------------------------- */
 
-/* Upload `n` RGB565 entries to the palette starting at entry `start`: set the
- * index once, then the device auto-increments after each data write. */
+/* Configure layer `n` (0..3): base address of its cell array / sprite list,
+ * scroll offset, global alpha 0..255, and control (bit0 enable, bits1-3
+ * priority). Power-on: layer 0 enabled, alpha 255, priority 0; others off. */
+static inline void gfx_layer_config(int n, unsigned int base, int xoff,
+                                    int yoff, unsigned int alpha,
+                                    unsigned int ctrl)
+{
+    GFX_REG_LAYER_BASE(n)  = base;
+    GFX_REG_LAYER_XOFF(n)  = (unsigned int)xoff;
+    GFX_REG_LAYER_YOFF(n)  = (unsigned int)yoff;
+    GFX_REG_LAYER_ALPHA(n) = alpha & 0xFFu;
+    GFX_REG_LAYER_CTRL(n)  = ctrl;
+}
+
+/* Enable/disable layer `n`. */
+static inline void gfx_layer_enable(int n, int enable)
+{
+    GFX_REG_LAYER_CTRL(n) = enable ? 1u : 0u;
+}
+
+/* --- v0.4 OAM sprite table ----------------------------------------------- */
+
+/* Set the OAM table address and entry count (0..64). */
+static inline void gfx_oam_config(const void *oam_addr, int count)
+{
+    GFX_REG_OAM_ADDR  = (unsigned int)oam_addr;
+    GFX_REG_OAM_COUNT = (unsigned int)(count & 0x3Fu);
+}
+
+/* Sprite entry flags bit positions (stored in OAM entry +8). */
+#define OAM_FLAG_HFLIP  0x1u   /* bit0: flip X */
+#define OAM_FLAG_VFLIP  0x2u   /* bit1: flip Y */
+#define OAM_FLAG_LAYER_SHIFT 2 /* bits 2-3: priority layer 0..3 */
+#define OAM_FLAG_ALPHA_SHIFT 4 /* bits 4-7: per-sprite alpha 0..15 */
+
+/* Build a sprite entry's flags field. */
+static inline unsigned oam_flags(int hflip, int vflip, int layer, int alpha)
+{
+    return ((hflip ? 1u : 0u) |
+            (vflip ? 2u : 0u) |
+            ((unsigned int)(layer & 3) << OAM_FLAG_LAYER_SHIFT) |
+            ((unsigned int)(alpha & 0xF) << OAM_FLAG_ALPHA_SHIFT));
+}
+
+/* --- v0.4 palette -------------------------------------------------------- */
+
+/* Upload `n` RGB565 entries to the palette starting at entry `start`. */
 static inline void gfx_pal_upload(unsigned int start,
                                   const unsigned short *data, int n)
 {
@@ -192,13 +225,8 @@ static inline void gfx_flip(unsigned int flags)
     GFX_REG_FLAGS = flags & 0x3u;
 }
 
-/* Draw a 4-bit image (two pixels per byte, HIGH nibble = left pixel, width
- * even) at top-left (x, y). An ODD width draws NOTHING, silently: a 4-bit
- * row is w/2 bytes, so an odd width has no last pixel and the device
- * returns without drawing (no error, no warning) — check the width, not
- * the result. Pixel value 0 is transparent; value v (1..15)
- * draws PALETTE[bank*16 + v]. World-space (camera-subtracted) like
- * gfx_sprite(); clipped to the screen. flips: bit0 = flip X, bit1 = flip Y. */
+/* Draw a 4-bit image at top-left (x, y). Odd width draws nothing.
+ * Pixel value 0 is transparent; v draws PALETTE[bank*16 + v]. */
 static inline void gfx_sprite4(int x, int y, const void *img, int w, int h,
                                unsigned int bank, unsigned int flags)
 {
@@ -214,12 +242,8 @@ static inline void gfx_sprite4(int x, int y, const void *img, int w, int h,
     gfx_cmd(GFX_CMD_SPRITE4);
 }
 
-/* Draw a cols x rows tilemap of 4-bit tiles at top-left (x, y). `cells` points
- * at cols*rows 32-bit little-endian words: [15:0] tile index (0 = empty),
- * [19:16] palette bank, [20] flip X, [21] flip Y. Tile N (>= 1) has its 4-bit
- * image at `tiles + (N-1) * (tile_w/2 * tile_h)` (tile_w even). World-space,
- * clipped and windowed like gfx_tilemap(); PAL_BANK/FLAGS are ignored (each
- * cell supplies its own). */
+/* Draw a cols x rows tilemap of 4-bit tiles. Each cell supplies its own
+ * palette bank and flips; PAL_BANK/FLAGS are ignored. */
 static inline void gfx_tilemap4(int x, int y, const void *cells,
                                 const void *tiles, int cols, int rows,
                                 int tile_w, int tile_h)

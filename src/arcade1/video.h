@@ -71,15 +71,57 @@
 #define ARCADE1_VIDEO_REG_PAL_BANK 0x140u  /* R/W : palette bank 0..15 (SPRITE4)*/
 #define ARCADE1_VIDEO_REG_FLAGS    0x144u  /* R/W : bit0 flipX, bit1 flipY     */
 
+/* --- v0.4 compositor registers ------------------------------------------ *
+ * VIDEO_MODE: bit0 = 1 selects the v0.4 compositor (32-bit XRGB8888,
+ * double-buffered, layered). bit0 = 0 selects legacy v0.1 behaviour
+ * (RGB565, single-buffered, synchronous commands). */
+#define ARCADE1_VIDEO_REG_VIDEO_MODE 0x198u /* R/W : bit0 compositor mode      */
+
+/* Layer control registers (4 layers x 20 bytes, base 0x148). Each layer
+ * has BASE, XOFF, YOFF, ALPHA, CTRL (5 registers = 20 bytes per layer). */
+#define ARCADE1_VIDEO_REG_LAYER_BASE(n)  (0x148u + (n) * 20u)
+#define ARCADE1_VIDEO_REG_LAYER_XOFF(n)  (0x14Cu + (n) * 20u)
+#define ARCADE1_VIDEO_REG_LAYER_YOFF(n)  (0x150u + (n) * 20u)
+#define ARCADE1_VIDEO_REG_LAYER_ALPHA(n) (0x154u + (n) * 20u)
+#define ARCADE1_VIDEO_REG_LAYER_CTRL(n)  (0x158u + (n) * 20u)
+
+/* OAM sprite table (v0.4): table address and entry count in guest RAM. */
+#define ARCADE1_VIDEO_REG_OAM_ADDR  0x1A0u /* R/W : OAM table address          */
+#define ARCADE1_VIDEO_REG_OAM_COUNT 0x1A4u /* R/W : OAM entry count 0..64      */
+
+/* Command FIFO (v0.4): commands are pushed here instead of executing
+ * synchronously when in compositor mode. */
+#define ARCADE1_VIDEO_REG_VIDEO_FIFO  0x1A8u /* W   : push command word       */
+#define ARCADE1_VIDEO_REG_VIDEO_STAT  0x1ACu /* R   : status flags            */
+
+/* VIDEO_MODE bit0: 1 = v0.4 compositor mode, 0 = legacy RGB565 mode. */
+#define ARCADE1_VIDEO_MODE_COMPOSITOR 0x1u
+
+/* VIDEO_STATUS bit flags (read-only). */
+#define ARCADE1_VIDEO_STAT_FIFO_FULL    0x1u
+#define ARCADE1_VIDEO_STAT_FIFO_EMPTY   0x2u
+#define ARCADE1_VIDEO_STAT_COMPOSITING  0x4u
+
+/* Layer CTRL bit fields. */
+#define ARCADE1_LAYER_CTRL_ENABLE   0x1u  /* bit0: layer enabled           */
+#define ARCADE1_LAYER_CTRL_PRI_SHIFT 1    /* bits 1-3: priority 0..3       */
+#define ARCADE1_LAYER_CTRL_PRI_MASK   0xEu
+
+/* OAM sprite entry flags (stored at OAM entry offset +8). */
+#define ARCADE1_OAM_FLAG_HFLIP      0x1u   /* bit0: flip X                 */
+#define ARCADE1_OAM_FLAG_VFLIP      0x2u   /* bit1: flip Y                 */
+#define ARCADE1_OAM_FLAG_LAYER_SHIFT 2     /* bits 2-3: priority layer     */
+#define ARCADE1_OAM_FLAG_ALPHA_SHIFT 4     /* bits 4-7: per-sprite alpha   */
+#define ARCADE1_OAM_FLAG_LAYER_MASK   0xCu
+#define ARCADE1_OAM_FLAG_ALPHA_MASK   0xF0u
+
 /* VIDEO_CMD values. Any other value is ignored. */
 #define ARCADE1_VIDEO_CMD_CLEAR     0x1u  /* fill the screen with COLOR       */
 #define ARCADE1_VIDEO_CMD_SET_PIXEL 0x2u  /* plot COLOR at (X, Y), clipped    */
-#define ARCADE1_VIDEO_CMD_PRESENT   0x3u  /* acknowledge the frame (counted)  */
+#define ARCADE1_VIDEO_CMD_PRESENT   0x3u  /* swap buffers + increment STATUS  */
 #define ARCADE1_VIDEO_CMD_FILL      0x4u  /* solid WxH rect at (X, Y)         */
 #define ARCADE1_VIDEO_CMD_SPRITE    0x5u  /* blit 1-bpp image at ADDR at (X,Y) */
 #define ARCADE1_VIDEO_CMD_TILEMAP   0x6u  /* draw the COLSxROWS tile grid     */
-/* M27: paletted 4-bit commands. SPRITE4 colours pixels from the palette bank
- * in PAL_BANK with flips from FLAGS; TILEMAP4 takes bank + flips per cell. */
 #define ARCADE1_VIDEO_CMD_SPRITE4   0x7u  /* blit 4-bit image at ADDR at (X,Y) */
 #define ARCADE1_VIDEO_CMD_TILEMAP4  0x8u  /* draw the COLSxROWS grid of 4-bit
                                            * tiles                            */
@@ -177,8 +219,11 @@ typedef struct arcade1_video_cmd {
 /* --- Device state --------------------------------------------------------- */
 
 typedef struct arcade1_video {
-    uint16_t *framebuffer;   /* machine scanout buffer; set once at init
-                              * (the device borrows it, does not own it) */
+    /* --- Framebuffers (v0.4) ------------------------------------------- */
+    uint16_t *framebuffer;   /* machine scanout buffer (RGB565); set once
+                              * at init; the device borrows it, does not own
+                              * it. In compositor mode this holds the
+                              * composited RGB565 output after PRESENT.   */
     const uint8_t *rom;      /* guest ROM/RAM, borrowed the same way; the
                               * SPRITE/TILEMAP commands fetch bytes here    */
     uint8_t *ram;
@@ -197,6 +242,27 @@ typedef struct arcade1_video {
     uint32_t presents;       /* PRESENT commands executed (STATUS)        */
     arcade1_video_stats_t stats;        /* work done so far this frame    */
     arcade1_video_stats_t frame_totals; /* snapshot at end of last frame  */
+
+    /* --- v0.4 compositor state ---------------------------------------- */
+    uint32_t video_mode;         /* bit0 = 1: compositor mode active      */
+    uint32_t layer_base[4];      /* layer N cell/sprite list address      */
+    int32_t  layer_xoff[4];      /* layer N scroll X (signed)             */
+    int32_t  layer_yoff[4];      /* layer N scroll Y (signed)             */
+    uint32_t layer_alpha[4];     /* layer N global alpha 0..255           */
+    uint32_t layer_ctrl[4];      /* layer N enable + priority             */
+    uint32_t oam_addr;           /* OAM table address in guest RAM        */
+    uint32_t oam_count;          /* OAM entry count (0..64)               */
+
+    /* Command FIFO (v0.4): 16 entries, circular buffer. */
+    uint32_t fifo[16];           /* command words pushed by the guest     */
+    uint32_t fifo_head;          /* next write slot                       */
+    uint32_t fifo_tail;          /* next read slot                        */
+    uint32_t fifo_count;         /* entries currently in FIFO             */
+
+    /* Internal 32-bit XRGB8888 buffers (device-internal, guest-invisible).
+     * Allocated by the machine; the device borrows them. */
+    uint32_t *fb_front;          /* scanned-out buffer                    */
+    uint32_t *fb_back;           /* compositor target this frame          */
 
     /* --- B2 recording (host-side, inspect only; off unless record_start) --
      * Disabled cost: one NULL check at the command dispatch; the clear and
@@ -226,9 +292,25 @@ void arcade1_video_draw_px(arcade1_video_t *v, int64_t x, int64_t y,
 
 /* MMIO handler pair for the machine's muxed window handler (docs.md M11
  * contract); ctx is the arcade1_video_t*. Unknown offsets read 0 / ignore
- * writes. Commands execute synchronously at the write. */
+ * writes. Commands execute synchronously at the write (legacy mode) or are
+ * pushed into the FIFO (compositor mode). */
 uint32_t arcade1_video_mmio_read(void *ctx, uint32_t offset);
 void arcade1_video_mmio_write(void *ctx, uint32_t offset, uint32_t value);
+
+/* --- v0.4 compositor (internal, called by machine.c) -------------------- */
+
+/* Composite all layers from fb_back into fb_front, then swap the two
+ * buffers. Called at PRESENT in compositor mode. */
+void arcade1_video_composite(arcade1_video_t *v);
+
+/* Convert one logical pixel from XRGB8888 (back buffer) to RGB565
+ * (scanout framebuffer), writing through the host's pixel-plot choke point.
+ * Used when a host needs the RGB565 framebuffer (capture, Libretro). */
+void arcade1_video_convert_to_rgb565(arcade1_video_t *v);
+
+/* Drain the command FIFO into the back buffer (layer 0). Called at PRESENT
+ * in compositor mode before compositing. */
+void arcade1_video_drain_fifo(arcade1_video_t *v);
 
 /* --- Host-side work counters (DEVICE_BUDGET.md, BEFORE_M25 task C) --------- *
  *

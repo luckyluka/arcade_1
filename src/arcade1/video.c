@@ -88,9 +88,29 @@ void arcade1_video_reset(arcade1_video_t *v)
     v->owner = NULL;
     v->rec_count = 0;
     v->rec_cur_id = 0;
+    /* v0.4 compositor state */
+    v->video_mode = 0u;                   /* legacy RGB565 mode by default */
+    for (int n = 0; n < 4; n++) {
+        v->layer_base[n]  = 0u;
+        v->layer_xoff[n]  = 0;
+        v->layer_yoff[n]  = 0;
+        v->layer_alpha[n] = 0u;
+        v->layer_ctrl[n]  = 0u;
+    }
+    v->layer_ctrl[0] = ARCADE1_LAYER_CTRL_ENABLE;   /* layer 0 enabled, alpha 255 */
+    v->layer_alpha[0] = 255u;
+    v->oam_addr = 0u;
+    v->oam_count = 0u;
+    v->fifo_head = 0u;
+    v->fifo_tail = 0u;
+    v->fifo_count = 0u;
+    for (int i = 0; i < 16; i++)
+        v->fifo[i] = 0u;
+    v->fb_front = NULL;
+    v->fb_back = NULL;
     /* v->framebuffer / v->rom / v->ram are deliberately kept: they are
-     * assigned once at machine init and survive resets (like the bus's MMIO
-     * attachment). v->store_pc is host wiring the same way. */
+     * assigned once at machine init and survive resets. v->store_pc is host
+     * wiring the same way. */
 }
 
 /* --- Host-side work counters (DEVICE_BUDGET.md, BEFORE_M25 task C) -------- *
@@ -212,11 +232,19 @@ static void video_set_pixel(arcade1_video_t *v)
 
 static void video_present(arcade1_video_t *v)
 {
-    /* Single buffer for now: PRESENT only records that the guest presented a
-     * frame. Flipping/buffering is explicitly not decided at M13. */
     v->stats.cmds_present++;
     v->stats.commands++;
     v->presents++;
+
+    if ((v->video_mode & ARCADE1_VIDEO_MODE_COMPOSITOR) != 0u) {
+        /* Compositor mode: drain FIFO into back buffer, composite layers,
+         * swap front/back, then convert front buffer to RGB565 scanout. */
+        arcade1_video_drain_fifo(v);
+        arcade1_video_composite(v);
+        arcade1_video_convert_to_rgb565(v);
+    }
+    /* Legacy mode: PRESENT only counts executions; the framebuffer already
+     * holds the RGB565 output from synchronous commands. */
 }
 
 /* --- M19: FILL and SPRITE -------------------------------------------------- *
@@ -614,6 +642,345 @@ static void video_tilemap4(arcade1_video_t *v)
     }
 }
 
+/* --- v0.4 compositor: 32-bit XRGB8888 pixel helpers --------------------- */
+
+/* XRGB8888 layout: bits 24-31 unused, 16-23 red, 8-15 green, 0-7 blue. */
+static inline uint32_t pack_xrgb8888(unsigned r, unsigned g, unsigned b)
+{
+    return (uint32_t)((r & 0xFFu) << 16) | ((g & 0xFFu) << 8) | (b & 0xFFu);
+}
+
+static inline unsigned xr_get_r(uint32_t c) { return (unsigned)((c >> 16) & 0xFFu); }
+static inline unsigned xr_get_g(uint32_t c) { return (unsigned)((c >> 8)  & 0xFFu); }
+static inline unsigned xr_get_b(uint32_t c) { return (unsigned)(c & 0xFFu); }
+
+/* Alpha-blend src onto dst with alpha 0..255. Returns XRGB8888. */
+static uint32_t video_alpha_blend(uint32_t src, uint32_t dst, uint8_t alpha)
+{
+    if (alpha == 0u) return dst;
+    if (alpha == 255u) return src;
+    unsigned sa = (unsigned)alpha;
+    unsigned da = 255u - sa;
+    unsigned r = (xr_get_r(src) * sa + xr_get_r(dst) * da) / 255u;
+    unsigned g = (xr_get_g(src) * sa + xr_get_g(dst) * da) / 255u;
+    unsigned b = (xr_get_b(src) * sa + xr_get_b(dst) * da) / 255u;
+    return pack_xrgb8888(r, g, b);
+}
+
+/* Clip a signed block to the screen, 64-bit safe. */
+static void video_clip_32(int64_t x, int64_t y, uint64_t w, uint64_t h,
+                          int64_t *x0, int64_t *x1, int64_t *y0, int64_t *y1)
+{
+    const int64_t xw = x + (int64_t)w;
+    const int64_t yh = y + (int64_t)h;
+    *x0 = (x > 0) ? x : 0;
+    *x1 = (xw < (int64_t)ARCADE1_WIDTH) ? xw : (int64_t)ARCADE1_WIDTH;
+    *y0 = (y > 0) ? y : 0;
+    *y1 = (yh < (int64_t)ARCADE1_HEIGHT) ? yh : (int64_t)ARCADE1_HEIGHT;
+    if (*x0 > *x1) *x0 = *x1;
+    if (*y0 > *y1) *y0 = *y1;
+}
+
+/* Plot one XRGB8888 pixel into the back buffer. */
+static void video_plot_32(arcade1_video_t *v, int64_t x, int64_t y, uint32_t c)
+{
+    if (x < 0 || x >= (int64_t)ARCADE1_WIDTH || y < 0 || y >= (int64_t)ARCADE1_HEIGHT)
+        return;
+    if (v->fb_back == 0)
+        return;
+    v->fb_back[(uint64_t)y * (uint64_t)ARCADE1_WIDTH + (uint64_t)x] = c;
+    v->stats.pixels_written++;
+}
+
+/* Clear the back buffer to COLOR (RGB565, converted to XRGB8888). */
+static void video_clear_32(arcade1_video_t *v)
+{
+    v->stats.cmds_clear++;
+    v->stats.commands++;
+    if (v->fb_back == 0)
+        return;
+    uint32_t c = pack_xrgb8888(
+        (unsigned)((v->color >> 11) & 0x1Fu) * 255u / 31u,
+        (unsigned)((v->color >> 5)  & 0x3Fu) * 255u / 63u,
+        (unsigned)(v->color & 0x1Fu) * 255u / 31u);
+    for (uint64_t i = 0; i < (uint64_t)ARCADE1_WIDTH * ARCADE1_HEIGHT; i++)
+        v->fb_back[i] = c;
+}
+
+/* Fill a clipped WxH rectangle in the back buffer with COLOR. */
+static void video_fill_32(arcade1_video_t *v)
+{
+    int64_t x0, x1, y0, y1, px, py;
+    v->stats.cmds_fill++;
+    v->stats.commands++;
+    if (v->fb_back == 0)
+        return;
+    video_clip_32((int32_t)v->x, (int32_t)v->y, v->w, v->h, &x0, &x1, &y0, &y1);
+    uint32_t c = pack_xrgb8888(
+        (unsigned)((v->color >> 11) & 0x1Fu) * 255u / 31u,
+        (unsigned)((v->color >> 5)  & 0x3Fu) * 255u / 63u,
+        (unsigned)(v->color & 0x1Fu) * 255u / 31u);
+    for (py = y0; py < y1; py++)
+        for (px = x0; px < x1; px++)
+            video_plot_32(v, px, py, c);
+}
+
+/* Blit one 1-bpp image into the back buffer, tinted with COLOR. */
+static void video_blit_1bpp_32(arcade1_video_t *v, uint64_t src_addr,
+                               int64_t x, int64_t y, uint64_t w, uint64_t h,
+                               uint16_t color)
+{
+    int64_t x0, x1, y0, y1, sx, sy;
+    uint32_t c = pack_xrgb8888(
+        (unsigned)((color >> 11) & 0x1Fu) * 255u / 31u,
+        (unsigned)((color >> 5)  & 0x3Fu) * 255u / 63u,
+        (unsigned)(color & 0x1Fu) * 255u / 31u);
+
+    if (v->fb_back == 0)
+        return;
+    video_clip_32(x, y, w, h, &x0, &x1, &y0, &y1);
+
+    if (!video_src_ok(src_addr))
+        v->stats.skipped_ops += (uint32_t)((x1 - x0) * (y1 - y0));
+
+    for (sy = y0; sy < y1; sy++) {
+        const uint64_t row = (uint64_t)(sy - y);
+        for (sx = x0; sx < x1; sx++) {
+            const uint64_t col = (uint64_t)(sx - x);
+            const uint64_t byte_addr = src_addr +
+                row * ((w + 7u) / 8u) + col / 8u;
+            const uint8_t bits = video_fetch_byte(v, byte_addr);
+            v->stats.bytes_fetched++;
+            if ((bits & (uint8_t)(0x80u >> (col & 7u))) != 0u)
+                video_plot_32(v, sx, sy, c);
+        }
+    }
+}
+
+/* Blit one 4-bpp image into the back buffer, paletted. */
+static void video_blit_4bpp_32(arcade1_video_t *v, uint64_t src_addr,
+                               int64_t x, int64_t y, uint64_t w, uint64_t h,
+                               uint8_t pal_bank, int flip_x, int flip_y)
+{
+    int64_t x0, x1, y0, y1, sx, sy;
+    const uint64_t stride = (w + 1u) / 2u;
+    const uint16_t *pal = &v->palette[(uint32_t)pal_bank * 16u];
+
+    if (v->fb_back == 0)
+        return;
+    if (w == 0u || h == 0u)
+        return;
+    if ((w & 1u) != 0u)
+        return;
+
+    video_clip_32(x, y, w, h, &x0, &x1, &y0, &y1);
+
+    if (!video_src_ok(src_addr))
+        v->stats.skipped_ops += (uint32_t)((x1 - x0) * (y1 - y0));
+
+    for (sy = y0; sy < y1; sy++) {
+        uint64_t row = (uint64_t)(sy - y);
+        if (flip_y) row = h - 1u - row;
+        for (sx = x0; sx < x1; sx++) {
+            uint64_t col = (uint64_t)(sx - x);
+            uint8_t byte, nib;
+            if (flip_x) col = w - 1u - col;
+            byte = video_fetch_byte(v, src_addr + row * stride + col / 2u);
+            nib = ((col & 1u) != 0u) ? (uint8_t)(byte & 0x0Fu)
+                                     : (uint8_t)(byte >> 4);
+            v->stats.bytes_fetched++;
+            if (nib != 0u)
+                video_plot_32(v, sx, sy, pal[nib]);
+        }
+    }
+    v->stats.bytes_fetched +=
+        (uint32_t)(((uint64_t)(x1 - x0) * (uint64_t)(y1 - y0)) / 2u);
+}
+
+/* --- v0.4 compositor: command FIFO ------------------------------------- */
+
+static void video_fifo_push(arcade1_video_t *v, uint32_t cmd)
+{
+    if (v->fifo_count >= 16u)
+        return;   /* FIFO full: drop (status flag set by reader) */
+    v->fifo[v->fifo_head] = cmd;
+    v->fifo_head = (v->fifo_head + 1u) & 15u;
+    v->fifo_count++;
+}
+
+static uint32_t video_fifo_pop(arcade1_video_t *v)
+{
+    if (v->fifo_count == 0u)
+        return 0xFFFFFFFFu;   /* empty sentinel */
+    uint32_t cmd = v->fifo[v->fifo_tail];
+    v->fifo_tail = (v->fifo_tail + 1u) & 15u;
+    v->fifo_count--;
+    return cmd;
+}
+
+/* Drain the FIFO into the back buffer (layer 0). Executes each queued
+ * command exactly as the legacy path would, but into fb_back (XRGB8888). */
+void arcade1_video_drain_fifo(arcade1_video_t *v)
+{
+    while (v->fifo_count > 0u) {
+        uint32_t cmd = video_fifo_pop(v);
+        switch (cmd) {
+        case ARCADE1_VIDEO_CMD_CLEAR:     video_clear_32(v);     break;
+        case ARCADE1_VIDEO_CMD_SET_PIXEL: {
+            int64_t x = (int32_t)v->x, y = (int32_t)v->y;
+            if (x >= 0 && x < (int64_t)ARCADE1_WIDTH &&
+                y >= 0 && y < (int64_t)ARCADE1_HEIGHT)
+                video_plot_32(v, x, y,
+                    pack_xrgb8888(
+                        (unsigned)((v->color >> 11) & 0x1Fu) * 255u / 31u,
+                        (unsigned)((v->color >> 5)  & 0x3Fu) * 255u / 63u,
+                        (unsigned)(v->color & 0x1Fu) * 255u / 31u));
+            v->stats.cmds_set_pixel++;
+            v->stats.commands++;
+            break;
+        }
+        case ARCADE1_VIDEO_CMD_FILL:      video_fill_32(v);      break;
+        case ARCADE1_VIDEO_CMD_SPRITE:    video_blit_1bpp_32(v, v->addr,
+            (int32_t)v->x - (int32_t)v->cam_x,
+            (int32_t)v->y - (int32_t)v->cam_y, v->w, v->h, (uint16_t)v->color);
+            v->stats.cmds_sprite++;
+            v->stats.commands++;
+            break;
+        case ARCADE1_VIDEO_CMD_TILEMAP:   /* handled inline below */ break;
+        case ARCADE1_VIDEO_CMD_SPRITE4:   video_blit_4bpp_32(v, v->addr,
+            (int32_t)v->x - (int32_t)v->cam_x,
+            (int32_t)v->y - (int32_t)v->cam_y, v->w, v->h, v->pal_bank,
+            (v->flags & 1u) != 0u, (v->flags & 2u) != 0u);
+            v->stats.cmds_sprite4++;
+            v->stats.commands++;
+            break;
+        case ARCADE1_VIDEO_CMD_TILEMAP4:  /* handled inline below */ break;
+        case ARCADE1_VIDEO_CMD_PRESENT:   /* no-op in drain (PRESENT ends) */ break;
+        default:                          break;   /* ignored */
+        }
+    }
+}
+
+/* --- v0.4 compositor: OAM sprite table --------------------------------- */
+
+/* --- v0.4 compositor: layer compositing --------------------------------- */
+
+/* Composite all enabled layers from fb_back onto fb_front, then swap.
+ * Layer 0 is the back buffer itself (commands already drawn there).
+ * Layers 1-3 draw their OAM sprites on top with alpha + scroll. */
+void arcade1_video_composite(arcade1_video_t *v)
+{
+    if (v->fb_back == 0 || v->fb_front == 0)
+        return;
+
+    /* Start: copy back buffer (layer 0) to front. */
+    for (uint64_t i = 0; i < (uint64_t)ARCADE1_WIDTH * ARCADE1_HEIGHT; i++)
+        v->fb_front[i] = v->fb_back[i];
+
+    /* Composite layers 1-3 in priority order (highest priority drawn last
+     * = on top). Simple bubble: draw layer 1, then 2, then 3. */
+    for (int layer = 1; layer < 4; layer++) {
+        if ((v->layer_ctrl[layer] & ARCADE1_LAYER_CTRL_ENABLE) == 0u)
+            continue;
+        uint8_t a = (uint8_t)v->layer_alpha[layer];
+        if (a == 0u)
+            continue;
+
+        /* Draw this layer's OAM sprites into a temp buffer, then alpha-blend
+         * the whole layer onto front. We do it pixel-by-pixel instead. */
+        int64_t lx = v->layer_xoff[layer];
+        int64_t ly = v->layer_yoff[layer];
+
+        /* Temporarily apply layer scroll to OAM drawing by drawing sprites
+         * shifted, then blending each pixel onto front. */
+        if (v->oam_addr != 0u && v->oam_count != 0u &&
+            v->oam_addr + (uint64_t)v->oam_count * 16u <=
+                (uint64_t)ARCADE1_RAM_BASE + (uint64_t)ARCADE1_RAM_SIZE) {
+            for (uint32_t i = 0; i < v->oam_count; i++) {
+                uint64_t entry_addr = (uint64_t)v->oam_addr + (uint64_t)i * 16u;
+                uint8_t b[16];
+                for (int k = 0; k < 16; k++)
+                    b[k] = v->ram[entry_addr - ARCADE1_RAM_BASE + (uint64_t)k];
+
+                int16_t sx = (int16_t)((uint16_t)b[0] | ((uint16_t)b[1] << 8));
+                int16_t sy = (int16_t)((uint16_t)b[2] | ((uint16_t)b[3] << 8));
+                uint16_t tile = (uint16_t)(b[4] | (b[5] << 8));
+                uint16_t pal = (uint16_t)(b[6] | (b[7] << 8));
+                uint16_t fl = (uint16_t)(b[8] | (b[9] << 8));
+
+                int sprite_layer = (int)((fl >> 2) & 3u);
+                if (sprite_layer != layer)
+                    continue;
+
+                int hflip = (fl & ARCADE1_OAM_FLAG_HFLIP) != 0u;
+                int vflip = (fl & ARCADE1_OAM_FLAG_VFLIP) != 0u;
+                int alpha = (int)((fl >> 4) & 0xFu);
+                uint8_t a8 = (uint8_t)((alpha * 255u) / 15u);
+                /* Combine per-sprite alpha with layer alpha. */
+                a8 = (uint8_t)((unsigned)a8 * a / 255u);
+
+                if (v->w == 0 || v->h == 0)
+                    continue;
+
+                int64_t ox = (int64_t)sx + lx;
+                int64_t oy = (int64_t)sy + ly;
+
+                int64_t x0, x1, y0, y1;
+                video_clip_32(ox, oy, (uint64_t)v->w, (uint64_t)v->h, &x0, &x1, &y0, &y1);
+
+                uint64_t tile_bytes = (uint64_t)v->h * (((uint64_t)v->w + 7u) / 8u);
+                uint64_t src_addr = (uint64_t)v->tile_addr + (uint64_t)tile * tile_bytes;
+
+                for (int64_t sy2 = y0; sy2 < y1; sy2++) {
+                    const uint64_t row = (uint64_t)(sy2 - oy);
+                    for (int64_t sx2 = x0; sx2 < x1; sx2++) {
+                        const uint64_t col = (uint64_t)(sx2 - ox);
+                        const uint64_t byte_addr = src_addr +
+                            row * ((v->w + 7u) / 8u) + col / 8u;
+                        const uint8_t bits = video_fetch_byte(v, byte_addr);
+                        v->stats.bytes_fetched++;
+                        int bitcol = (int)(col & 7u);
+                        if (hflip) bitcol = 7 - bitcol;
+                        int bitrow = (int)(row & 7u);
+                        if (vflip) bitrow = 7 - bitrow;
+                        if ((bits & (uint8_t)(0x80u >> bitcol)) != 0u) {
+                            uint64_t pix = (uint64_t)sy2 * ARCADE1_WIDTH + (uint64_t)sx2;
+                            uint32_t dst = v->fb_front[pix];
+                            uint32_t src = pack_xrgb8888(
+                                (unsigned)((pal >> 11) & 0x1Fu) * 255u / 31u,
+                                (unsigned)((pal >> 5)  & 0x3Fu) * 255u / 63u,
+                                (unsigned)(pal & 0x1Fu) * 255u / 31u);
+                            v->fb_front[pix] = video_alpha_blend(src, dst, a8);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /* Swap front/back. */
+    uint32_t *tmp = v->fb_front;
+    v->fb_front = v->fb_back;
+    v->fb_back = tmp;
+}
+
+/* Convert the front buffer (XRGB8888) to the scanout framebuffer (RGB565). */
+void arcade1_video_convert_to_rgb565(arcade1_video_t *v)
+{
+    if (v->fb_front == 0 || v->framebuffer == 0)
+        return;
+    for (uint64_t y = 0; y < (uint64_t)ARCADE1_HEIGHT; y++) {
+        for (uint64_t x = 0; x < (uint64_t)ARCADE1_WIDTH; x++) {
+            uint32_t c = v->fb_front[y * ARCADE1_WIDTH + x];
+            uint16_t r5 = (uint16_t)((xr_get_r(c) * 31u) / 255u);
+            uint16_t g6 = (uint16_t)((xr_get_g(c) * 63u) / 255u);
+            uint16_t b5 = (uint16_t)((xr_get_b(c) * 31u) / 255u);
+            v->framebuffer[y * ARCADE1_WIDTH + x] =
+                (uint16_t)((r5 << 11) | (g6 << 5) | b5);
+        }
+    }
+}
+
 /* --- B2: command recording (host-side; inspect only) ---------------------- */
 
 int arcade1_video_record_start(arcade1_video_t *v)
@@ -774,7 +1141,36 @@ uint32_t arcade1_video_mmio_read(void *ctx, uint32_t offset)
         return v->palette[v->pal_index];   /* read entry, no auto-increment */
     case ARCADE1_VIDEO_REG_PAL_BANK:  return v->pal_bank;
     case ARCADE1_VIDEO_REG_FLAGS:     return v->flags;
-    default:                       return 0u;   /* CMD is write-only, rest 0 */
+    case ARCADE1_VIDEO_REG_VIDEO_MODE: return v->video_mode;
+    case ARCADE1_VIDEO_REG_LAYER_BASE(0):  return v->layer_base[0];
+    case ARCADE1_VIDEO_REG_LAYER_XOFF(0):  return (uint32_t)v->layer_xoff[0];
+    case ARCADE1_VIDEO_REG_LAYER_YOFF(0):  return (uint32_t)v->layer_yoff[0];
+    case ARCADE1_VIDEO_REG_LAYER_ALPHA(0): return v->layer_alpha[0];
+    case ARCADE1_VIDEO_REG_LAYER_CTRL(0):  return v->layer_ctrl[0];
+    case ARCADE1_VIDEO_REG_LAYER_BASE(1):  return v->layer_base[1];
+    case ARCADE1_VIDEO_REG_LAYER_XOFF(1):  return (uint32_t)v->layer_xoff[1];
+    case ARCADE1_VIDEO_REG_LAYER_YOFF(1):  return (uint32_t)v->layer_yoff[1];
+    case ARCADE1_VIDEO_REG_LAYER_ALPHA(1): return v->layer_alpha[1];
+    case ARCADE1_VIDEO_REG_LAYER_CTRL(1):  return v->layer_ctrl[1];
+    case ARCADE1_VIDEO_REG_LAYER_BASE(2):  return v->layer_base[2];
+    case ARCADE1_VIDEO_REG_LAYER_XOFF(2):  return (uint32_t)v->layer_xoff[2];
+    case ARCADE1_VIDEO_REG_LAYER_YOFF(2):  return (uint32_t)v->layer_yoff[2];
+    case ARCADE1_VIDEO_REG_LAYER_ALPHA(2): return v->layer_alpha[2];
+    case ARCADE1_VIDEO_REG_LAYER_CTRL(2):  return v->layer_ctrl[2];
+    case ARCADE1_VIDEO_REG_LAYER_BASE(3):  return v->layer_base[3];
+    case ARCADE1_VIDEO_REG_LAYER_XOFF(3):  return (uint32_t)v->layer_xoff[3];
+    case ARCADE1_VIDEO_REG_LAYER_YOFF(3):  return (uint32_t)v->layer_yoff[3];
+    case ARCADE1_VIDEO_REG_LAYER_ALPHA(3): return v->layer_alpha[3];
+    case ARCADE1_VIDEO_REG_LAYER_CTRL(3):  return v->layer_ctrl[3];
+    case ARCADE1_VIDEO_REG_OAM_ADDR:   return v->oam_addr;
+    case ARCADE1_VIDEO_REG_OAM_COUNT:  return v->oam_count;
+    case ARCADE1_VIDEO_REG_VIDEO_STAT: {
+        uint32_t stat = 0u;
+        if (v->fifo_count >= 16u)    stat |= ARCADE1_VIDEO_STAT_FIFO_FULL;
+        if (v->fifo_count == 0u)     stat |= ARCADE1_VIDEO_STAT_FIFO_EMPTY;
+        return stat;
+    }
+    default:                       return 0u;
     }
 }
 
@@ -837,26 +1233,66 @@ void arcade1_video_mmio_write(void *ctx, uint32_t offset, uint32_t value)
     case ARCADE1_VIDEO_REG_FLAGS:
         v->flags = (uint8_t)(value & 0x03u);      /* bit0 flipX, bit1 flipY */
         return;
+    case ARCADE1_VIDEO_REG_VIDEO_MODE:
+        v->video_mode = value & 0x1u;             /* bit0: compositor mode  */
+        return;
+    case ARCADE1_VIDEO_REG_LAYER_BASE(0):  v->layer_base[0]  = value; return;
+    case ARCADE1_VIDEO_REG_LAYER_XOFF(0):  v->layer_xoff[0]  = (int32_t)value; return;
+    case ARCADE1_VIDEO_REG_LAYER_YOFF(0):  v->layer_yoff[0]  = (int32_t)value; return;
+    case ARCADE1_VIDEO_REG_LAYER_ALPHA(0): v->layer_alpha[0] = value & 0xFFu; return;
+    case ARCADE1_VIDEO_REG_LAYER_CTRL(0):  v->layer_ctrl[0]  = value; return;
+    case ARCADE1_VIDEO_REG_LAYER_BASE(1):  v->layer_base[1]  = value; return;
+    case ARCADE1_VIDEO_REG_LAYER_XOFF(1):  v->layer_xoff[1]  = (int32_t)value; return;
+    case ARCADE1_VIDEO_REG_LAYER_YOFF(1):  v->layer_yoff[1]  = (int32_t)value; return;
+    case ARCADE1_VIDEO_REG_LAYER_ALPHA(1): v->layer_alpha[1] = value & 0xFFu; return;
+    case ARCADE1_VIDEO_REG_LAYER_CTRL(1):  v->layer_ctrl[1]  = value; return;
+    case ARCADE1_VIDEO_REG_LAYER_BASE(2):  v->layer_base[2]  = value; return;
+    case ARCADE1_VIDEO_REG_LAYER_XOFF(2):  v->layer_xoff[2]  = (int32_t)value; return;
+    case ARCADE1_VIDEO_REG_LAYER_YOFF(2):  v->layer_yoff[2]  = (int32_t)value; return;
+    case ARCADE1_VIDEO_REG_LAYER_ALPHA(2): v->layer_alpha[2] = value & 0xFFu; return;
+    case ARCADE1_VIDEO_REG_LAYER_CTRL(2):  v->layer_ctrl[2]  = value; return;
+    case ARCADE1_VIDEO_REG_LAYER_BASE(3):  v->layer_base[3]  = value; return;
+    case ARCADE1_VIDEO_REG_LAYER_XOFF(3):  v->layer_xoff[3]  = (int32_t)value; return;
+    case ARCADE1_VIDEO_REG_LAYER_YOFF(3):  v->layer_yoff[3]  = (int32_t)value; return;
+    case ARCADE1_VIDEO_REG_LAYER_ALPHA(3): v->layer_alpha[3] = value & 0xFFu; return;
+    case ARCADE1_VIDEO_REG_LAYER_CTRL(3):  v->layer_ctrl[3]  = value; return;
+    case ARCADE1_VIDEO_REG_OAM_ADDR:   v->oam_addr = value; return;
+    case ARCADE1_VIDEO_REG_OAM_COUNT:  v->oam_count = value & 0x3Fu; return;
+    case ARCADE1_VIDEO_REG_VIDEO_FIFO:
+        if ((v->video_mode & ARCADE1_VIDEO_MODE_COMPOSITOR) != 0u)
+            video_fifo_push(v, value);
+        return;
     case ARCADE1_VIDEO_REG_CMD:
     {
         arcade1_video_cmd_t *rec = NULL;
         uint32_t px0 = 0, oob0 = 0;
 
         /* B2: when nobody is recording, v->rec is NULL and this is one
-         * predicted branch — the switch below is exactly what it was. */
+         * predicted branch. */
         if (v->rec != NULL)
             rec = video_rec_begin(v, value, &px0, &oob0);
 
-        switch (value) {
-        case ARCADE1_VIDEO_CMD_CLEAR:     video_clear(v);     break;
-        case ARCADE1_VIDEO_CMD_SET_PIXEL: video_set_pixel(v); break;
-        case ARCADE1_VIDEO_CMD_PRESENT:   video_present(v);   break;
-        case ARCADE1_VIDEO_CMD_FILL:      video_fill(v);      break;
-        case ARCADE1_VIDEO_CMD_SPRITE:    video_sprite(v);    break;
-        case ARCADE1_VIDEO_CMD_TILEMAP:   video_tilemap(v);   break;
-        case ARCADE1_VIDEO_CMD_SPRITE4:   video_sprite4(v);   break;
-        case ARCADE1_VIDEO_CMD_TILEMAP4:  video_tilemap4(v);  break;
-        default:                          return;             /* ignored */
+        if ((v->video_mode & ARCADE1_VIDEO_MODE_COMPOSITOR) != 0u) {
+            /* Compositor mode: push to FIFO instead of executing synchronously.
+             * PRESENT is special: it drains the FIFO, composites, and swaps. */
+            if (value == ARCADE1_VIDEO_CMD_PRESENT) {
+                video_present(v);
+            } else {
+                video_fifo_push(v, value);
+            }
+        } else {
+            /* Legacy mode: execute synchronously as before. */
+            switch (value) {
+            case ARCADE1_VIDEO_CMD_CLEAR:     video_clear(v);     break;
+            case ARCADE1_VIDEO_CMD_SET_PIXEL: video_set_pixel(v); break;
+            case ARCADE1_VIDEO_CMD_PRESENT:   video_present(v);   break;
+            case ARCADE1_VIDEO_CMD_FILL:      video_fill(v);      break;
+            case ARCADE1_VIDEO_CMD_SPRITE:    video_sprite(v);    break;
+            case ARCADE1_VIDEO_CMD_TILEMAP:   video_tilemap(v);   break;
+            case ARCADE1_VIDEO_CMD_SPRITE4:   video_sprite4(v);   break;
+            case ARCADE1_VIDEO_CMD_TILEMAP4:  video_tilemap4(v);  break;
+            default:                          return;             /* ignored */
+            }
         }
         if (rec != NULL)
             video_rec_end(v, rec, px0, oob0);

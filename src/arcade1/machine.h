@@ -101,6 +101,8 @@ typedef struct arcade1_input {
 typedef struct arcade1_machine {
     /* Output, valid after arcade1_run_frame(). */
     uint16_t framebuffer[ARCADE1_FB_PHYS];     /* RGB565, row-major.       */
+    uint32_t fb_front[ARCADE1_FB_PHYS];        /* v0.4: XRGB8888 front     */
+    uint32_t fb_back[ARCADE1_FB_PHYS];         /* v0.4: XRGB8888 back      */
     int16_t  audio[ARCADE1_AUDIO_FRAMES * 2];   /* interleaved stereo L,R.  */
 
     /* Memory bus (ROM + RAM + MMIO). The CPU accesses it via

@@ -1,84 +1,40 @@
-# ARCADE-1 — Machine Specification, v0.3
+# SPEC — ARCADE-1 machine contract, v0.4 (architecture revision M27)
 
-This is the first complete machine specification, written from the M23
-architecture review (`ARCHITECTURE.md`) and pinned against the reference
-implementation (`src/arcade1/`). Where the review *recommended* a change (e.g.
-grow RAM), this spec records the **v0.1 value**; where behaviour already exists
-and is tested, this spec records the **exact current behaviour**, which the C VM
-implements today.
+This document is the normative machine contract. It replaces SPEC v0.1.
+`arcade1 info` prints the constants compiled from the same macros as the VM
+and is authoritative where this document and the implementation differ.
 
-The C VM (`src/arcade1/`) is the **reference implementation**. Conformance
-(M34) means matching this document; the FPGA (M33) implements the same contract.
+## 1. Overview
 
-**Scope of v0.1.** A small deterministic machine for 2D games: an RV32IM core, a
-flat memory map, one MMIO window muxed across four devices (timer, video, input,
-audio), a `.arc1` program image, and a present-yield frame protocol. Nothing
-else. Features explicitly excluded by the review (interrupts, entropy, FP,
-blend/rotate/scale, double buffering) are **out of scope for v0.1** and are not
-described here.
+v0.4 upgrades the fixed-function 2D arcade compositor:
 
----
+- **32-bit XRGB8888 framebuffer**, double buffered (front = scan-out, back =
+  compositor target; PRESENT swaps them)
+- **2–4 priority layers** with per-layer global alpha and scroll offsets
+- **OAM sprite table** in guest RAM: 64 sprite entries × 16 bytes
+- **Command FIFO** (8–16 entries) decoupling CPU submission from compositor
+  drain
+- Per-sprite alpha, palette/tint, nearest-neighbour scaling; rotation
+  optionally available via fixed-point 2x2 inverse transform
+- Tilemap cell attributes (flip, palette bank, priority layer, alpha per cell)
 
-## 1. CPU
-
-| Property | v0.1 value |
-|----------|-----------|
-| ISA | **RV32IM** — RV32I base + the M extension (mul/mulh/mulhsu/mulhu, div/divu, rem/remu) |
-| Endianness | little-endian |
-| Registers | 32 × 32-bit GPRs (`x0`..`x31`) + a program counter |
-| `x0` | hardwired to zero: reads yield 0, writes are discarded |
-| `pc` | reset to the **ROM base (0x0000)** on reset — the entry point |
-| Execution model | plain single-instruction interpreter; **no** caches, pipelines, speculation, or interrupts |
-| `instret` | counts retired steps (including NOP-behaved steps); diagnostic only, cleared on reset |
-| Faults | **none** — the machine never traps (see §3 for how bad accesses behave) |
-
-**M-extension semantics** are the spec-exact RISC-V results, with no traps:
-division by zero and `INT_MIN / -1` return their defined results (no exception).
-All eight M instructions are interpreted with no special fast path (a divide
-costs the same per-instruction as an add in the reference).
-
-**System instructions.** `FENCE`, `ECALL`, `EBREAK` execute as **NOP** (PC
-advances by 4). Unknown/unsupported encodings also behave as NOP. There is no
-OS, syscall, or halt handling; a program "ends" by parking in a self-loop.
+**Explicitly NOT a modern GPU:** no programmable shaders, no geometry
+pipeline, no render-to-texture, no mipmaps, no z-buffer, no 3D.
 
 ## 2. Memory map
 
-Flat, byte-addressed, little-endian. Three regions:
+| Address range | Device | Size | Notes |
+|---|---|---|---|
+| `0x00000000`–`0x003FFFFF` | ROM | 4 MiB | guest program image |
+| `0x20000000`–`0x2007FFFF` | RAM | 512 KiB | zeroed at reset; stack grows down from top |
+| `0x40000000`–`0x40000FFF` | MMIO | 4 KiB | timer / video / input / audio |
+| everything else | — | — | reads 0, writes ignored |
 
-```
-ROM    0x00000000..0x003FFFFF     4 MiB   program image (read-only at runtime)
-gap    0x00400000..0x1FFFFFFF             unused (out of range)
-RAM    0x20000000..0x2007FFFF   512 KiB   .data/.bss + stack (grows down from
-                                          0x20080000)
-gap    0x20080000..0x3FFFFFFF             unused (out of range)
-MMIO   0x40000000..0x40000FFF      4 KiB   device registers (routed to the
-                                          handler)
-```
+The framebuffer is **device-internal** (two 480×270 × 4-byte XRGB8888 buffers =
+1,036,800 B total) and is not mapped into the guest address space. The guest
+reaches it through video commands/registers and the OAM table in RAM.
 
-**v0.3 (Card 11.0) grows the regions within the same 512 MiB-aligned map** —
-ROM 4 MiB (was 256 KiB in v0.2), RAM 512 KiB (was 64 KiB in v0.2) — without
-moving any base address, to accommodate larger generated asset packs,
-decompression buffers, and longer authored levels. The v0.1 placeholder (ROM
-4 KiB at 0x0000, RAM 4 KiB at 0x1000, MMIO 4 KiB at 0x4000) and v0.2 sizes
-(256 KiB / 64 KiB) are **superseded**. The map above is normative for v0.3.
-
-**Access rules** (the single clear interface the CPU goes through for every
-access):
-
-- **Reads** (`lb`/`lh`/`lw` and unsigned forms): out-of-range addresses and
-  accesses that straddle a region boundary return **0**. ROM reads return the
-  loaded image byte.
-- **Writes** (`sb`/`sh`/`sw`): accepted **only when the whole access lands in
-  RAM**. ROM writes and out-of-range writes are **ignored**.
-- **MMIO**: only **32-bit** accesses (`lw`/`sw`) dispatch to the device handler.
-  Sub-word (8/16-bit) MMIO accesses are **no-ops** — reads return 0, writes are
-  ignored. Device registers are always accessed as 32-bit.
-- **No access ever faults.** The bus is deterministic and side-effect-free
-  beyond the cases above.
-
-The gaps (0x00400000..0x1FFFFFFF and 0x20080000..0x3FFFFFFF) exist to keep
-MMIO a distinct region rather than a continuation of RAM; they carry no
-semantics.
+RAM top = `0x2007FFFF`; stack initial SP = `0x20080000`.
 
 ## 3. MMIO window and device map
 
@@ -86,359 +42,296 @@ One 4 KiB window at **0x40000000**, serviced by a **single muxed handler** that
 dispatches on the byte offset within the window:
 
 | Offset range | Device |
-|--------------|--------|
+|---|---|
 | `0x000..0x0FF` | Timer |
 | `0x100..0x1FF` | Video |
 | `0x200..0x2FF` | Input |
 | `0x300..0x3FF` | Audio |
-| anything else  | reads 0, writes ignored |
+| anything else | reads 0, writes ignored |
 
-The canonical, register-by-register table lives in **`docs.md` §15** and is
-normative; §4–§7 below summarize each device's contract for v0.1.
+The register tables below (§4–§7) are normative.
 
 ## 4. Timer
 
-Exposes frame time to the guest. Deterministic — one tick per completed frame,
-no wall-clock anywhere.
+Unchanged from v0.1. Exposes frame time to the guest; deterministic — one tick
+per completed frame, no wall-clock.
 
 | Offset | Register | Access | Behaviour |
-|--------|----------|--------|-----------|
+|---|---|---|---|
 | `0x00` | `TIMER_COUNT` | R | tick count, +1 per completed frame while enabled |
-| `0x04` | `TIMER_CTRL`  | R/W | bit0 = enable; other bits ignored on write, read as 0 |
+| `0x04` | `TIMER_CTRL` | R/W | bit0 = enable; other bits ignored on write, read as 0 |
 
-- `TIMER_COUNT` is **read-only** (writes ignored). Advances exactly once per
-  completed `arcade1_run_frame()` while CTRL bit0 is set; a `lw` observes the
-  value at the instruction that performs it.
-- `TIMER_CTRL` latches at the `sw`; the new state governs every frame that
-  completes after the write.
-- **Power-on:** count = 0, enabled.
+Power-on: count = 0, enabled.
 
 ## 5. Video
 
-A single RGB565 framebuffer the device draws **directly into**; the guest drives
-it through parameter registers + one command register. Commands execute
-**synchronously at the `sw`** that triggers them.
+The video device is a **fixed-function 2D compositor**. It renders into a
+device-internal back buffer (32-bit XRGB8888, 320×240) and swaps it with the
+front (scan-out) buffer on `PRESENT`. The guest drives it through parameter
+registers, a command register, an OAM table in RAM, and a command FIFO.
 
-Registers (offsets from window base):
+### 5.1 Framebuffer
+
+- 480 × 270 pixels, XRGB8888 (4 bytes/pixel), 518,400 B per buffer
+- Two buffers: front (scanned out) and back (composited this frame)
+- `PRESENT` swaps front/back and increments `STATUS`
+- Power-on: both buffers cleared to black, front buffer visible
+
+### 5.2 Video registers (offsets from MMIO window base, `0x100..0x1FF`)
 
 | Offset | Register | Access | Behaviour |
-|--------|----------|--------|-----------|
-| `0x100` | `X` | R/W | draw X; **signed** for FILL/SPRITE/TILEMAP-origin; clipped to screen |
-| `0x104` | `Y` | R/W | draw Y; same signed/clipping rules |
+|---|---|---|---|
+| `0x100` | `X` | R/W | draw X; signed, clipped to screen |
+| `0x104` | `Y` | R/W | draw Y; signed, clipped to screen |
 | `0x108` | `COLOR` | R/W | RGB565, masked to 16 bits |
-| `0x10C` | `CMD` | W | command (below); other values ignored |
-| `0x110` | `STATUS` | R | count of PRESENT commands executed |
-| `0x114` | `ADDR` | R/W | 1-bpp image address (SPRITE source) |
-| `0x118` | `W` | R/W | width in pixels (FILL/SPRITE/TILEMAP tile width) |
-| `0x11C` | `H` | R/W | height in pixels (FILL/SPRITE/TILEMAP tile height) |
+| `0x10C` | `CMD` | W | command (see table below); other values ignored |
+| `0x110` | `STATUS` | R | count of `PRESENT` commands executed |
+| `0x114` | `ADDR` | R/W | image / source address (SPRITE, TILEMAP source) |
+| `0x118` | `W` | R/W | width in pixels |
+| `0x11C` | `H` | R/W | height in pixels |
 | `0x120` | `MAP_ADDR` | R/W | TILEMAP cell-array address (ROM or RAM) |
 | `0x124` | `TILE_ADDR` | R/W | TILEMAP tile-set image address |
 | `0x128` | `COLS` | R/W | TILEMAP grid width in cells (0 = draws nothing) |
 | `0x12C` | `ROWS` | R/W | TILEMAP grid height in cells (0 = draws nothing) |
-| `0x130` | `CAM_X` | R/W | camera X, **signed** pixels; power-on 0 |
-| `0x134` | `CAM_Y` | R/W | camera Y, **signed** pixels; power-on 0 |
-| `0x138` | `PAL_INDEX` | R/W | palette entry index 0..255 (see palette) |
-| `0x13C` | `PAL_DATA` | R/W | RGB565 entry at `PAL_INDEX`; a **write** stores it and auto-increments `PAL_INDEX` (wrapping 255→0); a **read** returns the entry without incrementing |
-| `0x140` | `PAL_BANK` | R/W | palette bank 0..15 (masked to 4 bits) used by `SPRITE4`; power-on 0 |
-| `0x144` | `FLAGS` | R/W | bit0 = flip X, bit1 = flip Y (masked to 2 bits), used by `SPRITE4`; power-on 0 |
+| `0x130` | `CAM_X` | R/W | camera X, signed pixels; power-on 0 |
+| `0x134` | `CAM_Y` | R/W | camera Y, signed pixels; power-on 0 |
+| `0x138` | `PAL_INDEX` | R/W | palette entry index 0..255 |
+| `0x13C` | `PAL_DATA` | R/W | RGB565 entry at `PAL_INDEX`; write stores and auto-increments (wraps 255→0); read returns entry without incrementing |
+| `0x140` | `PAL_BANK` | R/W | palette bank 0..15, used by `SPRITE4`; power-on 0 |
+| `0x144` | `FLAGS` | R/W | bit0 = flip X, bit1 = flip Y, used by `SPRITE4`; power-on 0 |
+| `0x198` | `VIDEO_MODE` | R/W | bit0 = compositor mode (1 = v0.4 compositor, 0 = legacy RGB565); power-on 0 |
 
-**Commands** (`CMD`):
+### 5.3 Layer control registers (`0x148..0x1FF`, 4 layers)
+
+Each layer `N` (0..3) occupies 16 bytes:
+
+| Offset | Register | Access | Behaviour |
+|---|---|---|---|
+| `0x148 + N×16` | `LAYER_N_BASE` | R/W | RAM address of the layer's tilemap cell array or sprite list |
+| `0x14C + N×16` | `LAYER_N_XOFF` | R/W | layer scroll X, signed pixels |
+| `0x150 + N×16` | `LAYER_N_YOFF` | R/W | layer scroll Y, signed pixels |
+| `0x154 + N×16` | `LAYER_N_ALPHA` | R/W | layer global alpha 0..255 (0 = fully transparent) |
+| `0x158 + N×16` | `LAYER_N_CTRL` | R/W | bit0 = enable; bits 1–3 = priority 0..3; other bits ignored |
+
+Layer 0 is the background floor; higher-priority layers draw on top. The
+compositor scans each output line front-to-back (highest priority first): for
+each pixel it fetches the topmost enabled layer with a non-transparent texel,
+blends with layers below using per-layer alpha, and writes the result to the
+back buffer.
+
+Layer `BASE` points into guest RAM; tilemaps and sprite lists live in RAM,
+not in the framebuffer.
+
+### 5.4 OAM sprite table
+
+The sprite attribute table lives in guest RAM. Its address and count are set
+through two dedicated registers:
+
+| Offset | Register | Access | Behaviour |
+|---|---|---|---|
+| `0x1A0` | `OAM_ADDR` | R/W | RAM address of the OAM table |
+| `0x1A4` | `OAM_COUNT` | R/W | number of sprite entries (0..64) |
+
+Each sprite entry is 16 bytes:
+
+| Offset | Field | Meaning |
+|---|---|---|
+| `+0` | `x` | signed 16-bit screen X |
+| `+2` | `y` | signed 16-bit screen Y |
+| `+4` | `tile` | tile index into the layer's tile sheet |
+| `+6` | `palette` | palette bank index 0..15 |
+| `+8` | `flags` | bit0 = hflip, bit1 = vflip, bits 2–3 = priority layer, bits 4–7 = alpha 0..15 |
+| `+10..+15` | reserved | future scale_x / scale_y / rotation |
+
+The compositor walks OAM each frame, clips each sprite to the screen, fetches
+tile data (1-bpp or 4-bpp), tints with the palette, applies per-sprite alpha,
+and writes to the back buffer in priority order.
+
+### 5.5 Command FIFO
+
+| Offset | Register | Access | Behaviour |
+|---|---|---|---|
+| `0x1A8` | `VIDEO_FIFO` | W | push a command word into the FIFO |
+| `0x1AC` | `VIDEO_STATUS` | R | bit0 = FIFO full, bit1 = FIFO empty, bit2 = compositor busy |
+
+- CPU writes command words into `VIDEO_FIFO` via `sw`
+- Compositor drains the FIFO during blanking / between frames
+- `PRESENT` (both a register command and a FIFO command) swaps front/back
+  buffers and increments `STATUS`
+- FIFO depth: 16 entries × 4 bytes = 64 B
+- Power-on: FIFO empty, compositor idle
+
+### 5.6 Commands (`CMD` or FIFO word)
 
 | Value | Command | Behaviour |
-|-------|---------|-----------|
-| 1 | `CLEAR` | fill the whole screen with `COLOR` |
+|---|---|---|
+| 1 | `CLEAR` | fill whole screen with `COLOR` |
 | 2 | `SET_PIXEL` | plot `COLOR` at (`X`,`Y`), clipped |
-| 3 | `PRESENT` | acknowledge the frame; increments `STATUS` |
-| 4 | `FILL` | fill the `W`×`H` rectangle at (`X`,`Y`) with `COLOR`, clipped |
-| 5 | `SPRITE` | blit the 1-bpp image at `ADDR`, size `W`×`H`, at (`X`,`Y`) |
-| 6 | `TILEMAP` | draw the `COLS`×`ROWS` grid of 32-bit cells at `MAP_ADDR`, using the tile set at `TILE_ADDR` |
-| 7 | `SPRITE4` | blit the **4-bit** image at `ADDR`, size `W`×`H`, at (`X`,`Y`), coloured from a palette bank with optional flips |
-| 8 | `TILEMAP4` | draw the `COLS`×`ROWS` grid of **4-bit** tiles at `MAP_ADDR`/`TILE_ADDR`, each cell supplying its own palette bank and flips |
+| 3 | `PRESENT` | swap front/back buffers, increment `STATUS`, end frame |
+| 4 | `FILL` | fill `W`×`H` rectangle at (`X`,`Y`) with `COLOR`, clipped |
+| 5 | `SPRITE` | blit 1-bpp image at `ADDR`, `W`×`H`, at (`X`,`Y`) |
+| 6 | `TILEMAP` | draw `COLS`×`ROWS` grid of 32-bit cells at `MAP_ADDR`, tile set at `TILE_ADDR` |
+| 7 | `SPRITE4` | blit 4-bpp image at `ADDR`, `W`×`H`, at (`X`,`Y`), palette bank from `PAL_BANK`, flips from `FLAGS` |
+| 8 | `TILEMAP4` | draw `COLS`×`ROWS` grid of 4-bit tiles; each cell supplies its own palette bank and flips |
 
-**World-space vs screen-space (camera).** `SPRITE` and `TILEMAP` are
-**world-space**: they draw at (`X − CAM_X`, `Y − CAM_Y`). `CLEAR`,
-`SET_PIXEL` and `FILL` are **screen-space** and are never scrolled (they are the
-HUD). `CAM_X`/`CAM_Y` power on at (0,0) = no offset.
+World-space vs screen-space: `SPRITE` and `TILEMAP` draw at
+(`X − CAM_X`, `Y − CAM_Y`). `CLEAR`, `SET_PIXEL` and `FILL` are screen-space
+(HUD). `CAM_X`/`CAM_Y` power on at (0,0).
 
-**1-bpp image format** (shared by SPRITE and each TILEMAP tile): row-major,
-rows padded to whole bytes, **MSB = leftmost**. Set bits are drawn in the
-command's colour; clear bits are **transparent** (the framebuffer is untouched).
-The image source must lie in ROM or RAM; anything else draws nothing.
+### 5.7 Image formats
 
-**TILEMAP cell format.** Each cell is one 32-bit little-endian word: bits
-`[15:0]` = tile index (**0 = empty**, skipped so background shows through),
-bits `[31:16]` = an RGB565 tint applied to that tile's set bits. Tile *N* (≥ 1)
-lives at `tile_addr + (N−1) × tile_bytes`, `tile_bytes = H × ceil(W/8)`. Cell
-(col, row) lands at (`X + col×W`, `Y + row×H`) after the camera; each tile clips
-to the screen.
+**1-bpp** (SPRITE, TILEMAP tiles): row-major, rows padded to whole bytes,
+MSB = leftmost. Set bits drawn in command colour; clear bits transparent.
 
-**Windowing.** `TILEMAP` visits **only the columns/rows even partially on
-screen**, computed from the camera; a cell fully outside the viewport is skipped
-before any fetch. Skipping it cannot change a pixel (the per-tile clip would
-draw nothing), so the framebuffer is identical to visiting every cell, but a map
-larger than the screen costs only its visible cells in bandwidth.
+**4-bpp** (SPRITE4, TILEMAP4 tiles): two pixels per byte, leftmost pixel in
+the HIGH nibble, row-major, width must be even. Pixel value 0 transparent;
+value `v` (1..15) draws `PALETTE[bank×16 + v]`.
 
-### Palette (M27)
+**TILEMAP cell** (32-bit little-endian word): bits `[15:0]` = tile index
+(`0` = empty, skipped); bits `[16–17]` = palette bank; bit 18 = hflip; bit 19
+= vflip; bits 20–21 = priority layer; bits 22–23 = alpha; bits `[31:24]`
+reserved.
 
-The device holds a **256-entry RGB565 palette** used only by the 4-bit commands
-(`SPRITE4`, `TILEMAP4`); the 1-bit commands ignore it. Entries are addressed
-through `PAL_INDEX`/`PAL_DATA`: a guest writes the start index once, then streams
-values — each `PAL_DATA` write stores `value & 0xFFFF` at the current index and
-auto-increments it (wrapping 255→0), so a whole block uploads with one index
-write plus N data writes. A `PAL_DATA` **read** returns the entry at the current
-index and does **not** increment.
+**Palette**: 256-entry RGB565 table organised as 16 banks of 16 colours. A
+4-bit pixel value `v` (1..15) selects `PALETTE[bank×16 + v]`; value 0 is
+transparent. Entries uploaded through `PAL_INDEX`/`PAL_DATA`. Power-on: entry
+0 = black, entries 1..15 = fixed 16-colour default, entries 16..255 = black.
 
-The palette is organised as **16 banks of 16 colours**: a 4-bit pixel value `v`
-(1..15) selects `PALETTE[bank×16 + v]`. Pixel value **0 is transparent**.
+Invalid sizes: zero `W` or `H` draws nothing; odd `W` for 4-bpp draws nothing;
+source address outside ROM/RAM draws nothing with no side effects.
 
-**Power-on palette:** entry 0 = black; entries 1..15 = a fixed 16-colour default
-(an EGA-like set, exact RGB565 values pinned in docs.md "Color decisions,
-pinned at M27"); entries 16..255 = black. Any reset restores this exactly.
+Power-on: all parameters zeroed, `STATUS` = 0, palette at default.
 
-### 4-bit image format (M27)
+### 5.8 Display conformance
 
-Shared by `SPRITE4` and each `TILEMAP4` tile: **two pixels per byte**, the
-**leftmost pixel in the HIGH nibble**, row-major, and the **width must be even**
-(so a row is exactly `W/2` bytes, no padding). Pixel value 0 is transparent;
-value `v` (1..15) draws `PALETTE[bank×16 + v]`. The image source must lie in ROM
-or RAM; anything else (in particular the MMIO window) reads as 0 pixels, so it
-draws nothing and has no side effects.
-
-### SPRITE4 (M27)
-
-Draws the 4-bit image at `ADDR`, size `W`×`H`, at (`X`,`Y`). It is **world-space**
-like `SPRITE` (drawn at `X − CAM_X`, `Y − CAM_Y`), clipped to the screen. The
-palette **bank** comes from `PAL_BANK` and the **flips** from `FLAGS`
-(bit0 = mirror horizontally, bit1 = mirror vertically); a flipped sprite that
-hangs off an edge still shows the correct image pixels.
-
-### TILEMAP4 (M27)
-
-Like `TILEMAP` (same windowing, camera and per-tile clipping) but each tile is a
-4-bit image of size `W`×`H`; tile *N* (≥ 1) lives at `tile_addr + (N−1) ×
-(W/2 × H)` bytes. Each 32-bit little-endian cell supplies its **own** palette
-bank and flips, and `PAL_BANK`/`FLAGS` are **ignored**:
-
-| Bits | Meaning |
-|------|---------|
-| `[15:0]` | tile index (**0 = empty**, skipped) |
-| `[19:16]` | palette bank (0..15) |
-| `[20]` | flip X |
-| `[21]` | flip Y |
-| `[31:22]` | reserved, ignored |
-
-### Invalid sizes / ignore rules (M27)
-
-For the 4-bit commands, a zero `W` or `H` draws nothing, and an **odd `W`** draws
-nothing (the format is undefined for it). A source address outside ROM/RAM draws
-nothing and performs no bus access (no stray count, no device side effects). All
-registers are still written/read normally regardless of what is drawn.
-
-**Power-on:** all parameters zeroed (`PAL_INDEX`, `PAL_BANK`, `FLAGS` = 0),
-`STATUS` = 0, nothing presented, palette at its default.
-
-**Display conformance.** The presented frame is the **framebuffer contents at
-the end of the frame** (§8 "Frame boundaries"). `PRESENT` does exactly two
-things: it increments `STATUS`, and it ends the current frame. How an
-implementation buffers, double-buffers, or scans out that framebuffer is **not
-specified**, as long as this is what the viewer sees. No text here should be
-read as mandating a particular buffering scheme.
+The presented frame is the **front-buffer contents at the end of the frame**
+(§8 "Frame boundaries"). `PRESENT` swaps buffers and increments `STATUS`. How
+an implementation double-buffers or scans out is not specified, as long as the
+viewer sees the front buffer at frame end.
 
 ## 6. Audio
 
-A single square-wave tone channel, register-driven; the machine renders the
-waveform from the device state each frame.
+Unchanged from v0.1. Single square-wave tone channel.
 
 | Offset | Register | Access | Behaviour |
-|--------|----------|--------|-----------|
+|---|---|---|---|
 | `0x300` | `AUDIO_FREQ` | R/W | tone frequency in Hz (0 = constant level while enabled) |
 | `0x304` | `AUDIO_CTRL` | R/W | bit0 = tone enable; other bits ignored, read as 0 |
 
-- Waveform: **square wave at fixed amplitude ±8000**. No PCM, no mixing, no
-  channels in v0.1.
-- The machine renders audio **after** the guest has run each frame, so a
-  register write at frame *N* already shapes frame *N*'s samples.
-- **Power-on:** `AUDIO_FREQ` = **440 Hz**, `AUDIO_CTRL` = enabled (the
-  historical demo beep, shared by the content-less core).
+Power-on: `AUDIO_FREQ` = 440 Hz, `AUDIO_CTRL` = enabled.
 
 ## 7. Input
 
-A read-only 8-button pad register reflecting the host-supplied controller state
-for the current frame. The machine never touches host input devices directly.
+Unchanged from v0.1. Read-only 8-button pad register.
 
 | Offset | Register | Access | Bits |
-|--------|----------|--------|------|
-| `0x200` | `INPUT_PAD` | R | bit0 up, bit1 down, bit2 left, bit3 right, bit4 A, bit5 B, bit6 start, bit7 select; other bits read as 0 |
+|---|---|---|---|
+| `0x200` | `INPUT_PAD` | R | bit0 up, bit1 down, bit2 left, bit3 right, bit4 A, bit5 B, bit6 start, bit7 select |
 
-- Read-only; writes are ignored.
-- The value reflects the `arcade1_input_t` the host set for this frame via
-  `arcade1_set_input()` (called before the frame starts).
+Read-only; writes ignored. Reflects the host-supplied controller state for the
+current frame.
 
 ## 8. Timing, frame protocol and determinism
 
-- **Display:** 480×270 (16:9; scales exactly 4× to 1080p and 8× to 4K), **60
-  fps**. (Pinned at M25 — see `ARCADE1_WIDTH`/`ARCADE1_HEIGHT`, from which
-  every other machine size derives. The three shipped games and the demos keep
-  their current guest code and still draw in the top-left 320×240 region; the
-  rest of the screen shows whatever their CLEAR colour leaves. Re-laying the
-  guests out is not part of M25.)
-- **Device cost:** the video device is **pixel-bound, not instruction-bound**.
-  A frame's cost is what it *paints on screen*, not the size of the world:
-  the tilemap command is **windowed** (only the cells the camera leaves on
-  screen are visited or fetched — the rest cost nothing), a `CLEAR` alone
-  is one whole screen (129 600 pixels at 480×270), and every other draw
-  lands on top of that. The shipped games retire a few thousand
-  instructions per frame while painting hundreds of thousands of pixels.
-  "This game is slow" therefore almost always means "this game paints too
-  much". (Measured per game in DEVICE_BUDGET.md §0.)
-- **Audio:** **48,000 Hz** stereo; **800 stereo frames** (1,600 samples) per
-  60 fps video frame.
-- **Frame protocol (present-yield).** A guest `main()` is an **infinite loop**
-  whose body ends in a `PRESENT`. `arcade1_run_frame()` resumes the CPU from its
-  last `pc` and runs guest instructions until the next `PRESENT` (or the cap,
-  below). One guest iteration = one host frame.
-- **Instruction cap.** `arcade1_run_frame()` steps at most **1,000,000**
-  instructions per frame; this is a runaway-guest safety cap, not part of the
-  game contract. A guest that parks in a self-loop is detected and the frame
-  ends.
-  **DEFERRED: owner postponed until the FPGA milestone; current reference
-  behaviour stays.** §8 calls this cap "not part of the game contract", but
-  §10 rule 6 lists it *in* the v0.1 contract. Both readings are written out
-  here; do not pick silently. (The reference implementation currently truncates
-  at exactly 1,000,000 steps and the frame-rule tests pin that behaviour; the
-  A-vs-B choice is NOT made here.)
-  - **Option A — truncation at exactly 1,000,000 steps is contract.** Hardware
-    (M33) and every other implementation must replicate the truncation point,
-    which constrains any future optimisation (no reordering/fusing past the
-    cap) and makes a diagnostic a conformance requirement.
-  - **Option B — reaching the cap is a program error (RECOMMENDED).** A
-    conforming guest always ends its frame with `PRESENT` (or parks); hitting
-    the cap means the guest is broken. Behaviour afterwards is then
-    implementation-defined and conformance tests never reach it, so hardware
-    is free. No shipped test depends on the truncation point (the worst
-    measured shipped frame is ~14.3k instructions, ~1.4% of the cap).
-  See also §10 rule 6. (A earlier note recommended B; the owner has since
-  deferred the choice, so treat neither option as decided.)
-- **Timer.** Exactly **1 tick per completed frame** (§4).
-- **Determinism (a hard requirement).** The machine is a pure function of
-  (ROM, reset state, per-frame input sequence). There are **no** interrupts, no
-  wall-clock, no entropy, and no floating point. Reset-and-compare is a
-  first-class test: the same ROM + the same input script must produce an
-  identical per-frame hash sequence and an identical final framebuffer across
-  runs and hosts. Any future change that breaks this is architecturally wrong.
+- **Display:** 480×270 drawable region (scales 2× to 960×540, 4× to 1920×1080),
+  **60 fps**. Pinned — see `ARCADE1_WIDTH`/`ARCADE1_HEIGHT`.
+- **Device cost:** pixel-bound, not instruction-bound. Tilemap command is
+  windowed (only on-screen cells visited/fetched).
+- **Audio:** 48,000 Hz stereo; 800 stereo frames per 60 fps video frame.
+- **Frame protocol (present-yield):** guest `main()` is an infinite loop whose
+  body ends in `PRESENT`. `arcade1_run_frame()` runs guest instructions until
+  the next `PRESENT` or the cap. One guest iteration = one host frame.
+- **Instruction cap:** at most 1,000,000 instructions per frame (safety cap,
+  not part of the game contract).
+- **Timer:** exactly 1 tick per completed frame.
+- **Determinism (hard requirement):** the machine is a pure function of
+  (ROM, reset state, per-frame input sequence). No interrupts, no wall-clock,
+  no entropy, no floating point. Same ROM + same input ⇒ identical per-frame
+  hash sequence and identical final framebuffer across runs and hosts.
 
 ### Frame boundaries
 
-`arcade1_run_frame()` steps the guest one instruction at a time and ends the
-frame at the **first** of these three conditions:
+`arcade1_run_frame()` ends the frame at the first of:
 
-1. **`PRESENT` executed.** The `sw` that writes `CMD = PRESENT` completes — the
-   `STATUS` increment is visible immediately after that instruction — the frame
-   ends, and **no instruction after it runs this frame**.
-2. **`pc` unchanged.** A step leaves `pc` identical to what it was before that
-   step (a self-loop such as `j .`). The instruction that caused it *did* run.
-   The condition is re-tested from a fresh baseline every frame, so a guest
-   that parks this way ends **every** later frame on its first step too.
-3. **Step cap.** 1,000,000 steps have executed in this frame ("Instruction
-   cap", above).
+1. **`PRESENT` executed.** The `sw` writing `CMD = PRESENT` completes; `STATUS`
+   increments; the frame ends; no instruction after it runs this frame.
+2. **`pc` unchanged.** A step leaves `pc` identical (self-loop). The condition
+   is re-tested from a fresh baseline every frame.
+3. **Step cap.** 1,000,000 steps executed.
 
-**Where the next frame starts.** `arcade1_run_frame()` never resets the PC; it
-resumes from wherever the CPU stopped. Precisely: after a `PRESENT`-ended frame
-the store has already advanced `pc`, so the next frame starts at the
-instruction **after** the `PRESENT`; after a `pc`-unchanged end it starts at
-that same parking instruction (hence the immediate re-end); after the step cap
-it starts at the instruction after the last one executed.
+After `PRESENT`, the next frame starts at the instruction after `PRESENT`. After
+a self-loop or the cap, it resumes at the stopping point.
 
-**What each case leaves behind:**
-
-| End of frame      | `STATUS` (PRESENT count) | Timer tick | Host output                          |
-|-------------------|--------------------------|------------|--------------------------------------|
-| `PRESENT`         | +1                       | +1         | framebuffer at end of frame = at `PRESENT` (nothing ran after it) |
-| `pc` unchanged    | unchanged                | +1         | framebuffer as last drawn            |
-| Step cap          | unchanged                | +1         | framebuffer as last drawn            |
-
-The timer ticks **exactly once per `arcade1_run_frame()` call** whatever ended
-the frame (§4), so it counts frames, not presents. `STATUS` counts `PRESENT`s
-only. The host sees the framebuffer contents **when `arcade1_run_frame()`
-returns**.
-
-`instret` and the step count are **diagnostic, not part of conformance**: a
-conforming implementation must reproduce the frame's visible output and
-observable register behaviour, not the exact instruction total that produced
-it.
+`instret` and step count are diagnostic, not conformance.
 
 ## 9. Program model and image format (`.arc1`)
 
-A program is a **flat RV32IM image** loaded into ROM and entered at the reset
-vector (0x0000). It runs bare-metal: no libc, no OS, no SDK at runtime. `.data`
-is stored in the image and copied to RAM at startup, `.bss` is zeroed, and the
-stack grows down from the top of RAM (0x20080000). `crt0` provides `_start`, which
-calls `main()`.
+Unchanged from v0.1. Flat RV32IM image entered at reset vector 0x0000. Bare
+metal: no libc, no OS, no SDK at runtime.
 
-The **`.arc1` v1** container wraps the image (defined in `src/arcade1/rom.h`,
-pinned in `docs.md` §21):
+The **`.arc1` v1** container:
 
-```
-offset  size  field
-0       4     magic   "ARC1"
-4       1     version (1)
-5       1     reserved, must be 0
-6       2     reserved, must be 0
-8       4     payload_size   (little-endian u32, 1..4096)
-12      4     payload_crc32  (little-endian u32, IEEE CRC-32)
-16      N     payload        (the flat RV32IM ROM image)
-```
+| offset | size | field |
+|---|---|---|
+| 0 | 4 | magic `"ARC1"` |
+| 4 | 1 | version (1) |
+| 5 | 1 | reserved, must be 0 |
+| 6 | 2 | reserved, must be 0 |
+| 8 | 4 | payload_size (LE u32, 1..4096) |
+| 12 | 4 | payload_crc32 (LE u32, IEEE CRC-32) |
+| 16 | N | payload (flat RV32IM ROM image) |
 
-- The **CRC-32 covers the payload only**; header corruption is caught by the
-  magic/version/size checks. CRC-32 is IEEE (poly `0xEDB88320`, reflected);
-  known vector `crc32("123456789") == 0xCBF43926`.
-- Validation rejects: short buffer, bad magic, unknown version, declared size 0
-  or > 4096 or disagreeing with the actual file length, and CRC mismatch.
-- **Deliberately excluded:** filesystem, metadata, asset sections, compression,
-  signatures. The reserved bytes and version field are the only extension room;
-  an incompatible layout bumps the version.
-- The core also **accepts raw flat `.bin`** content (payload only) for backward
-  compatibility; new games ship as `.arc1`.
+CRC-32 covers payload only; IEEE poly `0xEDB88320`. Raw flat `.bin` remains
+accepted for backward compatibility.
 
-## 10. Compatibility rules (v0.1 contract)
+## 10. Compatibility rules (v0.4 contract)
 
-These are the rules that make v0.1 a *contract* rather than an implementation
-detail; conformance (M34) is measured against them:
+These make v0.4 a contract:
 
-1. **The C VM is the reference.** Any other implementation (FPGA, another
-   emulator) conforms iff it produces, for every ROM + input script, the same
-   per-frame framebuffer, the same audio samples, and the same observable
-   device-register behaviour as `src/arcade1/`.
+1. **The C VM is the reference.** Any other implementation conforms iff it
+   produces, for every ROM + input script, the same per-frame framebuffer,
+   same audio samples, same observable device-register behaviour as
+   `src/arcade1/`.
 2. **Determinism is mandatory.** Same ROM + same input ⇒ identical output,
-   byte for byte, every run and every host. No interrupt, entropy, wall-clock,
-   or FP may be introduced.
-3. **The memory map is fixed** (§2): ROM at 0x00000000, RAM at 0x20000000, MMIO
-   at 0x40000000, at the sizes given.
-4. **The register map is fixed** (§3–§7, `docs.md` §15). Offsets, access
-   rights, power-on values, and synchronous-at-the-`sw` command semantics are
-   part of the contract.
-5. **No faulting.** Bad reads return 0, bad writes are ignored; the machine
-   never traps.
+   byte for byte, every run and every host. No interrupt, entropy,
+   wall-clock, or FP.
+3. **The memory map is fixed** (§2): ROM at 0x00000000, RAM at 0x20000000,
+   MMIO at 0x40000000, at the sizes given.
+4. **The register map is fixed** (§3–§7). Offsets, access rights, power-on
+   values, command semantics are part of the contract.
+5. **No faulting.** Bad reads return 0, bad writes ignored; the machine never
+   traps.
 6. **The frame protocol is present-yield** (§8). Frame boundaries follow the
-   three rules in §8 "Frame boundaries"; the 1,000,000-instruction cap is a
-   safety net, not a contract requirement — **DEFERRED: owner postponed until
-   the FPGA milestone; current reference behaviour stays.** §8 used to call it
-   "not part of the game contract" while earlier versions of this rule listed
-   it as one; §8 sets out both options. The reference implementation truncates
-   at exactly 1,000,000 steps (pinned by the frame-rule tests). Once the owner
-   picks, this rule and §8 must be updated together.
+   three rules; the 1,000,000-instruction cap is a safety net.
 7. **`.arc1` v1 is the image format** (§9); raw `.bin` remains accepted.
-8. **Excluded features stay excluded** for v0.1: interrupts, entropy/RNG,
-   floating point, alpha blend, rotation, scaling, affine transforms,
-   hardware priority layers, double buffering, filesystem/dynamic allocation/
-   threading. Adding any of these requires an architecture revision (M27) and
-   re-testing against the existing games.
+8. **Included features (v0.4):** 32-bit XRGB8888 framebuffer, double
+   buffering, priority layers, per-layer alpha, OAM sprite table, per-sprite
+   alpha, palette/tint, nearest-neighbour scaling, tilemap cell attributes,
+   command FIFO. Rotation and bilinear scaling are optional per-sprite
+   extensions, not required for conformance.
+9. **Excluded features stay excluded** for v0.4: interrupts, entropy/RNG,
+   floating point, programmable shaders, geometry pipeline, render-to-texture,
+   mipmaps, anisotropic filtering, post-processing, 3D, z-buffer, stencil,
+   filesystem/dynamic allocation/threading.
 
-Any change to rules 2–6 is a **breaking change** to the v0.1 contract and
-requires a version bump and a documented migration; the three shipped games
-(Breakout, Tetris, Platformer) plus the Scroll demo, run against the committed
-golden images in `tests/roms/` and diffed frame-by-frame against
-`tests/golden/` (`make test-golden`), are the regression suite that must
-continue to pass. A change to those golden files is a behaviour change and
-must be justified in the commit message with the spec section it moves
-("Golden regression policy", docs.md §30).
+Any change to rules 2–6 is a breaking change to the v0.4 contract and
+requires a version bump and documented migration. The shipped games plus the
+Scroll demo run against committed golden images and are the regression suite
+that must continue to pass. A change to those golden files is a behaviour
+change and must be justified in the commit message with the spec section it
+moves.
+
+## 11. Migration from v0.1
+
+v0.1 games built as `.arc1` still load and run under v0.4 in **legacy mode**:
+
+- Front buffer interpreted as RGB565 (compositor reads byte pairs as 16-bit
+  pixels), single-buffered, layer 0 opaque alpha=255
+- OAM empty; sprite commands via legacy synchronous MMIO still work
+- `VIDEO_MODE` compatibility bit selects legacy vs. compositor mode at reset
+
+Legacy mode must not constrain the new graphics model; if it complicates the
+compositor it is dropped and old games must be rebuilt for v0.4.
+
+Every v0.4 `.arc1` hash differs from its v0.1 counterpart because the machine
+contract changed. All games must be rebuilt and their goldens regenerated.

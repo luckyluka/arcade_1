@@ -46,6 +46,62 @@ static inline void arcade1_pal(int i,unsigned rgb){ GFX_REG_PAL_INDEX=i; GFX_REG
 static inline void arcade1_cam(int x,int y){ GFX_REG_CAM_X=x; GFX_REG_CAM_Y=y; }
 static inline void arcade1_flags(unsigned f){ GFX_REG_FLAGS=f; }
 
+/* --- v0.4 compositor mode -------------------------------------------------- */
+
+/* Switch the video device to v0.4 compositor mode (bit0 of VIDEO_MODE).
+ * In legacy mode (bit0 = 0) the device behaves as v0.1: RGB565 framebuffer,
+ * single-buffered, layer 0 opaque. Call once at startup before any drawing. */
+static inline void arcade1_compositor_mode(int on)
+{
+    GFX_REG_VIDEO_MODE = on ? GFX_MODE_COMPOSITOR : 0u;
+}
+
+/* Configure layer `n` (0..3): base address of its tilemap cell array / sprite
+ * list in guest RAM, scroll offset (signed pixels), global alpha 0..255, and
+ * control (bit0 enable, bits1-3 priority). Power-on: layer 0 enabled,
+ * alpha 255, priority 0; layers 1-3 disabled. */
+static inline void arcade1_layer_config(int n, const void *base, int xoff,
+                                        int yoff, unsigned int alpha,
+                                        unsigned int ctrl)
+{
+    GFX_REG_LAYER_BASE(n)  = (unsigned int)base;
+    GFX_REG_LAYER_XOFF(n)  = (unsigned int)xoff;
+    GFX_REG_LAYER_YOFF(n)  = (unsigned int)yoff;
+    GFX_REG_LAYER_ALPHA(n) = alpha & 0xFFu;
+    GFX_REG_LAYER_CTRL(n)  = ctrl;
+}
+
+/* Enable or disable layer `n`. */
+static inline void arcade1_layer_enable(int n, int enable)
+{
+    GFX_REG_LAYER_CTRL(n) = enable ? 1u : 0u;
+}
+
+/* Set the OAM (sprite attribute table) address in guest RAM and entry count
+ * (0..64). The compositor walks this table each frame. */
+static inline void arcade1_oam_config(const void *oam_addr, int count)
+{
+    GFX_REG_OAM_ADDR  = (unsigned int)oam_addr;
+    GFX_REG_OAM_COUNT = (unsigned int)(count & 0x3Fu);
+}
+
+/* Sprite entry flags bit positions (stored at OAM entry +8): bit0 hflip,
+ * bit1 vflip, bits 2-3 priority layer, bits 4-7 per-sprite alpha 0..15. */
+#define ARCADE1_OAM_HFLIP  0x1u
+#define ARCADE1_OAM_VFLIP  0x2u
+#define ARCADE1_OAM_LAYER_SHIFT 2
+#define ARCADE1_OAM_ALPHA_SHIFT 4
+
+static inline unsigned arcade1_oam_flags(int hflip, int vflip, int layer,
+                                         int alpha)
+{
+    return ((hflip ? ARCADE1_OAM_HFLIP : 0u) |
+            (vflip ? ARCADE1_OAM_VFLIP : 0u) |
+            ((unsigned int)(layer & 3) << ARCADE1_OAM_LAYER_SHIFT) |
+            ((unsigned int)(alpha & 0xF) << ARCADE1_OAM_ALPHA_SHIFT));
+}
+
+
 /* --- Drawing helpers -------------------------------------------------------
  * Thin wrappers over the gfx.h commands — they only name the parameters and
  * issue the registers + command, adding no behaviour of their own. The full
