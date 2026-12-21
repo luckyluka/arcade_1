@@ -43,6 +43,22 @@ PACK = [
     ("ships", "ship_bulwark", 302, 40, True, "heavy",
      "top-down view, heavy armored twin-fuselage assault gunship, nose pointing up, symmetrical, olive and amber metallic hull, isolated on a solid magenta background"),
 
+    # Ground structure parts (top-down, crisp silhouettes for GST roles)
+    ("ground", "runway", 501, 8, True, "rect",
+     "top-down view, concrete airfield runway strip, long horizontal, dashed white centre line, yellow edge markings, crisp pixel-friendly shading, isolated on a solid magenta background"),
+    ("ground", "parked", 502, 14, True, "turret",
+     "top-down view, parked sci-fi fighter on tarmac, small delta-wing ship, dark grey hull, cockpit glass, isolated on a solid magenta background"),
+    ("ground", "flank", 503, 22, True, "turret",
+     "top-down view, military flank turret emplacement, dark steel base, twin barrels pointing up, crisp shading, isolated on a solid magenta background"),
+    ("ground", "core", 504, 30, True, "circle",
+     "top-down view, glowing bridge core reactor, circular energy core, crimson and obsidian, pulsing light, crisp shading, isolated on a solid magenta background"),
+    ("ground", "radar", 505, 24, True, "circle",
+     "top-down view, military radar dish installation on concrete pad, rotating dish, crisp shading, isolated on a solid magenta background"),
+    ("ground", "bunker", 506, 20, True, "rect",
+     "top-down view, hardened concrete bunker, sloped roof, hazard stripes, dark steel, crisp shading, isolated on a solid magenta background"),
+    ("ground", "convoy", 507, 16, True, "rect",
+     "top-down view, armored military convoy car, boxy hull, dark olive and gunmetal, small turret on roof, crisp shading, isolated on a solid magenta background"),
+
     # Terrain tiles (32x32 tileable, no magenta key / no outline)
     ("terrain", "tile_farm", 401, 32, False, "tile",
      "top-down seamless aerial terrain texture, patchwork green and golden farmland fields with dirt roads, flat orthographic view, crisp pixel-friendly detail"),

@@ -662,8 +662,8 @@ static void init_world(void)
     gfx_pal_upload(0 * 16, player_palette, 16);
     gfx_pal_upload(1 * 16, foe_a_palette, 16);
     gfx_pal_upload(2 * 16, foe_b_palette, 16);
-    gfx_pal_upload(3 * 16, bolt_palette, 16);
-    gfx_pal_upload(4 * 16, needle_palette, 16);
+    gfx_pal_upload(3 * 16, bank_3_palette, 16);
+    gfx_pal_upload(4 * 16, bank_4_palette, 16);
     gfx_pal_upload(5 * 16, boom_s_palette, 16);
     gfx_pal_upload(6 * 16, boom_b_palette, 16);
     gfx_pal_upload(7 * 16, sentry_palette, 16);
@@ -1384,27 +1384,22 @@ static void gstructs_draw(void)
                 break;
             }
             case GP_PARKED:
-                arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_go[1]);
-                arcade1_rect(pt->x + 4, pt->y + 4, pt->w - 8, pt->h - 8, c_go[0]);
+                asset_sprite4(&parked_frames[0], pt->x, pt->y, 0);
                 break;
             case GP_FLANK:
-                arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_go[0]);
-                arcade1_rect(pt->x + 4, pt->y + 4, pt->w - 8, pt->h - 8, c_go[1]);
+                asset_sprite4(&flank_frames[0], pt->x, pt->y, 0);
                 break;
             case GP_CORE:
-                arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_warn);
+                asset_sprite4(&core_frames[0], pt->x, pt->y, 0);
                 break;
             case GP_RADAR:
-                arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_go[1]);
-                arcade1_rect(pt->x + 6, pt->y + 6, pt->w - 12, pt->h - 12, c_score);
+                asset_sprite4(&radar_dish_frames[0], pt->x, pt->y, 0);
                 break;
             case GP_BUNKER:
-                arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_go[2]);
-                arcade1_rect(pt->x + 4, pt->y + 4, pt->w - 8, pt->h / 2 - 2, c_go[3]);
+                asset_sprite4(&bunker_frames[0], pt->x, pt->y, 0);
                 break;
             case GP_CAR:
-                arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_go[0]);
-                arcade1_rect(pt->x + 4, pt->y + 4, pt->w - 8, pt->h - 8, c_go[1]);
+                asset_sprite4(&convoy_frames[0], pt->x, pt->y, 0);
                 break;
             }
         }

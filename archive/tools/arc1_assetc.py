@@ -1185,23 +1185,32 @@ def _expand565(v):
 
 
 def check_banks(palettes, autos):
-    """Every emitted palette needs its own device bank (a collision would
-    silently overwrite entries at upload time)."""
-    owner = {}
+    """Allow multiple palettes to share a device bank (e.g. bolt+needle on
+    bank 3, all ground parts on bank 4). Combined unique colors must fit in
+    16 slots (index 0 = transparent key, colors[1..15] drawable)."""
+    bank_members = {}
     for name, pal in sorted(palettes.items()):
         b = pal["bank"]
-        if b in owner:
-            fail_asset(name, 'bank %d is already used by "%s" — give each '
-                             "palette its own bank" % (b, owner[b]))
-        else:
-            owner[b] = name
+        bank_members.setdefault(b, []).append((name, pal))
     for name, pal in sorted(autos.items()):
         b = pal["bank"]
-        if b in owner:
-            fail_asset(name, 'bank %d is already used by "%s" — give each '
-                             "palette its own bank" % (b, owner[b]))
-        else:
-            owner[b] = name
+        bank_members.setdefault(b, []).append((name, pal))
+
+    for b, members in sorted(bank_members.items()):
+        if len(members) == 1:
+            continue
+        key = members[0][1]["entries"][0]
+        seen = {key}
+        ncolors = 1
+        for _, pal in members:
+            for e in pal["entries"]:
+                if e != key and e not in seen:
+                    seen.add(e)
+                    ncolors += 1
+        if ncolors > 16:
+            names = [m[0] for m in members]
+            fail_asset(names[0], 'bank %d shared by %s: %d unique colors '
+                         'exceed 16 slots' % (b, ", ".join(names), ncolors))
 
 
 def emit_header(sprites, anims, maps, palettes, out_path):
@@ -1324,11 +1333,32 @@ def emit_header(sprites, anims, maps, palettes, out_path):
             text += ("static const map_ref %s_map = { %s_solid, %s_SOLID_COLS, "
                      "%s_SOLID_ROWS };\n\n" % (name, name, macro, macro))
 
+    # Group palettes by bank; merge shared banks into one emitted array
+    bank_pals = {}
     for name in sorted(palettes):
         p = palettes[name]
-        text += "static const unsigned short %s_palette[16] = {\n" % name
-        text += "    " + ", ".join("0x%04x" % v for v in p["entries"]) + ",\n"
-        text += "};\n\n"
+        bank_pals.setdefault(p["bank"], []).append((name, p))
+
+    for b, members in sorted(bank_pals.items()):
+        if len(members) == 1:
+            name, p = members[0]
+            text += "static const unsigned short %s_palette[16] = {\n" % name
+            text += "    " + ", ".join("0x%04x" % v for v in p["entries"]) + ",\n"
+            text += "};\n\n"
+        else:
+            # Merge unique non-key colors from all palettes sharing this bank
+            key = members[0][1]["entries"][0]
+            merged = [key]
+            seen = {key}
+            for _, p in members:
+                for e in p["entries"]:
+                    if e != key and e not in seen:
+                        seen.add(e)
+                        merged.append(e)
+            merged += [0] * (16 - len(merged))
+            text += "static const unsigned short bank_%d_palette[16] = {\n" % b
+            text += "    " + ", ".join("0x%04x" % v for v in merged) + ",\n"
+            text += "};\n\n"
 
     try:
         os.makedirs(os.path.dirname(out_path) or ".", exist_ok=True)

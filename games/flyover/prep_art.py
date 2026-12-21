@@ -62,6 +62,15 @@ SPRITES = [
     ("orb_p",  "spritegen/out/fx/projectiles/orb_green_strip.png", 4, 16, "bolt"),
     ("orb_s",  "spritegen/out/fx/projectiles/orb_cyan_strip.png", 4, 16, "bolt"),
     ("orb_b",  "spritegen/out/fx/projectiles/orb_orange_strip.png", 4, 16, "bolt"),
+    # ground structure parts (GST roles) — spritegen/flyover_pack.py output.
+    # All share bank 4 (freed by merging needle into bank 3).
+    ("runway",   "spritegen/out/flyover_pack/ground/runway.png",   1, 8,  "gpart"),
+    ("parked",   "spritegen/out/flyover_pack/ground/parked.png",   1, 14, "gpart"),
+    ("flank",    "spritegen/out/flyover_pack/ground/flank.png",    1, 22, "gpart"),
+    ("core",     "spritegen/out/flyover_pack/ground/core.png",     1, 30, "gpart"),
+    ("radar_dish","spritegen/out/flyover_pack/ground/radar_dish.png",1, 24, "gpart"),
+    ("bunker",   "spritegen/out/flyover_pack/ground/bunker.png",   1, 20, "gpart"),
+    ("convoy",   "spritegen/out/flyover_pack/ground/convoy.png",   1, 16, "gpart"),
     # card 11.3: the boss (the widest unused cutout, 126x128 natural ->
     # 94x96) and the forest canopy (a disc cut from forest_00, see
     # make_tree_frame). The tree is not a ship: kind "tree" means no
@@ -70,13 +79,21 @@ SPRITES = [
     ("tree",   "spritegen/out/terrain/forest_00.png", 1, 40, "tree"),
 ]
 
-# 16 banks total: 0..13 from cards 11.1/11.2, 14..15 from card 11.3 --
-# the last two free banks, so cards 11.4/11.5 add no art.
-BANKS = {"player": 0, "foe_a": 1, "foe_b": 2, "bolt": 3,
-         "needle": 4, "boom_s": 5, "boom_b": 6,
+# 16 banks total. Bank 3 is shared by bolt+needle (projectiles, simple
+# palettes); bank 4 is freed for the 7 ground-structure part sprites which
+# all share one multi-colour palette.
+BANKS = {"player": 0, "foe_a": 1, "foe_b": 2, "bolt": 3, "needle": 3,
+         "boom_s": 5, "boom_b": 6,
          "sentry": 7, "dart": 8, "tank": 9, "ace": 10,
          "orb_p": 11, "orb_s": 12, "orb_b": 13,
-         "boss": 14, "tree": 15}
+         "boss": 14, "tree": 15,
+         "runway": 4, "parked": 4, "flank": 4, "core": 4,
+         "radar_dish": 4, "bunker": 4, "convoy": 4}
+
+# Sprites that share one device bank (one combined palette uploaded once).
+SHARED_BANKS = {3: ["bolt", "needle"],
+                4: ["runway", "parked", "flank", "core", "radar_dish",
+                    "bunker", "convoy"]}
 
 PROV_SHIP = {"tool": "agent-authored", "model": "stable-diffusion-v1-5 + lcm-lora",
              "prompt": "top-down sci-fi spaceship (spritegen owner batch)",
@@ -207,6 +224,8 @@ def collision_box(kind, w, h):
         return [w // 4, h // 4, w - w // 4 * 2, h - h // 4 * 2]
     if kind == "needle":
         return [w // 4, 0, w - w // 4 * 2, h]
+    if kind == "gpart":
+        return [0, 0, w, h]
     return None
 
 
@@ -291,14 +310,32 @@ def main():
     art_dir.mkdir(exist_ok=True)
     manifest = {"format": 1, "palettes": {}, "sprites": [],
                 "roles": {}, "animations": [], "maps": []}
+
+    # name -> (src, frames_n, target_h, kind)
+    sprite_info = {}
     for name, src, frames_n, target_h, kind in SPRITES:
+        sprite_info[name] = (src, frames_n, target_h, kind)
+
+    # Names that live in a shared bank (combined palette).
+    shared_names = set()
+    for _bank, names in SHARED_BANKS.items():
+        shared_names.update(names)
+
+    # --- Pass 1: load, key, trim, scale, save strips; collect frames -----
+    all_frames = {}   # name -> list of PIL frames
+    sprite_kind = {}  # name -> kind
+    for name, (src, frames_n, target_h, kind) in sprite_info.items():
         is_ship = kind in ("ship",)
         if kind == "tree":
-            # RGB canopy source: window + key + disc mask, no alpha pass
             frames = [make_tree_frame(Image.open(ROOT / src).convert("RGB"))]
         else:
             frames = split_strip(str(ROOT / src), frames_n)
-            frames = [key_ship(f) if is_ship else key_fx(f) for f in frames]
+            # gpart sources are already keyed RGBA from flyover_pack.py:
+            # binarise alpha only, don't touch RGB (key_ship would poison
+            # red/crimson art near magenta).
+            keyer = key_ship if is_ship else \
+                    key_fx if kind == "gpart" else key_fx
+            frames = [keyer(f) for f in frames]
         frames = scale(trim(frames), target_h)
         if is_ship:
             frames = [add_outline(f) for f in frames]
@@ -307,11 +344,33 @@ def main():
         for i, f in enumerate(frames):
             strip.paste(f, (i * w, 0))
         strip.save(art_dir / ("%s.png" % name))
-        pal = build_palette(frames, min_count=2 if kind is None else 1)
-        manifest["palettes"][name] = {
-            "bank": BANKS[name],
-            "colors": ["#%02X%02X%02X" % KEY] +
-                      ["#%02X%02X%02X" % c for c in pal]}
+        all_frames[name] = frames
+        sprite_kind[name] = kind
+        print("     processed %s: %d frame(s) %dx%d" % (name, frames_n, w, h))
+
+    # --- Pass 2: build palettes (per-sprite, or combined per shared bank)
+    palettes = {}  # name -> list of (r, g, b)
+    for bank, names in SHARED_BANKS.items():
+        combined = []
+        for name in names:
+            combined.extend(all_frames[name])
+        pal = build_palette(combined, min_count=1)
+        for name in names:
+            palettes[name] = pal
+
+    for name, frames in all_frames.items():
+        if name in palettes:
+            continue
+        kind = sprite_kind[name]
+        palettes[name] = build_palette(frames,
+                                       min_count=2 if kind is None else 1)
+
+    # --- Pass 3: write manifest -----------------------------------------
+    for name, src, frames_n, target_h, kind in SPRITES:
+        frames = all_frames[name]
+        w, h = frames[0].size
+        pal = palettes[name]
+        is_ship = kind in ("ship",)
         prov = PROV_SHIP if is_ship else \
                PROV_TERRAIN if kind == "tree" else PROV_FX
         entry = {"name": name, "file": "art/%s.png" % name, "palette": name,
@@ -323,8 +382,13 @@ def main():
         if kind is None:
             manifest["roles"][name] = "effect"
         manifest["sprites"].append(entry)
-        print("%-7s %2d frame(s) %3dx%-3d palette %2d colours"
-              % (name, frames_n, w, h, len(pal)))
+        manifest["palettes"][name] = {
+            "bank": BANKS[name],
+            "colors": ["#%02X%02X%02X" % KEY] +
+                      ["#%02X%02X%02X" % c for c in pal]}
+        print("%-7s %2d frame(s) %3dx%-3d palette %2d colours bank %d"
+              % (name, frames_n, w, h, len(pal), BANKS[name]))
+
     (HERE / "assets.json").write_text(json.dumps(manifest, indent=1) + "\n")
     print("wrote %s" % (HERE / "assets.json"))
 

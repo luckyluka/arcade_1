@@ -90,20 +90,20 @@
    "colors": [
     "#FF00FF",
     "#101420",
-    "#FFFFFF",
-    "#1E93E1",
-    "#D67775",
+    "#F9FFFF",
+    "#1C92E2",
+    "#D77675",
     "#A6B5D4",
     "#553E67",
-    "#61A7D1",
     "#3E73AB",
-    "#E7C7D0",
+    "#61A7D1",
+    "#E7C7CE",
     "#BFE2FF",
-    "#EBDAF4",
-    "#74B9ED",
-    "#4C85C9",
-    "#49A8E6",
-    "#AECBF1"
+    "#E9D7F4",
+    "#3A8BCA",
+    "#87BBEA",
+    "#187FC2",
+    "#49A8E6"
    ]
   },
   "tank": {
@@ -152,42 +152,42 @@
    "bank": 3,
    "colors": [
     "#FF00FF",
-    "#42D7FF",
-    "#E8FEFF",
-    "#BEF8FF",
-    "#5BD9FF",
-    "#50D0FF",
-    "#42CAFF",
-    "#48DDFF",
-    "#41D2FF",
-    "#3ECCFF",
-    "#44DBFF",
-    "#E4FDFF",
-    "#5BD6FF",
-    "#4FD2FF",
     "#40CCFF",
-    "#3ECBFF"
+    "#FF4B40",
+    "#ECFFFF",
+    "#FF8278",
+    "#BDF7FF",
+    "#FF665C",
+    "#5BD8FF",
+    "#FF7469",
+    "#48DDFF",
+    "#4FD2FF",
+    "#FF7B70",
+    "#FF6D63",
+    "#42D7FF",
+    "#E5FEFF",
+    "#FF786C"
    ]
   },
   "needle": {
-   "bank": 4,
+   "bank": 3,
    "colors": [
     "#FF00FF",
-    "#FF4D42",
-    "#FF675D",
-    "#FF6A60",
-    "#FF6D63",
-    "#FF7166",
-    "#FF746A",
-    "#FF786C",
-    "#FF7B70",
-    "#FF7E73",
-    "#FF8176",
+    "#40CCFF",
     "#FF4B40",
-    "#FF685C",
-    "#FF5044",
-    "#FF7268",
-    "#FF8278"
+    "#ECFFFF",
+    "#FF8278",
+    "#BDF7FF",
+    "#FF665C",
+    "#5BD8FF",
+    "#FF7469",
+    "#48DDFF",
+    "#4FD2FF",
+    "#FF7B70",
+    "#FF6D63",
+    "#42D7FF",
+    "#E5FEFF",
+    "#FF786C"
    ]
   },
   "boom_s": {
@@ -293,6 +293,153 @@
     "#FFB24A",
     "#FFD06B",
     "#FFAC43"
+   ]
+  },
+  "runway": {
+   "bank": 4,
+   "colors": [
+    "#FF00FF",
+    "#698CA3",
+    "#010000",
+    "#FFFFFF",
+    "#788200",
+    "#CC1B94",
+    "#1314AB",
+    "#45414A",
+    "#9ECFEE",
+    "#AF7351",
+    "#700B82",
+    "#005A33",
+    "#934AA4",
+    "#B09298",
+    "#4B4CAA",
+    "#6E6F64"
+   ]
+  },
+  "parked": {
+   "bank": 4,
+   "colors": [
+    "#FF00FF",
+    "#698CA3",
+    "#010000",
+    "#FFFFFF",
+    "#788200",
+    "#CC1B94",
+    "#1314AB",
+    "#45414A",
+    "#9ECFEE",
+    "#AF7351",
+    "#700B82",
+    "#005A33",
+    "#934AA4",
+    "#B09298",
+    "#4B4CAA",
+    "#6E6F64"
+   ]
+  },
+  "flank": {
+   "bank": 4,
+   "colors": [
+    "#FF00FF",
+    "#698CA3",
+    "#010000",
+    "#FFFFFF",
+    "#788200",
+    "#CC1B94",
+    "#1314AB",
+    "#45414A",
+    "#9ECFEE",
+    "#AF7351",
+    "#700B82",
+    "#005A33",
+    "#934AA4",
+    "#B09298",
+    "#4B4CAA",
+    "#6E6F64"
+   ]
+  },
+  "core": {
+   "bank": 4,
+   "colors": [
+    "#FF00FF",
+    "#698CA3",
+    "#010000",
+    "#FFFFFF",
+    "#788200",
+    "#CC1B94",
+    "#1314AB",
+    "#45414A",
+    "#9ECFEE",
+    "#AF7351",
+    "#700B82",
+    "#005A33",
+    "#934AA4",
+    "#B09298",
+    "#4B4CAA",
+    "#6E6F64"
+   ]
+  },
+  "radar_dish": {
+   "bank": 4,
+   "colors": [
+    "#FF00FF",
+    "#698CA3",
+    "#010000",
+    "#FFFFFF",
+    "#788200",
+    "#CC1B94",
+    "#1314AB",
+    "#45414A",
+    "#9ECFEE",
+    "#AF7351",
+    "#700B82",
+    "#005A33",
+    "#934AA4",
+    "#B09298",
+    "#4B4CAA",
+    "#6E6F64"
+   ]
+  },
+  "bunker": {
+   "bank": 4,
+   "colors": [
+    "#FF00FF",
+    "#698CA3",
+    "#010000",
+    "#FFFFFF",
+    "#788200",
+    "#CC1B94",
+    "#1314AB",
+    "#45414A",
+    "#9ECFEE",
+    "#AF7351",
+    "#700B82",
+    "#005A33",
+    "#934AA4",
+    "#B09298",
+    "#4B4CAA",
+    "#6E6F64"
+   ]
+  },
+  "convoy": {
+   "bank": 4,
+   "colors": [
+    "#FF00FF",
+    "#698CA3",
+    "#010000",
+    "#FFFFFF",
+    "#788200",
+    "#CC1B94",
+    "#1314AB",
+    "#45414A",
+    "#9ECFEE",
+    "#AF7351",
+    "#700B82",
+    "#005A33",
+    "#934AA4",
+    "#B09298",
+    "#4B4CAA",
+    "#6E6F64"
    ]
   },
   "boss": {
@@ -605,6 +752,146 @@
     4,
     8,
     8
+   ]
+  },
+  {
+   "name": "runway",
+   "file": "art/runway.png",
+   "palette": "runway",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    0,
+    0,
+    10,
+    8
+   ]
+  },
+  {
+   "name": "parked",
+   "file": "art/parked.png",
+   "palette": "parked",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    0,
+    0,
+    10,
+    14
+   ]
+  },
+  {
+   "name": "flank",
+   "file": "art/flank.png",
+   "palette": "flank",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    0,
+    0,
+    20,
+    22
+   ]
+  },
+  {
+   "name": "core",
+   "file": "art/core.png",
+   "palette": "core",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    0,
+    0,
+    30,
+    30
+   ]
+  },
+  {
+   "name": "radar_dish",
+   "file": "art/radar_dish.png",
+   "palette": "radar_dish",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    0,
+    0,
+    24,
+    24
+   ]
+  },
+  {
+   "name": "bunker",
+   "file": "art/bunker.png",
+   "palette": "bunker",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    0,
+    0,
+    24,
+    20
+   ]
+  },
+  {
+   "name": "convoy",
+   "file": "art/convoy.png",
+   "palette": "convoy",
+   "frames": 1,
+   "quantize": "nearest",
+   "provenance": {
+    "tool": "procedural",
+    "model": "",
+    "prompt": "spritegen/fx.py glow fx",
+    "seed": 0,
+    "licence": "owner to confirm"
+   },
+   "collision": [
+    0,
+    0,
+    22,
+    16
    ]
   },
   {
