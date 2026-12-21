@@ -3,16 +3,16 @@
 A prototype for ARCADE-1: you choose one of three fighters and fly it over
 four sections — sky, farmland, forest, stratosphere — while six kinds of
 enemy attack in authored set pieces and a boss guards every tenth wave.
-D-pad flies, A fires, B is the charged shot, START opens ship select and
-restarts.
+D-pad flies, A fires, B is the charged shot, START pauses in flight.
 
-States: 0 = title, 1 = flying, 2 = game over, 3 = ship select.
+States (card 11.4): 0 = attract/title, 1 = flying (START toggles the
+pause), 2 = game-over summary, 3 = ship select.
 
 ## Choosable ships (card 11.8)
 
-Pressing START on the title opens ship select (`state 3`, LEFT/RIGHT to
-cycle, A or START to launch). All ship stats live in `ships[]` (`const
-struct ship_def *sd` in flight):
+Pressing START, A or B on the title skips the attract into ship select
+(`state 3`, LEFT/RIGHT to cycle, A or START to launch). All ship stats
+live in `ships[]` (`const struct ship_def *sd` in flight):
 
 | ship | speed | hull | fire delay | volley | bomb dmg | heavy dmg / charge |
 |---|---|---|---|---|---|---|
@@ -21,16 +21,18 @@ struct ship_def *sd` in flight):
 | Bulwark | 2.25 px/f | 5 | 12 f | wide spread | 5 | 3 / 36 f |
 
 (Hull is `ships[].hull`, reloaded on every respawn — the values above
-are the card-11.6 retune: Delta 4→3, Needle 3→2, Bulwark 6→5. The
-`PLAYER_HP` `#define` is vestigial: nothing reads it, the table wins.)
+are the card-11.6 retune: Delta 4→3, Needle 3→2, Bulwark 6→5. There is
+no `PLAYER_HP` `#define` any more: nothing ever read it, so card 11.4
+deleted it and the table is the only hull number.)
 
 **Determinism note:** nothing in the game calls `arcade1_rand()` any
 more — spawns, drops, structures, flak and the level script are pure
 functions of `dist`, `scroll` and `wave`. `arcade1.h` has no
 `arcade1_srand()` API, but its `static unsigned arcade1_rng_state`
 lives in the guest translation unit, so `start_game()` still resets it
-to `12345u`, and the title/select ship sweep is a `title_t++` counter,
-not the LCG. Lingering on title or select never shifts wave positions.
+to `12345u`, and the title's flight is the generated `attract.h`
+script counted by `attract_t++`, not the LCG. Lingering on title or
+select never shifts wave positions.
 
 ## Chain scoring (card 11.9)
 
@@ -46,6 +48,46 @@ the every-3000 free bomb so multipliers do not flood bombs):
 - The HUD displays `x<mult>` next to `SCORE` with a 2 px decay bar
   underneath, flashing on a new `best_chain`.
 
+## Attract, pause and the summary (card 11.4)
+
+The shell is a four-state machine over two pad streams: `host` is the
+real pad (menu edges, via `prev_host`) and `flight()` reads its own
+`prev_pad`, written only inside `flight()`. That split is what lets the
+attract fly a script containing START presses without ever opening the
+pause.
+
+- **0 — attract.** The demo session baked into `attract.h` flies behind
+  the logo. `gen_attract.py` reads `demo_input.txt` and writes the RLE
+  table (`ATTRACT_N` segments, `ATTRACT_LEN` frames); `--check` (in
+  `make verify`) fails if the header is stale, `--print-frames` tells
+  the Makefile how long the session is. START, A or B skips to ship
+  select. Without input it loops on the baked pilot's natural death
+  (~5900 frames ≈ 98 s) and, belt and braces, when the script runs out.
+  The attract's own resets are silent — the launch tone belongs to
+  `start_game()`.
+- **1 — flight.** START toggles `paused`. While paused nothing
+  advances: no `frame_no`, no scroll, no timers, no collisions — only
+  the tone channel runs out, so a sound cut by the pause ends instead
+  of hanging. B while paused abandons the run to the title
+  (`attract_reset()` → state 0).
+- **2 — summary.** `SCORE`, `BEST nnnnnn THIS SESSION`, `WAVE` and
+  `KILLS`, `SHOTS` and `LANDED`, `ACCURACY %` (`hits_landed * 100 /
+  shots`), `HITS TAKEN`, then `PRESS START` back to the attract. The
+  death blast still finishes here (its first frame is the white flash).
+- **3 — ship select.** Unchanged: LEFT/RIGHT cycle, A or START launch.
+
+`hi_score` is written only on a state-1 death and never cleared, so it
+survives restarts and attract loops — but it is **session-only**: RAM is
+volatile and the machine has nowhere to persist it, hence the label on
+the summary. `hits_landed` counts bolts that connected (the same three
+collision sites `shots` is counted at), which is what makes the
+accuracy figure consistent.
+
+Measured on the shipped demo (`demo_input.txt`, 6401 frames): the pause
+opens at f1601 and holds 120 frozen frames; the final death lands at
+f5908 (`state=2` to f6040, `score 2200`, `hi_score 2200`); START at
+f6041 returns to the attract with `hi_score` still 2200.
+
 ## Controls and mechanics
 
 | input | effect |
@@ -54,7 +96,8 @@ the every-3000 free bomb so multipliers do not flood bombs):
 | A | fire the volley — 2 bolts, up to 5 at power 3 |
 | B, hold to charge | meter over the hull (30 / 24 / 36 frames by ship); release fires the heavy bolt: one 2 hp streak, 0.5 s cooldown |
 | B, tapped twice within 0.4 s | the bomb: clears every enemy needle and deals the ship's `bomb_dmg` to every foe (Delta 3, Needle 2, Bulwark 5) |
-| START | open ship select (on title), launch / restart (in flight) |
+| START | skip the attract → ship select; pause / resume in flight; leave the summary → attract |
+| B, while paused | abandon the run and return to the title |
 
 **The bomb is the second B-tap, not SELECT.** SELECT has no key binding
 in the live keymap (the CLI's premise note — `arcade1 --live` maps
@@ -161,12 +204,15 @@ pickups), `SWARM` (no-gun diver cluster).
 ```sh
 build/arcade1 build games/flyover/flyover.c games/flyover/flyover.arc1
 build/arcade1 run games/flyover/flyover.arc1 \
-    --frames 2400 --input games/flyover/demo_input.txt \
-    --vars state,score,lives,kills,wave,px,py
+    --frames 6401 --input games/flyover/demo_input.txt \
+    --var-every 60 --vars state,paused,score,lives,hi_score,hits_landed,shots
 ```
 
-The gate is one command (it also runs the level lint, the warning pass,
-the smoke run, a byte-identical double run and the GST regression test):
+The gate is one command (it also runs the level lint, the `attract.h`
+freshness check, the warning pass, the smoke run, a byte-identical
+double run of the **whole** 6401-frame session at `--var-every 60`, the
+two evidence greps for `paused=1` and `state=2`, and the GST regression
+test):
 
 ```sh
 make verify G=flyover
@@ -177,6 +223,15 @@ dumps frames for a look; `arcade1 inspect games/flyover/flyover.arc1`
 prints the last frame's STRAY/video-command/ROM report, and
 `arcade1 run ... --bench` adds `WORK_PX_MAX` / `WORK_INST_MAX` — the
 per-frame pixel and instruction peaks the budget audit is built from.
+
+`attract.h` is generated — never hand-edited. Edit `demo_input.txt`
+(the session), then:
+
+```sh
+python3 games/flyover/gen_attract.py            # rewrite attract.h
+python3 games/flyover/gen_attract.py --check    # exit 1 if it is stale
+python3 games/flyover/gen_attract.py --print-frames   # echo the length
+```
 
 ## The art
 
@@ -213,8 +268,8 @@ Diffusion 1.5 + LCM output (`spritegen/flyover_pack.py`, seeded, so
 regenerable) whose `raw/` intermediates are ignored by git; the gfield
 textures are procedural (`gen_gfield.py`). A biome costs no bank at all:
 the ground itself is rect-drawn in direct RGB565, only the field stamps
-touch bank 12. **Bank 13 is the one free bank** — card 11.4/11.5 art
-gets it and nothing else does.
+touch bank 12. **Bank 13 is the one free bank** — card 11.5's art gets
+it and nothing else does (11.4 added no art at all).
 
 `prep_art.py` regenerates `art/*.png` + `assets.json` from those sources
 (keys the cutouts, trims to the union content box, scales to height,
@@ -239,7 +294,8 @@ The spawn schedule, drops, ground structures, flak and the level script
 are pure functions of `dist`, `scroll`, `wave` and the frame count, so
 the same input script always produces the same `state hash` and
 `fb hash`. Observable state lives in the file-scope globals (`state`,
-`score`, `lives`, `kills`, `wave`, `px`, `py`, `power`, `shield`,
-`bombs`, `biome`, `boss_hp`, `ev_i`, `ev_dropped`, `banner`, `gst_*`,
-...) and is read by name with `--vars`. No libc, 32-bit arithmetic only,
-one `arcade1_present()` per frame.
+`paused`, `score`, `lives`, `kills`, `wave`, `px`, `py`, `power`,
+`shield`, `bombs`, `biome`, `boss_hp`, `ev_i`, `ev_dropped`, `banner`,
+`hi_score`, `hits_landed`, `shots`, `gst_*`, ...) and is read by name
+with `--vars`. No libc, 32-bit arithmetic only, one
+`arcade1_present()` per frame.

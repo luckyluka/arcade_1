@@ -1,8 +1,18 @@
-# FLYOVER demo session: the title, a long weave-and-fire run, then the
-# ship stops dodging, dies, and START restarts it (twice).
-# Start at frame 10; from 15 the ship sweeps side to side on A. Eight
-# weave segments also hold B past the 0.5 s charge, so each release
-# fires a heavy bolt, and two quick taps at 1391/1401 attempt the bomb.
+# FLYOVER demo session (card 11.4) — the script `arcade1 run --input`
+# plays, and the script gen_attract.py bakes into attract.h for the
+# title screen.
+#
+# The session: the attract is skipped at f10 (START -> ship select), the
+# ship launches at f12 (A), weaves and fires for ~23 s, tries the bomb,
+# then parks and stops dodging until the fleet takes all three lives.
+# A two-press pause showcase sits in the park — START at 1601 freezes
+# the world, START at 1663 resumes it 120 frames later. The summary
+# screen holds from the death (f5908) until START at 6041 returns to the
+# attract, and the run ends there.
+#
+# Every mid-flight START from the old script is gone: START toggles the
+# pause now, so eight of them would have frozen the run instead of the
+# no-ops they used to be.
 0    9    none
 10   11   start
 12   13   a
@@ -36,35 +46,19 @@
 1247 1292 a right
 1293 1340 a left
 1341 1390 a b right
-# here the pilot stops dodging: straight and idle until the fleet wins.
-# release first (the weave above holds B), then two quick taps = bomb
+# bomb: the weave above holds B, so release first, then two quick taps
 1391 1392 none
 1393 1397 b
 1398 1400 none
 1401 1405 b
+# the pilot stops dodging: park in the middle and let the fleet in
 1406 1600 none
+# pause showcase: START freezes the world, START again resumes
 1601 1602 start
-1603 1604 none
-1605 1606 start
-1607 1607 none
-1608 1609 right
-1610 1610 none
-1611 1612 a
-1613 1810 none
-1811 1812 start
-1813 1900 a b right
-1901 1950 a left
-1951 2000 a right
-2001 2050 a left
-2051 2100 a b right
-2101 2150 a left
-2151 2152 start
-2153 2200 a right
-2201 2202 start
-2203 2250 a left
-2251 2252 start
-2253 2300 a right
-2301 2302 start
-2303 2350 a left
-2351 2352 start
-2353 2400 a
+1603 1662 none
+1663 1664 start
+# ...the run plays out to the death at f5908 and the summary screen
+1665 5907 none
+# START on the summary returns to the attract, which runs to the end
+6041 6042 start
+6043 6400 none

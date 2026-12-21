@@ -1,9 +1,11 @@
 /* FLYOVER — a vertical shooter for ARCADE-1.
  *
- * You fly a delta fighter over patchwork farmland while a fleet attacks
- * in composed waves (card 11.1): the D-pad flies, A fires, B charges
- * (card 11.2). Every sprite is spritegen art (ships keyed from cutouts,
- * fx from fx.py) compiled by arc1-assetc from games/flyover/assets.json
+ * You fly a fighter over four sections — sky, farmland, forest,
+ * stratosphere — while a fleet attacks in composed waves (cards 11.1,
+ * 11.3, 11.6): the D-pad flies, A fires, B charges (card 11.2), and you
+ * pick one of three ships before launch (card 11.8). Every sprite is
+ * spritegen art (ships keyed from cutouts, fx from fx.py, ground parts
+ * from the SD pack) compiled by arc1-assetc from games/flyover/assets.json
  * — prep_art.py regenerates both that manifest and the art strips.
  *
  * The fleet — kind, behaviour, hit points, score:
@@ -17,20 +19,21 @@
  * Which kinds spawn, how many and how fast is the wave composition
  * table below: waves 1-2 are divers only, and each new kind enters at
  * a fixed wave (sentry 4, dart 5, tank 7, ace 8), so the difficulty
- * curve is a pure function of `wave` — no timers, no dice beyond the
- * LCG. A gun foe marks itself (a red bar under the hull) for the last
- * 0.4 s before it shoots: the readable tell.
+ * curve is a pure function of `wave` — no timers, no dice: nothing in
+ * the game calls `arcade1_rand()`. A gun foe marks itself (a red bar
+ * under the hull) for the last 0.4 s before it shoots: the readable tell.
  *
  * Difficulty knobs (the DIFFICULTY block below): a slow opening — the
  * first wave arrives after 3 s, the gap between waves starts at ~4 s
  * and shrinks every wave down to a floor, foes fall at a per-kind
  * percent of their speed (foe_speed_pct) and slower still in waves 1-2,
- * and needles fall at 2 px/frame instead of 3. Everything
- * there is a plain #define; change the numbers, not the logic.
+ * and needles fall at 3 px/frame (retuned from 2 in card 11.6).
+ * Everything there is a plain #define; change the numbers, not the logic.
  *
- * Hull: each life has PLAYER_HP hull points (the bar in the HUD). A
+ * Hull: each life has the chosen ship's hull points (`ships[].hull` —
+ * Delta 3, Needle 2, Bulwark 5 — the bar in the HUD). A
  * needle costs 1, ramming a foe costs RAM_DMG; a shield still eats any
- * one hit whole. At 0 hp a life is lost and the hull refills. *
+ * one hit whole. At 0 hp a life is lost and the hull refills.
  * Altitude and the ground: the level sets the ship's height. Sky and
  * stratosphere are high — your shots hit planes only. Farmland and forest
  * are low (the HUD says LOW): the ground scrolls down, turrets and
@@ -39,10 +42,12 @@
  *
  * Weapons and pickups (card 11.2):
  *   A      normal volley — 2..5 bolts, the spread grows with `power`
- *   B hold charge 0.5 s; release fires one heavy bolt (2 hp, long cd)
+ *   B hold charge (30/24/36 frames by ship); release fires one heavy
+ *          bolt (2 hp, long cooldown)
  *   B tap  twice within 0.4 s = the bomb: clears every enemy needle
- *          and deals 3 hp to every foe (SELECT is unbound in the live
- *          keymap, so the bomb cannot live there — README)
+ *          and deals the ship's bomb_dmg (3/2/5) to every foe (SELECT
+ *          is unbound in the live keymap, so the bomb cannot live
+ *          there — README)
  *   bomb   earned every 3000 points, also dropped by tanks and every
  *          5th kill; count shown in the HUD
  *   drops  kills leave pickups behind: P power (3 levels), S shield
@@ -52,26 +57,30 @@
  * Sections and a boss (card 11.3): the world is four sections, one per
  * five waves — biome = ((wave-1)/5) & 3 — sky (the shipped look),
  * farmland (warm, dense), forest (canopy greens + trees), stratosphere
- * (indigo, no clouds, no fields). Every 10th wave spawns the boss alone
+ * (indigo, no fields). Every 10th wave spawns the boss alone
  * instead of the fleet: hp 20+4*wave, descends to a hover line, patrols
  * and fans five needles through the same tell bar every gun foe shows;
  * 2000 points. Killing it detonates a shockwave: every enemy needle
  * and every foe still alive is destroyed (with score and drops), then
  * the spawn clock and a short invulnerability give a breather. No fleet
- * spawns while a boss lives. The look (ground, haze, band/field/cloud/tree density)
- * is a table lookup on `biome` — no timers, no dice beyond the LCG.
+ * spawns while a boss lives. The look (ground colours, band/field/tree
+ * density, the horizon band and the four-slab sky gradient) is a table
+ * lookup on `biome` — no timers, no dice. There are no clouds: they
+ * were removed in `4fb3af4`.
  *
  * Freestanding C for RV32IM: no libc, 32-bit arithmetic only, and fully
- * deterministic — the LCG seeds to 12345 at power-on, so the spawn
- * schedule, the wave formations and the clouds are a pure function of
- * the frame count (GAME_DEV_GUIDE's rule; observable state lives in the
- * file-scope globals below, read by name with --vars).
+ * deterministic — every spawn, drop, structure and shot rhythm is a pure
+ * function of `dist`, `scroll`, `wave` and the frame count (arcade1.h's
+ * LCG is seeded to 12345 and never called). Observable state lives in
+ * the file-scope globals below, read by name with --vars.
  *
  *   arcade1 run flyover.arc1 --input demo_input.txt \
- *       --vars state,score,lives,hp,kills,wave,biome,n_boss,boss_hp
+ *       --vars state,paused,score,lives,hi_score,hits_landed,shots
  *
- * States: 0 = the title, 1 = flying, 2 = game over. START begins and
- * restarts.
+ * States: 0 = the attract, which flies the baked script (attract.h,
+ * generated from demo_input.txt by gen_attract.py) behind the logo —
+ * START/A/B skips to select; 1 = flying — START pauses, B while paused
+ * quits to the title; 2 = the game-over summary; 3 = ship select.
  */
 #include "arcade1.h"
 #include "asset.h"
@@ -94,6 +103,10 @@
 #define BTN_B      0x20u
 #define BTN_START  0x40u
 
+/* the attract script, generated from demo_input.txt — after the BTN_*
+ * defines because the table is written with those names */
+#include "attract.h"
+
 /* --- DIFFICULTY ----------------------------------------------------------
  * The one place to make the game easier or harder. All values are frames
  * (60 = 1 s) or px/frame. "was" is the value before the slow-start pass. */
@@ -109,7 +122,6 @@
 #define ACE_BOLT_VY     5     /* the ace's twin bolts (retuned 11.6; was 4) */
 #define BOSS_RELIEF_T   150   /* min spawn pause after a boss kill (2.5 s)  */
 #define BOSS_RELIEF_INV 60    /* invulnerable frames after a boss kill      */
-#define PLAYER_HP       3     /* hull points per life (retuned 11.6; was 4) */
 #define RAM_DMG         2     /* hull points a collision with a foe costs   */
 #define HIT_INVULN      60    /* invulnerable frames after a non-fatal hit  */
 #define CHAIN_T         120   /* frames before kill chain breaks (2 s)      */
@@ -146,11 +158,15 @@
 #define FOE_BOSS   6
 
 /* --- observable state: file-scope globals, the tools read them by name -- */
-int state = 0;                /* 0 title, 1 flying, 2 game over, 3 select */
+int state = 0;                /* 0 attract/title, 1 flying, 2 summary,
+                                   3 ship select                       */
+int paused = 0;               /* 1 = flight frozen by START (state 1)   */
+int hi_score = 0;             /* best score this session — never reset  */
+int hits_landed = 0;          /* your bolts that connected with a target */
 int ship = 0;                 /* chosen ship index, 0..SHIP_COUNT-1  */
 int score = 0;
 int lives = 3;
-int hp = 4;                   /* hull points left on this life       */
+int hp = 3;                   /* hull points left on this life       */
 int px = 219, py = 222;       /* the player's top-left */
 int kills = 0;
 int wave = 0;
@@ -208,7 +224,8 @@ int gst_parts_alive = 0;      /* parts with st == 1                  */
 int gst_takeoffs = 0;         /* parked fighters that became foes    */
 
 /* --- internal state ------------------------------------------------------ */
-static int fire_timer, invuln, spawn_timer, prev_pad, title_t;
+static int fire_timer, invuln, spawn_timer, prev_pad, prev_host;
+static int attract_t;         /* frames flown since the attract (re)start */
 static int wait_clear;        /* 1 while EV_BOSS/EV_WAIT_CLEAR holds */
 static int flak_x0, flak_x1;  /* flak zone x bounds                   */
 static int flak_timer;        /* frames until next flak burst         */
@@ -310,6 +327,8 @@ static void gstructs_draw(void);
 static void collide_structs(void);
 static void flak_update(void);
 static void gstruct_takeoff(struct gstruct *gs, int pi);
+static void attract_reset(void);   /* init_world() boots into the attract */
+static void flight(unsigned pad);  /* one frame of world simulation      */
 /* --- altitude profile and tables (card 11.7, stretched 11.6) ----------- */
 /* Keyframes (dist, alt): linearly interpolated in integer math. Level
  * flight = two keyframes with equal alt; last keyframe holds. */
@@ -687,11 +706,14 @@ static void init_world(void)
         booms[i].age = -1;
     for (i = 0; i < PICK_MAX; i++)
         drops[i].age = -1;
+    /* boot straight into the attract, so frame 0 is a flying title rather
+     * than an uninitialised world (card 11.4) */
+    attract_reset();
 }
 
 static void pools_clear(void)
 {
-    int i;
+    int i, p;
     for (i = 0; i < FOE_MAX; i++)
         foes[i].hp = 0;
     for (i = 0; i < SH_MAX; i++)
@@ -702,6 +724,22 @@ static void pools_clear(void)
         drops[i].age = -1;
     for (i = 0; i < GOBJ_MAX; i++)
         gobjs[i].st = 0;
+    /* A restart must not inherit the last run's ground structures: they
+     * keep scrolling into the new game, because nothing else clears them
+     * (found in card 11.4, where the attract resets itself on every loop).
+     * Measured with an airstrip on screen at the quit: without this the
+     * ghost stayed gst_alive=1 through the attract, the select and 280
+     * frames of the NEXT game. Parts are cleared with the parent — the
+     * old "the parent's st hides them all" is true for drawing and
+     * collision, but gst_parts_alive counts parts on their own, so a
+     * cleared parent with live parts reports 4 structures' worth of
+     * nothing (and, frozen out of gstructs_update, they never scroll
+     * away either). */
+    for (i = 0; i < GST_MAX; i++) {
+        gstructs[i].st = 0;
+        for (p = 0; p < GPART_MAX; p++)
+            gstructs[i].parts[p].st = 0;
+    }
     enemies = 0;
 }
 
@@ -1388,6 +1426,7 @@ static void collide_structs(void)
                     continue;
                 s->age = -1;
                 damage_gpart(gs, p, s->dmg);
+                hits_landed++;              /* accuracy: a bolt connected */
                 break;
             }
         }
@@ -2075,6 +2114,13 @@ static void player_hit(int dmg)
     sfx(600, 40, 45);
     if (lives <= 0) {
         hp = 0;
+        if (state == 0) {
+            attract_reset();        /* the attract never shows GAME OVER */
+            return;
+        }
+        if (score > hi_score)       /* session best: recorded on death   */
+            hi_score = score;
+        paused = 0;
         state = 2;
         return;
     }
@@ -2110,7 +2156,8 @@ static void collide(void)
                 continue;
             s->age = -1;
             damage_foe(f, s->dmg);
-            break;                              /* one bolt, one target */
+            hits_landed++;              /* accuracy: a bolt connected */
+            break;                      /* one bolt, one target */
         }
     }
 
@@ -2131,6 +2178,7 @@ static void collide(void)
                     continue;
                 s->age = -1;
                 damage_gobj(g, s->dmg);
+                hits_landed++;          /* accuracy: a bolt connected */
                 break;
             }
         }
@@ -2161,7 +2209,8 @@ static void collide(void)
         sfx(1040, 1560, 8);
     }
 
-    if (invuln > 0 || state != 1)
+    /* the attract takes hits too: it dies back into a fresh loop */
+    if (invuln > 0 || (state != 1 && state != 0))
         return;
 
     /* their needles vs you — the shield eats the first hit and breaks */
@@ -2243,11 +2292,15 @@ static void drops_update(void)
     }
 }
 
-static void start_game(void)
+/* Everything a fresh flight resets — the game start, the attract loop and
+ * a quit-to-title all come through here. `hi_score` deliberately does NOT
+ * appear: the session's best survives every restart (card 11.4). */
+static void reset_flight(void)
 {
     sd = &ships[ship];
     /* Determinism: reset the LCG so lingering on title/select never
-     * shifts wave positions or drops. */
+     * shifts wave positions or drops (nothing calls it today; kept so a
+     * future arcade1_rand() user cannot inherit a run's state). */
     arcade1_rng_state = 12345u;
     score = 0;
     raw_score = 0;
@@ -2304,29 +2357,76 @@ static void start_game(void)
     invuln = 90;
     spawn_timer = FIRST_WAVE_T;     /* a calm opening: time to find the pad */
     pools_clear();
-    sfx(520, 1040, 10);
+}
+
+static void start_game(void)
+{
+    reset_flight();
+    paused = 0;
+    sfx(520, 1040, 10);          /* the launch tone — never on the attract */
     state = 1;
 }
 
-static void update(unsigned pad)
+/* The attract loops here: the same world and ship, the baked script from
+ * frame 0. Silent, so a looping attract never stacks launch tones. */
+static void attract_reset(void)
 {
-    int start = (pad & BTN_START) && !(prev_pad & BTN_START);
-    int a_edge = (pad & BTN_A) && !(prev_pad & BTN_A);
-    int left_edge = (pad & BTN_LEFT) && !(prev_pad & BTN_LEFT);
-    int right_edge = (pad & BTN_RIGHT) && !(prev_pad & BTN_RIGHT);
-    int b_rel = !(pad & BTN_B) && (prev_pad & BTN_B);
-    int b_held = (pad & BTN_B) != 0;
-    int prev_alt_gate = altitude;
-    int step;
-    int i;
-    prev_pad = pad;
-    frame_no++;
+    reset_flight();
+    attract_t = 0;
+}
 
-    if (state != 1) {               /* title, select and game over drift on */
-        if (state == 0 || state == 3) {
-            dist = 0;
-            alt = alt_at(0);
+/* The baked script's pad for frame t — a linear scan of the generated
+ * RLE table (63 segments, so ~60 compares a frame at worst). Frames
+ * outside the table hold no buttons, exactly like arcade1's --input. */
+static unsigned attract_pad(int t)
+{
+    int i;
+    if (t < 0 || t >= ATTRACT_LEN)
+        return 0u;
+    for (i = 0; i < ATTRACT_N; i++)
+        if (t >= (int)attract_segs[i].f0 && t <= (int)attract_segs[i].f1)
+            return attract_segs[i].pad;
+    return 0u;
+}
+
+/* --- the state machine (card 11.4) ---------------------------------------
+ * Two pad streams: `host` is the real pad, tracked by prev_host for the
+ * menu edges; the flight reads its own prev_pad, written only by
+ * flight(). That split is what lets the attract fly a script that
+ * contains START presses without ever opening the pause.
+ *
+ *   0 attract/title   the baked script flies behind the logo; START, A
+ *                     or B skips straight to ship select
+ *   1 flight          START toggles the pause; while paused the world
+ *                     does not move, B quits to the title
+ *   2 summary         the game-over screen; START returns to the attract
+ *   3 ship select     LEFT/RIGHT cycle, A or START launches
+ */
+static void update(unsigned host)
+{
+    int h_start = (host & BTN_START) && !(prev_host & BTN_START);
+    int h_a     = (host & BTN_A)     && !(prev_host & BTN_A);
+    int h_b     = (host & BTN_B)     && !(prev_host & BTN_B);
+
+    if (state == 0) {                       /* --- the attract --------- */
+        if (h_start || h_a || h_b) {        /* skip in to ship select   */
+            sd = &ships[ship];
+            hp = sd->hull;
+            state = 3;
+            prev_pad = prev_host = host;
+            return;
         }
+        if (attract_t >= ATTRACT_LEN)       /* the script ran out: loop */
+            attract_reset();
+        flight(attract_pad(attract_t));
+        attract_t++;
+        prev_host = host;                   /* prev_pad stays the script's */
+        return;
+    }
+
+    if (state == 3) {                       /* --- ship select --------- */
+        dist = 0;
+        alt = alt_at(0);
         biome = biome_of(alt);
         if (biome != applied) {
             apply_biome(biome);
@@ -2334,39 +2434,73 @@ static void update(unsigned pad)
         }
         altitude = (alt < ALT_GROUND) ? 1 : 0;
         gdetail = ground_detail(alt);
-        if (state == 0 || state == 3) {
-            scroll += 1;            /* the title/select attract drift */
-            {                       /* the ship sweeps across the title */
-                int span = SCREEN_W - PLAYER_W;
-                int t = title_t++ % (span * 2);
-                px = t < span ? t : span * 2 - t;
-            }
+        scroll += 1;                        /* the menu drift */
+        booms_update();
+        if ((host & BTN_LEFT) && !(prev_host & BTN_LEFT)) {
+            ship = (ship + SHIP_COUNT - 1) % SHIP_COUNT;
+            sd = &ships[ship];
+            hp = sd->hull;
+        } else if ((host & BTN_RIGHT) && !(prev_host & BTN_RIGHT)) {
+            ship = (ship + 1) % SHIP_COUNT;
+            sd = &ships[ship];
+            hp = sd->hull;
         }
+        if (h_start || h_a)
+            start_game();
+        sfx_update();
+        prev_pad = prev_host = host;
+        return;
+    }
+
+    if (state == 2) {                       /* --- the summary --------- */
         booms_update();             /* the death blast must finish, even
                                      * here -- otherwise its first frame
                                      * (the white flash) freezes forever */
-        if (state == 0 && start) {
-            sd = &ships[ship];
-            hp = sd->hull;
-            state = 3;
-        } else if (state == 3) {
-            if (left_edge) {
-                ship = (ship + SHIP_COUNT - 1) % SHIP_COUNT;
-                sd = &ships[ship];
-                hp = sd->hull;
-            } else if (right_edge) {
-                ship = (ship + 1) % SHIP_COUNT;
-                sd = &ships[ship];
-                hp = sd->hull;
-            }
-            if (start || a_edge)
-                start_game();
-        } else if (state == 2 && start) {
+        if (h_start) {                      /* START back to the attract */
+            attract_reset();
             state = 0;
         }
         sfx_update();
+        prev_pad = prev_host = host;
         return;
     }
+
+    /* --- state 1: flight ---------------------------------------------- */
+    if (h_start)
+        paused = !paused;
+    if (paused) {
+        if (h_b) {                          /* B abandons the run        */
+            paused = 0;
+            attract_reset();
+            state = 0;
+            prev_pad = prev_host = host;
+            return;
+        }
+        /* Nothing advances: no frame_no, no scroll, no timers — only the
+         * tone channel runs out, so a sound cut off by the pause ends
+         * instead of hanging at full pitch. */
+        sfx_update();
+        prev_host = host;
+        return;
+    }
+    flight(host);
+    prev_host = host;
+}
+
+/* One frame of flight: everything the world does while you are playing —
+ * and while the attract plays it for you. `pad` is the host pad in state 1
+ * and the baked script in state 0; every edge is taken against prev_pad,
+ * which only this function writes, so a scripted START on the title can
+ * never be mistaken for the pause. */
+static void flight(unsigned pad)
+{
+    int b_rel = !(pad & BTN_B) && (prev_pad & BTN_B);
+    int b_held = (pad & BTN_B) != 0;
+    int prev_alt_gate = altitude;
+    int step;
+    int i;
+    prev_pad = pad;
+    frame_no++;
 
     /* continuous dive: dist advances at constant rate so script timing
      * never shifts; alt, biome, altitude, detail and scroll_v all derive */
@@ -2670,15 +2804,53 @@ static void draw_select(void)
     text_draw(160, 182, "A/START TO FLY", c_sub);
 }
 
+/* The game-over summary (card 11.4). Accuracy is `hits_landed / shots`
+ * — bolts that connected out of bolts fired; `hits_taken` is the mirror
+ * stat (what got through to you). The hi-score has no persistence to
+ * write to (RAM is volatile), so it is labelled as the session's. */
 static void draw_gameover(void)
 {
-    arcade1_rect(140, 96, 200, 80, c_panel);
+    unsigned acc = shots ? (unsigned)(hits_landed * 100 / shots) : 0u;
+
+    arcade1_rect(104, 36, 272, 200, c_panel);
+    arcade1_rect(104, 36, 272, 1, c_edge);
+    arcade1_rect(104, 235, 272, 1, c_edge);
+    text_draw(204, 48, "GAME OVER", c_title);           /* 9 * 8 = 72 */
+
+    text_draw(128, 76, "SCORE", 0xFFFFu);
+    text_u32(184, 76, (unsigned)score, 6, c_score);
+    text_draw(128, 94, "BEST", 0xFFFFu);
+    text_u32(184, 94, (unsigned)hi_score, 6, c_score);
+    text_draw(240, 94, "THIS SESSION", c_sub);          /* 12 * 8 = 96 */
+
+    text_draw(128, 118, "WAVE", 0xFFFFu);
+    text_u32(184, 118, (unsigned)wave, 3, c_lives);
+    text_draw(264, 118, "KILLS", 0xFFFFu);
+    text_u32(320, 118, (unsigned)kills, 4, c_lives);
+
+    text_draw(128, 136, "SHOTS", 0xFFFFu);
+    text_u32(184, 136, (unsigned)shots, 4, c_sub);
+    text_draw(264, 136, "LANDED", 0xFFFFu);
+    text_u32(320, 136, (unsigned)hits_landed, 4, c_sub);
+
+    text_draw(128, 154, "ACCURACY", 0xFFFFu);           /* 8 * 8 = 64 */
+    text_u32(200, 154, acc, 3, c_score);
+    text_draw(224, 154, "%", c_score);
+    text_draw(128, 172, "HITS TAKEN", 0xFFFFu);         /* 11 * 8 = 88 */
+    text_u32(228, 172, (unsigned)hits_taken, 3, c_warn);
+
+    text_draw(196, 196, "PRESS START", c_sub);          /* 11 * 8 = 88 */
+}
+
+/* The pause banner (card 11.4): a window over the frozen world. */
+static void draw_pause(void)
+{
+    arcade1_rect(140, 96, 200, 72, c_panel);
     arcade1_rect(140, 96, 200, 1, c_edge);
-    arcade1_rect(140, 175, 200, 1, c_edge);
-    text_draw(204, 108, "GAME OVER", c_title);         /* 9 * 8 = 72  */
-    text_draw(192, 132, "SCORE", 0xFFFFu);
-    text_u32(240, 132, (unsigned)score, 6, c_score);
-    text_draw(196, 156, "PRESS START", c_sub);
+    arcade1_rect(140, 167, 200, 1, c_edge);
+    text_draw(216, 108, "PAUSED", c_title);             /* 6 * 8 = 48 */
+    text_draw(192, 132, "START RESUME", c_sub);         /* 12 * 8 = 96 */
+    text_draw(180, 148, "B QUIT TO TITLE", c_sub);      /* 15 * 8 = 120 */
 }
 
 static void draw(void)
@@ -2749,8 +2921,9 @@ static void draw(void)
 
     /* the hit's feedback — only for a non-fatal hit (a death has its big
      * blast): a red ring that widens off the hull for 16 frames, and a
-     * red frame round the playfield for the first 6 */
-    if (state == 1 && hit_t > HIT_INVULN - 16) {
+     * red frame round the playfield for the first 6. The attract takes
+     * hits too, so everything except the summary screen shows it. */
+    if (state != 2 && hit_t > HIT_INVULN - 16) {
         int m = 2 + (HIT_INVULN - hit_t);          /* 2..17 px, growing */
         arcade1_rect(px - m, py - m, PLAYER_W + 2 * m, 2, c_warn);
         arcade1_rect(px - m, py + PLAYER_H + m - 2, PLAYER_W + 2 * m, 2,
@@ -2759,7 +2932,7 @@ static void draw(void)
         arcade1_rect(px + PLAYER_W + m - 2, py - m, 2, PLAYER_H + 2 * m,
                      c_warn);
     }
-    if (state == 1 && hit_t > HIT_INVULN - 6) {
+    if (state != 2 && hit_t > HIT_INVULN - 6) {
         arcade1_rect(0, HUD_H, SCREEN_W, 3, c_warn);
         arcade1_rect(0, SCREEN_H - 3, SCREEN_W, 3, c_warn);
         arcade1_rect(0, HUD_H, 3, SCREEN_H - HUD_H, c_warn);
@@ -2767,7 +2940,7 @@ static void draw(void)
     }
 
     /* the shield: a cyan ring round the hull while one hit is buffered */
-    if (state == 1 && shield) {
+    if (state != 2 && shield) {
         arcade1_rect(px - 2, py - 2, PLAYER_W + 4, 1, c_shield);
         arcade1_rect(px - 2, py + PLAYER_H + 1, PLAYER_W + 4, 1, c_shield);
         arcade1_rect(px - 2, py - 2, 1, PLAYER_H + 4, c_shield);
@@ -2775,7 +2948,7 @@ static void draw(void)
     }
 
     /* the charge meter: a bar over the hull, yellow and full at ready */
-    if (state == 1 && charge > 0) {
+    if (state != 2 && charge > 0) {
         int by = py - 5, bx = px + PLAYER_W / 2 - 9;
         int fill = (charge * 16) / sd->charge_frames;
         if (by < HUD_H + 1)                 /* never hide it under the HUD */
@@ -2811,6 +2984,8 @@ static void draw(void)
         draw_gameover();
     else if (state == 3)
         draw_select();
+    else if (paused)
+        draw_pause();
 }
 
 int main(void)

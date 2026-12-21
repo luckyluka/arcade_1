@@ -141,11 +141,20 @@ GAME_ARC := $(GAME_DIR)/$(G).arc1
 GAME_IN  := $(GAME_DIR)/demo_input.txt
 # The determinism lock: what `verify` diffs between the two runs.
 # A game may extend it (VARS_<game>); flyover's lock covers the
-# weapons/pickup state (11.2) and the section/boss state (11.3).
+# weapons/pickup state (11.2), the section/boss state (11.3) and the
+# shell state (11.4: paused, hi_score, accuracy).
 VARS     := state,score,lives,kills,wave,px,py
-VARS_flyover := $(VARS),power,shield,bombs,biome,n_boss,boss_hp,ev_i,ev_dropped,banner
+VARS_flyover := $(VARS),power,shield,bombs,biome,n_boss,boss_hp,ev_i,ev_dropped,banner,paused,hi_score,hits_landed,shots
 ifneq ($(VARS_$(G)),)
 VARS     := $(VARS_$(G))
+endif
+
+# How long the demo session is, read from the game's own generator so it
+# can never drift from demo_input.txt (card 11.4: verify runs the WHOLE
+# session — title attract, pause, death, summary — not just 600 frames).
+GAME_FRAMES := $(shell python3 $(GAME_DIR)/gen_attract.py --print-frames 2>/dev/null)
+ifeq ($(GAME_FRAMES),)
+GAME_FRAMES := 600
 endif
 
 game: $(CLI_BIN)
@@ -159,17 +168,20 @@ live: $(CLI_BIN)
 
 verify: $(CLI_BIN)
 	@if [ -f $(GAME_DIR)/level_lint.py ]; then python3 $(GAME_DIR)/level_lint.py $(GAME_DIR)/level.h; fi
+	@if [ -f $(GAME_DIR)/gen_attract.py ]; then python3 $(GAME_DIR)/gen_attract.py --check; fi
 	$(GUEST_CC) $(GUEST_CFLAGS) -fsyntax-only -Iarchive/programs \
 	    -I$(GAME_DIR) $(GAME_SRC)
 	$(CLI_BIN) build $(GAME_SRC) $(GAME_ARC)
 	$(CLI_BIN) test $(GAME_ARC) > $(TESTDIR)/$(G).smoke
-	$(CLI_BIN) run $(GAME_ARC) --input $(GAME_IN) --vars $(VARS) \
-	    > $(TESTDIR)/$(G).run1
-	$(CLI_BIN) run $(GAME_ARC) --input $(GAME_IN) --vars $(VARS) \
-	    > $(TESTDIR)/$(G).run2
+	$(CLI_BIN) run $(GAME_ARC) --input $(GAME_IN) --frames $(GAME_FRAMES) \
+	    --var-every 60 --vars $(VARS) > $(TESTDIR)/$(G).run1
+	$(CLI_BIN) run $(GAME_ARC) --input $(GAME_IN) --frames $(GAME_FRAMES) \
+	    --var-every 60 --vars $(VARS) > $(TESTDIR)/$(G).run2
 	@cmp $(TESTDIR)/$(G).run1 $(TESTDIR)/$(G).run2 \
-	    && echo "verify [$(G)]: zero warnings, smoke exit 0, determinism OK"
+	    && echo "verify [$(G)]: zero warnings, smoke exit 0, determinism OK ($(GAME_FRAMES) frames)"
 	@tail -1 $(TESTDIR)/$(G).smoke
+	@grep -m1 'paused=1' $(TESTDIR)/$(G).run1 || true
+	@grep -m1 'state=2' $(TESTDIR)/$(G).run1 || true
 	@if [ -f $(GAME_DIR)/struct_smoke.py ]; then \
 	    python3 $(GAME_DIR)/struct_smoke.py; \
 	fi
