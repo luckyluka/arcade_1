@@ -129,7 +129,7 @@
 #define BOOM_MAX  8
 #define PICK_MAX  8           /* pickups on the field at once          */
 #define CLOUD_N   4           /* few, wide: haze over the fields, not clutter */
-#define CLOUD_H   9           /* three 3 px steps, the puff's total height    */
+#define CLOUD_H   6           /* three 2 px steps, the puff's total height    */
 
 /* the pickup kinds — indices into drop_ref and the collect switch */
 #define PICK_POWER  0
@@ -200,10 +200,13 @@ int best_chain = 0;           /* highest chain reached this game     */
 int ev_i = 0;                 /* script cursor in level[]            */
 int ev_dropped = 0;           /* tail units dropped by cap           */
 int banner = 0;               /* current banner id (EV_BANNER)       */
+int flak_active = 0;          /* 1 while an AA flak zone fires       */
 
 /* --- internal state ------------------------------------------------------ */
 static int fire_timer, invuln, spawn_timer, prev_pad, title_t;
 static int wait_clear;        /* 1 while EV_BOSS/EV_WAIT_CLEAR holds */
+static int flak_x0, flak_x1;  /* flak zone x bounds                   */
+static int flak_timer;        /* frames until next flak burst         */
 static int hit_t;             /* frames left of a non-fatal hit's feedback:
                                * fast flicker, red ring, edge flash       */
 static int alt_flash;         /* HUD flash frames on ALT_GROUND crossing  */
@@ -242,7 +245,7 @@ static int clouds[CLOUD_N][3];              /* x, y, w */
 #define PATH_WEAVE   7
 #define PATH_COUNT   8
 
-struct foe  { int x, y, kind, hp, vx, vy, fire, t, hold, ay, path; };
+struct foe  { int x, y, kind, hp, vx, vy, fire, t, hold, ay, path, unit_idx; };
 struct shot { int x, y, vx, vy, team, age, dmg; }; /* team 0 = yours, 1 = theirs */
 struct boom { int x, y, big, age; };          /* age < 0 = free */
 struct drop { int x, y, kind, age; };         /* age < 0 = free  */
@@ -265,6 +268,45 @@ static const unsigned char go_hp[GO_KINDS]  = { 3, 4 };
 static const int           go_pts[GO_KINDS] = { 150, 100 };
 static const unsigned char go_w[GO_KINDS]   = { 22, 30 };
 static const unsigned char go_h[GO_KINDS]   = { 22, 26 };
+
+/* --- multi-part ground structures (authored, tied to dist) ------------
+ * Ground structures replace the hash-scattered gobjs. Each is a set of
+ * parts anchored in world space, scrolling with the ground. Parts can be
+ * damaged independently; structure-level logic runs per kind. All state
+ * is deterministic: no arcade1_rand(), pure functions of dist/frame. */
+
+/* part roles */
+#define GP_RUNWAY   0   /* indestructible runway / bridge strip        */
+#define GP_PARKED   1   /* parked fighter: destructible, takes off     */
+#define GP_FLANK    2   /* bridge flank turret: destructible, fires    */
+#define GP_CORE     3   /* bridge core: destructible, death → chain    */
+#define GP_RADAR    4   /* radar dish: destructible, speeds turrets    */
+#define GP_BUNKER   5   /* bunker: destructible, score only            */
+#define GP_CAR      6   /* convoy car: destructible, moving            */
+#define GPART_KINDS 7
+
+#define GST_MAX   4
+#define GPART_MAX 12
+
+struct gpart { int x, y, w, h, role, hp, st; }; /* st: 0 gone, 1 alive */
+struct gstruct {
+    int x, y;           /* anchor, world coords */
+    int kind;           /* GST_* */
+    int st;             /* 0 free, 1 active, 2 dying */
+    int nparts;
+    struct gpart parts[GPART_MAX];
+    int vx;             /* convoy x movement (px/frame) */
+    int sub;            /* sub-timer: takeoff / chain / fire-rate */
+};
+static struct gstruct gstructs[GST_MAX];
+static const int gstruct_pts[GST_KINDS] = { 400, 800, 600, 500 };
+
+static void gstruct_init(struct gstruct *gs, int kind, int x, int y);
+static void gstructs_update(int step);
+static void gstructs_draw(void);
+static void collide_structs(void);
+static void flak_update(void);
+static void gstruct_takeoff(struct gstruct *gs, int pi);
 /* --- altitude profile and tables (card 11.7, stretched 11.6) ----------- */
 /* Keyframes (dist, alt): linearly interpolated in integer math. Level
  * flight = two keyframes with equal alt; last keyframe holds. */
@@ -657,7 +699,7 @@ static void init_world(void)
     for (i = 0; i < CLOUD_N; i++) {               /* seeded, never time */
         clouds[i][0] = arcade1_rand(SCREEN_W);
         clouds[i][1] = HUD_H + arcade1_rand(SCREEN_H - HUD_H);
-        clouds[i][2] = 40 + arcade1_rand(4) * 12;   /* 40..76 px wide */
+        clouds[i][2] = 32 + arcade1_rand(4) * 8;    /* 32..60 px wide   */
     }
 }
 
@@ -688,10 +730,9 @@ static void pools_clear(void)
 static void clouds_update(int step)
 {
     int i;
-    step++;                                 /* one faster than the ground */
     for (i = 0; i < CLOUD_N; i++) {
-        clouds[i][1] += step;
-        if (clouds[i][1] > SCREEN_H) {      /* off the bottom: re-enter top */
+        clouds[i][1] += step;                   /* drift with the ground */
+        if (clouds[i][1] > SCREEN_H) {          /* off the bottom: re-enter top */
             clouds[i][1] = HUD_H - CLOUD_H;
             clouds[i][0] = (state == 1)
                 ? arcade1_rand(SCREEN_W)
@@ -989,7 +1030,7 @@ static void damage_gobj(struct gobj *g, int dmg)
 /* One foe enters the field: hp, first-shot delay, hover line and the
  * movement table from the header's fleet list. The n_* counters are the
  * observable mix (--vars evidence that composition follows the wave). */
-static void spawn_foe(int s, int k, int x, int y)
+static void spawn_foe(int s, int k, int x, int y, int unit_idx)
 {
     struct foe *f = &foes[s];
     f->x = x;
@@ -999,8 +1040,9 @@ static void spawn_foe(int s, int k, int x, int y)
     f->t = 0;
     f->ay = 0;                                    /* fall remainder */
     f->path = PATH_NONE;
-    f->fire = FIRST_SHOT_MIN + arcade1_rand(60);  /* first shot: never early */
-    f->hold = HUD_H + 14 + arcade1_rand(4) * 16;  /* sentry hover line   */
+    f->unit_idx = unit_idx;
+    f->fire = 40 + unit_idx * 12;                 /* deterministic first shot */
+    f->hold = HUD_H + 14 + (unit_idx & 3) * 16;   /* sentry hover line   */
     switch (k) {
     case FOE_BOSS:                       /* overrides the defaults above */
         f->hp = 20 + 4 * wave;           /* the wave it guards sets the
@@ -1016,11 +1058,11 @@ static void spawn_foe(int s, int k, int x, int y)
         f->vy = 1 + wscale();
         break;
     case FOE_SENTRY:
-        f->vx = arcade1_rand(2) ? 1 : -1;     /* drifts down, then sways */
+        f->vx = (unit_idx & 1) ? 1 : -1;      /* drifts down, then sways */
         f->vy = 1;
         break;
     case FOE_DART:
-        f->vx = arcade1_rand(2) ? 1 : -1;
+        f->vx = (unit_idx & 1) ? 1 : -1;
         f->vy = 4 + wscale();                 /* the fastest thing up there */
         break;
     case FOE_TANK:
@@ -1054,7 +1096,7 @@ static const unsigned char filler_on[4] = { 0, 0, 0, 0 };
 
 /* Spawn a script foe at an authored (x, y) with optional path. Never draws
  * from arcade1_rand() for position or direction; drops tail units on cap. */
-static void spawn_foe_at(int k, int x, int y, int path, int vx_override)
+static void spawn_foe_at(int k, int x, int y, int path, int vx_override, int unit_idx)
 {
     int s;
     if (k != FOE_BOSS && enemies >= 12) {
@@ -1068,7 +1110,7 @@ static void spawn_foe_at(int k, int x, int y, int path, int vx_override)
         ev_dropped++;
         return;
     }
-    spawn_foe(s, k, x, y);
+    spawn_foe(s, k, x, y, unit_idx);
     foes[s].path = path;
     if (vx_override != 99)
         foes[s].vx = vx_override;
@@ -1097,6 +1139,338 @@ static void spawn_gobj_at(int k, int x)
     n_gobj++;
 }
 
+/* --- multi-part ground structures ------------------------------------- */
+static void gstruct_init(struct gstruct *gs, int kind, int x, int y)
+{
+    int i, p, fx;
+    gs->x = x;
+    gs->y = y;
+    gs->kind = kind;
+    gs->st = 1;
+    gs->vx = 0;
+    gs->sub = 0;
+    gs->nparts = 0;
+    for (i = 0; i < GPART_MAX; i++)
+        gs->parts[i].st = 0;
+
+    switch (kind) {
+    case GST_AIRSTRIP: {
+        gs->parts[0].x = x + 0;    gs->parts[0].y = y + 4;
+        gs->parts[0].w = 160;      gs->parts[0].h = 8;
+        gs->parts[0].role = GP_RUNWAY; gs->parts[0].hp = 0; gs->parts[0].st = 1;
+        gs->nparts = 1;
+        for (fx = 0; fx < 3; fx++) {
+            p = 1 + fx;
+            gs->parts[p].x = x + 24 + fx * 52;
+            gs->parts[p].y = y - 24;
+            gs->parts[p].w = 24;   gs->parts[p].h = 14;
+            gs->parts[p].role = GP_PARKED; gs->parts[p].hp = 2; gs->parts[p].st = 1;
+            gs->nparts++;
+        }
+        gs->sub = 150;
+        break;
+    }
+    case GST_BRIDGE: {
+        gs->parts[0].x = x + 0;   gs->parts[0].y = y + 8;
+        gs->parts[0].w = 60;      gs->parts[0].h = 6;
+        gs->parts[0].role = GP_RUNWAY; gs->parts[0].hp = 0; gs->parts[0].st = 1;
+        gs->parts[1].x = x + 80;  gs->parts[1].y = y + 8;
+        gs->parts[1].w = 60;      gs->parts[1].h = 6;
+        gs->parts[1].role = GP_RUNWAY; gs->parts[1].hp = 0; gs->parts[1].st = 1;
+        gs->parts[2].x = x + 10;  gs->parts[2].y = y - 12;
+        gs->parts[2].w = 22;      gs->parts[2].h = 22;
+        gs->parts[2].role = GP_FLANK; gs->parts[2].hp = 3; gs->parts[2].st = 1;
+        gs->parts[3].x = x + 108; gs->parts[3].y = y - 12;
+        gs->parts[3].w = 22;      gs->parts[3].h = 22;
+        gs->parts[3].role = GP_FLANK; gs->parts[3].hp = 3; gs->parts[3].st = 1;
+        gs->parts[4].x = x + 55;  gs->parts[4].y = y - 20;
+        gs->parts[4].w = 30;      gs->parts[4].h = 30;
+        gs->parts[4].role = GP_CORE; gs->parts[4].hp = 6; gs->parts[4].st = 1;
+        gs->nparts = 5;
+        gs->sub = 0;
+        break;
+    }
+    case GST_RADAR_BNK: {
+        gs->parts[0].x = x + 40;  gs->parts[0].y = y - 18;
+        gs->parts[0].w = 24;      gs->parts[0].h = 24;
+        gs->parts[0].role = GP_RADAR; gs->parts[0].hp = 4; gs->parts[0].st = 1;
+        gs->parts[1].x = x + 90;  gs->parts[1].y = y - 12;
+        gs->parts[1].w = 30;      gs->parts[1].h = 20;
+        gs->parts[1].role = GP_BUNKER; gs->parts[1].hp = 4; gs->parts[1].st = 1;
+        gs->parts[2].x = x + 10;  gs->parts[2].y = y - 8;
+        gs->parts[2].w = 22;      gs->parts[2].h = 22;
+        gs->parts[2].role = GP_FLANK; gs->parts[2].hp = 3; gs->parts[2].st = 1;
+        gs->parts[3].x = x + 140; gs->parts[3].y = y - 8;
+        gs->parts[3].w = 22;      gs->parts[3].h = 22;
+        gs->parts[3].role = GP_FLANK; gs->parts[3].hp = 3; gs->parts[3].st = 1;
+        gs->nparts = 4;
+        gs->sub = 0;
+        break;
+    }
+    case GST_CONVOY: {
+        gs->vx = 1;
+        gs->parts[0].x = x + 0;   gs->parts[0].y = y - 12;
+        gs->parts[0].w = 28;      gs->parts[0].h = 16;
+        gs->parts[0].role = GP_CAR; gs->parts[0].hp = 4; gs->parts[0].st = 1;
+        gs->parts[1].x = x + 36;  gs->parts[1].y = y - 12;
+        gs->parts[1].w = 28;      gs->parts[1].h = 16;
+        gs->parts[1].role = GP_CAR; gs->parts[1].hp = 4; gs->parts[1].st = 1;
+        gs->parts[2].x = x + 72;  gs->parts[2].y = y - 12;
+        gs->parts[2].w = 28;      gs->parts[2].h = 16;
+        gs->parts[2].role = GP_CAR; gs->parts[2].hp = 4; gs->parts[2].st = 1;
+        gs->nparts = 3;
+        gs->sub = 0;
+        break;
+    }
+    default: break;
+    }
+}
+
+static void spawn_struct(int kind, int x, int y)
+{
+    int i;
+    for (i = 0; i < GST_MAX; i++)
+        if (gstructs[i].st != 1)
+            break;
+    if (i == GST_MAX)
+        return;
+    gstruct_init(&gstructs[i], kind, x, y);
+}
+
+static void gstruct_takeoff(struct gstruct *gs, int pi)
+{
+    int p, s;
+    if (pi >= 0) {
+        if (gs->parts[pi].role != GP_PARKED || gs->parts[pi].st != 1)
+            return;
+        p = pi;
+    } else {
+        for (p = 0; p < gs->nparts; p++)
+            if (gs->parts[p].role == GP_PARKED && gs->parts[p].st == 1)
+                break;
+        if (p == gs->nparts)
+            return;
+    }
+    for (s = 0; s < FOE_MAX; s++)
+        if (foes[s].hp <= 0)
+            break;
+    if (s == FOE_MAX)
+        return;
+    spawn_foe(s, FOE_DIVER, gs->parts[p].x, gs->parts[p].y, 0);
+    gs->parts[p].st = 0;
+    sfx(900, 220, 12);
+}
+
+static void damage_gpart(struct gstruct *gs, int pi, int dmg)
+{
+    struct gpart *pt = &gs->parts[pi];
+    pt->hp -= dmg;
+    if (pt->hp > 0)
+        return;
+    pt->hp = 0;
+    pt->st = 0;
+
+    if (gs->kind == GST_BRIDGE && pt->role == GP_CORE) {
+        int q;
+        gs->st = 2;
+        score_add(2000, 3);
+        for (q = 0; q < gs->nparts; q++) {
+            struct gpart *qt = &gs->parts[q];
+            if (qt->st == 1) {
+                qt->st = 0;
+                spawn_boom(qt->x + qt->w / 2 - 16, qt->y + qt->h / 2 - 16, 1);
+            }
+        }
+        spawn_boom(pt->x + pt->w / 2 - 16, pt->y + pt->h / 2 - 16, 1);
+        sfx(1400, 120, 30);
+        return;
+    }
+
+    score_add(100, 1);
+    spawn_boom(pt->x + pt->w / 2 - 16, pt->y + pt->h / 2 - 16,
+               pt->role == GP_CORE || pt->role == GP_PARKED);
+    sfx(700, 160, 14);
+
+    if (gs->kind == GST_AIRSTRIP && pt->role == GP_PARKED)
+        score_add(200, 0);
+    else if (gs->kind == GST_RADAR_BNK && pt->role == GP_RADAR)
+        score_add(300, 0);
+    else if (gs->kind == GST_CONVOY && pt->role == GP_CAR)
+        score_add(100, 0);
+}
+
+static void gstructs_update(int step)
+{
+    int i, p;
+    for (i = 0; i < GST_MAX; i++) {
+        struct gstruct *gs = &gstructs[i];
+        if (gs->st != 1)
+            continue;
+        if (gs->kind == GST_CONVOY) {
+            gs->x += gs->vx;
+            if (gs->x < 16) { gs->x = 16; gs->vx = 1; }
+            if (gs->x > SCREEN_W - 100) { gs->x = SCREEN_W - 100; gs->vx = -1; }
+            for (p = 0; p < gs->nparts; p++) {
+                gs->parts[p].x = gs->x + p * 36;
+                gs->parts[p].y = gs->y - 12;
+            }
+        } else {
+            gs->y += step;
+            for (p = 0; p < gs->nparts; p++)
+                gs->parts[p].y += step;
+        }
+        switch (gs->kind) {
+        case GST_AIRSTRIP:
+            if (gs->sub > 0) {
+                if (--gs->sub <= 0) {
+                    gstruct_takeoff(gs, -1);
+                    gs->sub = 120;
+                }
+            }
+            for (p = 0; p < gs->nparts; p++) {
+                struct gpart *pt = &gs->parts[p];
+                if (pt->role == GP_PARKED && pt->st == 1 && pt->y > HUD_H + 80)
+                    gstruct_takeoff(gs, p);
+            }
+            break;
+        case GST_BRIDGE:
+        case GST_RADAR_BNK:
+        case GST_CONVOY:
+            break;
+        }
+        if (gs->y > SCREEN_H + 60)
+            gs->st = 2;
+    }
+}
+
+static void gstructs_draw(void)
+{
+    int i, p;
+    for (i = 0; i < GST_MAX; i++) {
+        struct gstruct *gs = &gstructs[i];
+        if (gs->st != 1)
+            continue;
+        for (p = 0; p < gs->nparts; p++) {
+            struct gpart *pt = &gs->parts[p];
+            if (pt->st != 1)
+                continue;
+            switch (pt->role) {
+            case GP_RUNWAY:
+                arcade1_rect(pt->x, pt->y, pt->w, pt->h, ground_col[4]);
+                break;
+            case GP_PARKED:
+                arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_go[1]);
+                arcade1_rect(pt->x + 4, pt->y + 4, pt->w - 8, pt->h - 8, c_go[0]);
+                break;
+            case GP_FLANK:
+                arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_go[0]);
+                arcade1_rect(pt->x + 4, pt->y + 4, pt->w - 8, pt->h - 8, c_go[1]);
+                break;
+            case GP_CORE:
+                arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_warn);
+                break;
+            case GP_RADAR:
+                arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_go[1]);
+                arcade1_rect(pt->x + 6, pt->y + 6, pt->w - 12, pt->h - 12, c_score);
+                break;
+            case GP_BUNKER:
+                arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_go[2]);
+                arcade1_rect(pt->x + 4, pt->y + 4, pt->w - 8, pt->h / 2 - 2, c_go[3]);
+                break;
+            case GP_CAR:
+                arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_go[0]);
+                arcade1_rect(pt->x + 4, pt->y + 4, pt->w - 8, pt->h - 8, c_go[1]);
+                break;
+            }
+        }
+    }
+}
+
+static void collide_structs(void)
+{
+    int i, p, j;
+    for (i = 0; i < SH_MAX; i++) {
+        struct shot *s = &shs[i];
+        if (s->age < 0 || s->team != 0)
+            continue;
+        for (j = 0; j < GST_MAX; j++) {
+            struct gstruct *gs = &gstructs[j];
+            if (gs->st != 1)
+                continue;
+            for (p = 0; p < gs->nparts; p++) {
+                struct gpart *pt = &gs->parts[p];
+                if (pt->st != 1 || pt->hp <= 0)
+                    continue;
+                if (!overlap(s->x + bolt_frames[0].cx, s->y + bolt_frames[0].cy,
+                             bolt_frames[0].cw, bolt_frames[0].ch,
+                             pt->x, pt->y, pt->w, pt->h))
+                    continue;
+                s->age = -1;
+                damage_gpart(gs, p, s->dmg);
+                break;
+            }
+        }
+    }
+}
+
+/* --- flak zones -----------------------------------------------------------
+ * Scripted AA flak: in an x-window, bursts fire needles upward at the
+ * player's column. Burst rate is burst_ms frames; each burst is a tight
+ * 3-needle volley. Purely deterministic: driven by dist crossing and a
+ * frame counter, never by arcade1_rand(). */
+static void flak_update(void)
+{
+    int s;
+    if (!flak_active)
+        return;
+    if (dist > flak_x1) {           /* left the zone */
+        flak_active = 0;
+        return;
+    }
+    if (flak_timer > 0) {
+        if (--flak_timer == 0) {
+            /* fire a 3-needle volley up from ground at player's column */
+            for (s = 0; s < SH_MAX; s++)
+                if (shs[s].age < 0)
+                    break;
+            if (s < SH_MAX) {
+                shs[s].x = px + PLAYER_W / 2 - 1;
+                shs[s].y = HUD_H + band_h + 4;
+                shs[s].vx = 0;
+                shs[s].vy = -6;
+                shs[s].team = 1;
+                shs[s].dmg = 1;
+                shs[s].age = 0;
+            }
+            for (s = 0; s < SH_MAX; s++)
+                if (shs[s].age < 0)
+                    break;
+            if (s < SH_MAX) {
+                shs[s].x = px + PLAYER_W / 2 - 7;
+                shs[s].y = HUD_H + band_h + 4;
+                shs[s].vx = -1;
+                shs[s].vy = -6;
+                shs[s].team = 1;
+                shs[s].dmg = 1;
+                shs[s].age = 0;
+            }
+            for (s = 0; s < SH_MAX; s++)
+                if (shs[s].age < 0)
+                    break;
+            if (s < SH_MAX) {
+                shs[s].x = px + PLAYER_W / 2 + 7;
+                shs[s].y = HUD_H + band_h + 4;
+                shs[s].vx = 1;
+                shs[s].vy = -6;
+                shs[s].team = 1;
+                shs[s].dmg = 1;
+                shs[s].age = 0;
+            }
+            flak_timer = 20;        /* 20 frames between bursts (~1/3 s) */
+        }
+    }
+}
+
 static void spawn_drop_at(int kind, int x, int y)
 {
     int i;
@@ -1114,13 +1488,13 @@ static void spawn_drop_at(int kind, int x, int y)
 
 static void piece_wall(int gap_x, int gap_w)
 {
-    int x;
+    int x, u = 0;
     if (gap_w <= 0)
         gap_w = 72;
     for (x = 20; x <= SCREEN_W - 54; x += 48) {
         if (x + 34 > gap_x && x < gap_x + gap_w)
             continue;
-        spawn_foe_at(FOE_DIVER, x, HUD_H - 36, PATH_NONE, 0);
+        spawn_foe_at(FOE_DIVER, x, HUD_H - 36, PATH_NONE, 0, u++);
     }
 }
 
@@ -1129,7 +1503,7 @@ static void piece_rain(int start_x, int end_x)
     int i, n = 6;
     for (i = 0; i < n; i++) {
         int x = start_x + ((end_x - start_x) * i) / (n - 1);
-        spawn_foe_at(FOE_DIVER, x, HUD_H - 32 - i * 28, PATH_NONE, 0);
+        spawn_foe_at(FOE_DIVER, x, HUD_H - 32 - i * 28, PATH_NONE, 0, i);
     }
 }
 
@@ -1140,8 +1514,8 @@ static void piece_pincer(int y_off, int pairs)
         pairs = 2;
     for (i = 0; i < pairs; i++) {
         int y = HUD_H + y_off + i * 26;
-        spawn_foe_at(FOE_WEAVER, 8, y, PATH_SWEEP_R, 2);
-        spawn_foe_at(FOE_WEAVER, SCREEN_W - 44, y, PATH_SWEEP_L, -2);
+        spawn_foe_at(FOE_WEAVER, 8, y, PATH_SWEEP_R, 2, i);
+        spawn_foe_at(FOE_WEAVER, SCREEN_W - 44, y, PATH_SWEEP_L, -2, i);
     }
 }
 
@@ -1153,18 +1527,18 @@ static void piece_sweep(int dir, int y_band)
     int vx = dir ? -4 : 4;
     for (i = 0; i < 5; i++) {
         int x = dir ? (SCREEN_W + i * 32) : (-20 - i * 32);
-        spawn_foe_at(FOE_DART, x, y + (i & 1) * 14, path, vx);
+        spawn_foe_at(FOE_DART, x, y + (i & 1) * 14, path, vx, i);
     }
 }
 
 static void piece_nest(int cx, int divers)
 {
     int i;
-    spawn_foe_at(FOE_SENTRY, cx - 72, HUD_H - 28, PATH_NONE, 1);
-    spawn_foe_at(FOE_SENTRY, cx + 50, HUD_H - 28, PATH_NONE, -1);
+    spawn_foe_at(FOE_SENTRY, cx - 72, HUD_H - 28, PATH_NONE, 1, 0);
+    spawn_foe_at(FOE_SENTRY, cx + 50, HUD_H - 28, PATH_NONE, -1, 1);
     for (i = 0; i < divers; i++)
         spawn_foe_at(FOE_DIVER, cx - 24 + (i % 3) * 24,
-                     HUD_H - 48 - i * 26, PATH_NONE, 0);
+                     HUD_H - 48 - i * 26, PATH_NONE, 0, i);
 }
 
 static void piece_curtain(int cx, int tanks)
@@ -1176,7 +1550,7 @@ static void piece_curtain(int cx, int tanks)
         int x = cx + (i - tanks / 2) * 84;
         if (x < 24) x = 24;
         if (x > SCREEN_W - 64) x = SCREEN_W - 64;
-        spawn_foe_at(FOE_TANK, x, HUD_H - 48, PATH_NONE, 0);
+        spawn_foe_at(FOE_TANK, x, HUD_H - 48, PATH_NONE, 0, i);
     }
 }
 
@@ -1186,7 +1560,7 @@ static void piece_mirror(int cx, int count)
     if (count <= 0)
         count = 1;
     for (i = 0; i < count; i++)
-        spawn_foe_at(FOE_ACE, cx + i * 48, HUD_H - 40 - i * 24, PATH_NONE, 0);
+        spawn_foe_at(FOE_ACE, cx + i * 48, HUD_H - 40 - i * 24, PATH_NONE, 0, i);
 }
 
 static void piece_column_g(int col_x, int count)
@@ -1197,7 +1571,7 @@ static void piece_column_g(int col_x, int count)
     for (i = 0; i < count; i++)
         spawn_gobj_at(i & 1 ? GO_BUILDING : GO_TURRET,
                       col_x + (i & 1) * 44);
-    spawn_foe_at(FOE_TANK, col_x, HUD_H - 48, PATH_NONE, 0);
+    spawn_foe_at(FOE_TANK, col_x, HUD_H - 48, PATH_NONE, 0, i);
 }
 
 static void piece_silence(int pickup_x, int count)
@@ -1221,7 +1595,7 @@ static void piece_swarm(int cx, int count)
         int x = cx + dx;
         if (x < 16) x = 16;
         if (x > SCREEN_W - 50) x = SCREEN_W - 50;
-        spawn_foe_at(FOE_DIVER, x, HUD_H - 36 - dy, PATH_NONE, 0);
+        spawn_foe_at(FOE_DIVER, x, HUD_H - 36 - dy, PATH_NONE, 0, i);
     }
 }
 
@@ -1234,7 +1608,7 @@ static void piece_ambush(int cx, int count)
         int x = cx + (i - count / 2) * 64;
         if (x < 20) x = 20;
         if (x > SCREEN_W - 56) x = SCREEN_W - 56;
-        spawn_foe_at(FOE_WEAVER, x, SCREEN_H + 8 + i * 24, PATH_AMBUSH, 0);
+        spawn_foe_at(FOE_WEAVER, x, SCREEN_H + 8 + i * 24, PATH_AMBUSH, 0, i);
     }
 }
 
@@ -1272,10 +1646,19 @@ static void level_step(void)
         case EV_GROUND:
             spawn_gobj_at(e->a, e->x);
             break;
+        case EV_STRUCT:
+            spawn_struct(e->a, e->x, (int)e->b);
+            break;
+        case EV_FLAK:
+            flak_x0 = e->a;
+            flak_x1 = e->x;
+            flak_timer = e->b;
+            flak_active = 1;
+            break;
         case EV_BOSS:
             spawn_foe_at(FOE_BOSS,
                          (SCREEN_W - foe_ref(FOE_BOSS)->w) / 2,
-                         -foe_ref(FOE_BOSS)->h, PATH_NONE, 1);
+                         -foe_ref(FOE_BOSS)->h, PATH_NONE, 1, 0);
             wait_clear = 1;
             return;
         case EV_WAIT_CLEAR:
@@ -1300,7 +1683,7 @@ static void spawn_wave(void)
 {
     int u = 0;                        /* unit index across the whole wave */
     int k, i, s;
-    int base = 30 + arcade1_rand(110);  /* formation x, from the LCG */
+    int base = 30 + (wave * 37) % 110;  /* formation x, deterministic */
     wave++;
     if (wave % 10 == 0) {             /* every 10th wave: the boss, alone */
         for (s = 0; s < FOE_MAX; s++)
@@ -1309,7 +1692,7 @@ static void spawn_wave(void)
         if (s < FOE_MAX)
             spawn_foe(s, FOE_BOSS,
                       (SCREEN_W - foe_ref(FOE_BOSS)->w) / 2,
-                      -foe_ref(FOE_BOSS)->h);   /* fully above the screen */
+                      -foe_ref(FOE_BOSS)->h, 0);   /* fully above the screen */
         return;
     }
     for (k = 0; k < FOE_KINDS; k++) {
@@ -1331,9 +1714,9 @@ static void spawn_wave(void)
             /* staggered entry: a 71 px formation step, four rows deep
              * above the screen — the y offset is the entry delay */
             spawn_foe(s, k,
-                      24 + ((base + u * 71 + arcade1_rand(24))
+                      24 + ((base + u * 71 + ((u * 13) % 24))
                             % (SCREEN_W - 72)),
-                      HUD_H - 32 - (u % 4) * 26);
+                      HUD_H - 32 - (u % 4) * 26, u);
             u++;
         }
     }
@@ -1367,7 +1750,7 @@ static void path_step(struct foe *f)
     if (f->path == PATH_SWEEP_R || f->path == PATH_SWEEP_L ||
         f->path == PATH_WEAVE) {
         if (--f->fire <= 0) {
-            f->fire = WEAVER_FIRE_MIN + arcade1_rand(60);
+            f->fire = WEAVER_FIRE_MIN + (f->unit_idx * 17) % 60;
             if (f->y > HUD_H)
                 fire_needle(f);
         }
@@ -1409,7 +1792,7 @@ static void foes_update(void)
             } else {
                 f->vy = 0;
                 if (--f->fire <= 0) {
-                    f->fire = 80 + arcade1_rand(40);
+                    f->fire = 80 + (f->unit_idx * 13) % 40;
                     if (f->y > HUD_H)
                         fire_arc(f);
                 }
@@ -1417,7 +1800,7 @@ static void foes_update(void)
             break;
         case FOE_WEAVER:                    /* bounce + lean a needle */
             if (--f->fire <= 0) {
-                f->fire = WEAVER_FIRE_MIN + arcade1_rand(60);
+            f->fire = WEAVER_FIRE_MIN + (f->unit_idx * 17) % 60;
                 if (f->y > HUD_H)
                     fire_needle(f);
             }
@@ -1428,7 +1811,7 @@ static void foes_update(void)
             } else if (f->t < 300) {
                 f->vy = 0;
                 if (--f->fire <= 0) {
-                    f->fire = 75 + arcade1_rand(45);
+                    f->fire = 75 + (f->unit_idx * 11) % 45;
                     if (f->x < 120 || f->x > SCREEN_W - 140)
                         fire_sniper(f);
                     else
@@ -1446,7 +1829,7 @@ static void foes_update(void)
             break;
         case FOE_TANK:                      /* slow hull, 3-needle spray */
             if (--f->fire <= 0) {
-                f->fire = 90 + arcade1_rand(40);
+                f->fire = 90 + (f->unit_idx * 7) % 40;
                 if (f->y > HUD_H)
                     fire_spray(f);
             }
@@ -1459,7 +1842,7 @@ static void foes_update(void)
                 v = -2;
             f->vx = v;
             if (--f->fire <= 0) {
-                f->fire = 70 + arcade1_rand(30);
+                f->fire = 70 + (f->unit_idx * 5) % 30;
                 if (f->y > HUD_H)
                     fire_twin(f);
             }
@@ -1771,6 +2154,9 @@ static void collide(void)
             }
         }
 
+    /* your bolts vs authored ground structures */
+    collide_structs();
+
     /* pickups vs you: touch collects, even mid-invulnerability */
     for (i = 0; i < PICK_MAX; i++) {
         struct drop *d = &drops[i];
@@ -1917,6 +2303,7 @@ static void start_game(void)
     ev_i = 0;
     ev_dropped = 0;
     banner = 0;
+    flak_active = 0;
     wait_clear = 0;
     last_tap = -1000;               /* no bomb window carries over      */
     bomb_mark = 0;
@@ -2012,8 +2399,8 @@ static void update(unsigned pad)
 
     scroll += step;                 /* every ground-locked layer uses step */
     clouds_update(step);
-    if (altitude && scroll % GOBJ_SPACING < step)
-        spawn_gobj();               /* one slot per GOBJ_SPACING px */
+    gstructs_update(step);          /* authored multi-part structures */
+    flak_update();                  /* scripted AA flak bursts            */
     if (invuln > 0)
         invuln--;
     if (hit_t > 0)
@@ -2165,9 +2552,9 @@ static void draw_clouds(void)
     for (i = 0; i < cloud_n; i++) {
         int x = clouds[i][0], y = clouds[i][1], w = clouds[i][2];
         int s1 = w / 5, s2 = w / 12;       /* shoulder insets */
-        arcade1_rect(x + s1, y,           w - 2 * s1, 3, c_haze[0]);
-        arcade1_rect(x + s2, y + 3,       w - 2 * s2, 3, c_haze[1]);
-        arcade1_rect(x,      y + CLOUD_H - 3, w,      3, c_haze[2]);
+        arcade1_rect(x + s1, y,           w - 2 * s1, 2, c_haze[0]);   /* crown */
+        arcade1_rect(x + s2, y + 2,       w - 2 * s2, 2, c_haze[1]);   /* body  */
+        arcade1_rect(x,      y + 4,       w,      2, c_haze[2]);       /* base  */
     }
 }
 
@@ -2297,7 +2684,14 @@ static void draw(void)
     draw_ground();
     draw_trees();
     draw_gobjs();
+    gstructs_draw();
     draw_clouds();
+
+    /* flak burst flash: red flash at ground level where flak fires */
+    if (flak_active) {
+        arcade1_rect(flak_x0, HUD_H + band_h + 4, flak_x1 - flak_x0, 2,
+                     arcade1_rgb(0x40, 0x08, 0x08));
+    }
 
     for (i = 0; i < FOE_MAX; i++) {            /* flag 2 = flip Y: they dive */
         struct foe *f = &foes[i];

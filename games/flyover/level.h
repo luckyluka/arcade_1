@@ -7,6 +7,8 @@
  * Ops:
  *   EV_PIECE      a = PIECE_*, x = authored x/dir, b = count/param
  *   EV_GROUND     a = GO_*,    x = authored x,     b = unused
+ *   EV_STRUCT     a = GST_*,   x = authored x,     b = authored y
+ *   EV_FLAK       a = x0,      x = x1,      b = burst_ms   flak zone
  *   EV_BOSS       a = boss #,  x = 0,              b = 0 (holds until clear)
  *   EV_WAIT_CLEAR a = 0,       x = 0,              b = 0 (holds until clear)
  *   EV_BEAT       a = 0,       x = 0,              b = 0 (increments wave)
@@ -15,6 +17,8 @@
 
 #define EV_PIECE      0
 #define EV_GROUND     1
+#define EV_STRUCT     6
+#define EV_FLAK       7
 #define EV_BOSS       2
 #define EV_WAIT_CLEAR 3
 #define EV_BEAT       4
@@ -32,6 +36,13 @@
 #define PIECE_SWARM    9
 #define PIECE_AMBUSH   10
 #define PIECE_COUNT    11
+
+/* Ground structure kinds (EV_STRUCT, a = GST_*) */
+#define GST_AIRSTRIP   0   /* runway: parked fighters take off if not shot */
+#define GST_BRIDGE     1   /* flank turrets + core; core death → chain     */
+#define GST_RADAR_BNK  2   /* radar speeds nearby turrets; snipe it first  */
+#define GST_CONVOY     3   /* 3 moving armored cars; lead your shots       */
+#define GST_KINDS      4
 
 struct ev {
     unsigned short at;
@@ -103,7 +114,10 @@ static const struct ev level[] = {
     { 21600, EV_BANNER, 2,   0,   0 },
     { 21800, EV_BEAT,   0,   0,   0 },
     { 21800, EV_GROUND, 1, 140,   0 },
+    { 22200, EV_STRUCT, GST_AIRSTRIP, 100, -40 },
     { 22200, EV_PIECE,  PIECE_COLUMN_G, 120,  3 },
+    { 22600, EV_FLAK,   90, 220,   60 },   /* AA flak over the airstrip */
+    { 23500, EV_STRUCT, GST_BRIDGE,     160, -40 },
     { 23000, EV_PIECE,  PIECE_PINCER,    36,  2 },
     { 23800, EV_PIECE,  PIECE_CURTAIN,  200,  2 },
     { 24600, EV_PIECE,  PIECE_SILENCE,  220,  3 },
@@ -115,8 +129,12 @@ static const struct ev level[] = {
     { 26600, EV_BEAT,   0,   0,   0 },
     { 26600, EV_GROUND, 0, 280,   0 },
     { 27000, EV_PIECE,  PIECE_NEST,     200,  3 },
+    { 27200, EV_STRUCT, GST_RADAR_BNK, 120, -40 },
+    { 27400, EV_FLAK,   60, 180,   60 },   /* AA flak over radar */
     { 27800, EV_PIECE,  PIECE_SWEEP,      1, 48 },
+    { 28500, EV_STRUCT, GST_CONVOY,     80, -40 },
     { 28600, EV_PIECE,  PIECE_MIRROR,   220,  1 },
+    { 28700, EV_FLAK,   240, 380,   60 },  /* AA flak over convoy route */
     { 29400, EV_PIECE,  PIECE_SILENCE,  220,  3 },
     { 30000, EV_BEAT,   0,   0,   0 },
     { 30000, EV_BOSS,   3,   0,   0 },
