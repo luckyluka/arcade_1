@@ -3208,7 +3208,7 @@ static const unsigned char tree_sheet[800] = {
 };
 
 static const sprite4_ref tree_frames[TREE_FRAMES] = {
-    { tree_sheet + 0 * TREE_STRIDE, TREE_W, TREE_H, 15, 0, 0, 0, 0, 0, 0 },
+    { tree_sheet + 0 * TREE_STRIDE, TREE_W, TREE_H, 12, 0, 0, 0, 0, 0, 0 },
 };
 
 static const unsigned int player_palette[16] = {

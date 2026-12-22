@@ -87,6 +87,40 @@
 #include "assets.h"
 #include "level.h"
 #include "text.h"
+#include "ship8_007_assets.h"
+#include "ship8_003_assets.h"
+#include "ship8_008_assets.h"
+#include "ship8_009_assets.h"
+#include "ship8_010_assets.h"
+#include "ship8_011_assets.h"
+#include "ship8_012_assets.h"
+#include "ship8_013_assets.h"
+#include "ship8_014_assets.h"
+#include "ship8_015_assets.h"
+#include "ship8_016_assets.h"
+#include "orb_pickup_assets.h"
+#include "effects/bolt_cyan/bolt_cyan_assets.h"
+#include "effects/needle_cyan/needle_cyan_assets.h"
+#include "effects/boom_big/boom_big_assets.h"
+#include "effects/boom_small/boom_small_assets.h"
+
+/* 8-bpp effect frame tables (each _fNN is a separate static array) */
+static const unsigned char *const bolt_cyan_frames[BOLT_CYAN_FRAMES] = {
+    bolt_cyan_f00, bolt_cyan_f01, bolt_cyan_f02, bolt_cyan_f03
+};
+static const unsigned char *const needle_cyan_frames[NEEDLE_CYAN_FRAMES] = {
+    needle_cyan_f00, needle_cyan_f01, needle_cyan_f02, needle_cyan_f03
+};
+static const unsigned char *const boom_big_frames[BOOM_BIG_FRAMES] = {
+    boom_big_f00, boom_big_f01, boom_big_f02, boom_big_f03,
+    boom_big_f04, boom_big_f05, boom_big_f06, boom_big_f07,
+    boom_big_f08, boom_big_f09, boom_big_f10, boom_big_f11
+};
+static const unsigned char *const boom_small_frames[BOOM_SMALL_FRAMES] = {
+    boom_small_f00, boom_small_f01, boom_small_f02, boom_small_f03,
+    boom_small_f04, boom_small_f05, boom_small_f06, boom_small_f07,
+    boom_small_f08, boom_small_f09, boom_small_f10, boom_small_f11
+};
 
 #define SCREEN_W 960
 #define SCREEN_H 540
@@ -145,17 +179,22 @@
 #define PICK_BOMB   2
 
 /* the fleet's kinds — indices into foe_hp/foe_pts/fleet_tab and the
- * sprite tables (foe_ref) */
+ * sprite tables (foe_ref). 9 fleet kinds; the boss rides at index 9
+ * (== FOE_KINDS), which is the last slot of every table. */
 #define FOE_DIVER  0
 #define FOE_WEAVER 1
 #define FOE_SENTRY 2
 #define FOE_DART   3
 #define FOE_TANK   4
 #define FOE_ACE    5
-#define FOE_KINDS  6
+#define FOE_SHARK  6
+#define FOE_SLIME  7
+#define FOE_JACK   8
+#define FOE_KINDS  9
 /* the boss is a kind for damage/ref purposes but never a fleet kind:
- * wave 10, 20, ... spawn it INSTEAD of a wave composition */
-#define FOE_BOSS   6
+ * wave 10, 20, ... spawn it INSTEAD of a wave composition. Index 9
+ * (== FOE_KINDS) is the last slot of every fleet table. */
+#define FOE_BOSS   9
 
 /* --- observable state: file-scope globals, the tools read them by name -- */
 int state = 0;                /* 0 attract/title, 1 flying, 2 summary,
@@ -179,6 +218,7 @@ int scroll = 0;               /* how far the world has scrolled, px */
  * table changes with the wave (card 11.1's acceptance) */
 int n_diver = 0, n_weaver = 0, n_sentry = 0;
 int n_dart = 0, n_tank = 0, n_ace = 0;
+int n_shark = 0, n_slime = 0, n_jack = 0;
 /* weapons and pickups (card 11.2) — the lock vars of the acceptance */
 int power = 0;                /* 0..3: the volley's level            */
 int shield = 0;               /* 1 = one hit still buffered          */
@@ -422,34 +462,34 @@ static const unsigned char go_pick[4][4] = {
 
 /* --- the fleet's tables --------------------------------------------------- */
 static const unsigned char foe_hp[FOE_KINDS + 1] =
-    { 1, 2, 3, 1, 5, 4, 0 };   /* boss hp is set at spawn: 20+4*wave */
+    { 1, 2, 3, 1, 5, 4, 3, 2, 1, 0 };   /* boss hp is set at spawn: 20+4*wave */
 static const int foe_pts[FOE_KINDS + 1] =
-    { 100, 250, 300, 200, 400, 500, 2000 };
+    { 100, 250, 300, 200, 400, 500, 350, 300, 450, 2000 };
 
 /* FALL SPEED, top to bottom, as a percent of each kind's own vy (the
  * vy values live in spawn_foe: diver 2+, weaver 1+, sentry 1, dart 4+,
  * tank 1-2, ace 2, boss 2). 100 = the old speed, 50 = half. Whole
  * pixels can't go below 1 px/frame, so foes carry a fractional
  * remainder (ay). Sideways motion is not scaled. Order: diver,
- * weaver, sentry, dart, tank, ace, boss. */
+ * weaver, sentry, dart, tank, ace, shark, slime, jack, boss. */
 static const unsigned char foe_speed_pct[FOE_KINDS + 1] =
-    { 70, 70, 80, 50, 100, 80, 100 };
+    { 70, 70, 80, 50, 100, 80, 90, 60, 85, 100 };
 
 /* Wave composition: how many of each kind spawn at wave 1..8 (row
  * wave-1); from wave 9 on the wave-8 mix stands, plus divers — capped
  * at four extra, and the fleet itself caps at 12 alive. The kinds enter
- * in order: sentry at 4, dart at 5, tank at 7, ace at 8, so wave 1 is
- * two divers and the demo's wave 7 is a mixed, tense sky. Columns are
- * FOE_DIVER..FOE_ACE. */
+ * in order: sentry at 4, dart at 5, tank at 7, ace at 8, then shark,
+ * slime, jack join at wave 9 (all in the wave-8 row). Columns are
+ * FOE_DIVER..FOE_JACK. */
 static const unsigned char fleet_tab[8][FOE_KINDS] = {
-    { 2, 0, 0, 0, 0, 0 },   /* wave 1  */
-    { 3, 0, 0, 0, 0, 0 },   /* wave 2  */
-    { 2, 1, 0, 0, 0, 0 },   /* wave 3  */
-    { 2, 1, 1, 0, 0, 0 },   /* wave 4  — sentry enters */
-    { 2, 1, 1, 1, 0, 0 },   /* wave 5  — dart enters   */
-    { 2, 2, 1, 1, 0, 0 },   /* wave 6  */
-    { 2, 2, 1, 1, 1, 0 },   /* wave 7  — tank enters   */
-    { 2, 2, 1, 1, 1, 1 },   /* wave 8  — ace enters    */
+    { 2, 0, 0, 0, 0, 0, 0, 0, 0 },   /* wave 1  */
+    { 3, 0, 0, 0, 0, 0, 0, 0, 0 },   /* wave 2  */
+    { 2, 1, 0, 0, 0, 0, 0, 0, 0 },   /* wave 3  */
+    { 2, 1, 1, 0, 0, 0, 0, 0, 0 },   /* wave 4  — sentry enters */
+    { 2, 1, 1, 1, 0, 0, 0, 0, 0 },   /* wave 5  — dart enters   */
+    { 2, 2, 1, 1, 0, 0, 0, 0, 0 },   /* wave 6  */
+    { 2, 2, 1, 1, 1, 0, 0, 0, 0 },   /* wave 7  — tank enters   */
+    { 2, 2, 1, 1, 1, 1, 1, 1, 1 },   /* wave 8  — ace enters; shark/slime/jack join late */
 };
 
 /* Difficulty step: +0 at waves 1-3, +1 at 4-7, +2 from 8 (capped).
@@ -474,20 +514,46 @@ static const sprite4_ref *foe_ref(int kind)
     }
 }
 
-/* One sprite per pickup kind (P green, S cyan, B orange — the orb
- * strips' colours are the labels). */
-static const sprite4_ref *drop_ref(int kind)
+/* Collision box and size for 8-bpp ship kinds (foe_ref() still returns the
+ * old 4-bpp refs for collision metadata; these give the right boxes for the
+ * larger 8-bpp ships). */
+static void foe_box(int kind, int *cx, int *cy, int *cw, int *ch,
+                    int *w, int *h)
 {
-    if (kind == PICK_SHIELD) return &orb_s_frames[0];
-    if (kind == PICK_BOMB)   return &orb_b_frames[0];
-    return &orb_p_frames[0];
+    switch (kind) {
+    case 0:  *cx=24; *cy=50; *cw=30; *ch=28; *w=SHIP8_003_W;  *h=SHIP8_003_H;  break;
+    case 1:  *cx=32; *cy=50; *cw=40; *ch=28; *w=SHIP8_008_W;  *h=SHIP8_008_H;  break;
+    case 2:  *cx=24; *cy=50; *cw=40; *ch=28; *w=SHIP8_009_W;  *h=SHIP8_009_H;  break;
+    case 3:  *cx=28; *cy=50; *cw=40; *ch=28; *w=SHIP8_010_W;  *h=SHIP8_010_H;  break;
+    case 4:  *cx=33; *cy=50; *cw=40; *ch=28; *w=SHIP8_011_W;  *h=SHIP8_011_H;  break;
+    case 5:  *cx=40; *cy=50; *cw=40; *ch=28; *w=SHIP8_012_W;  *h=SHIP8_012_H;  break;
+    case 6:  *cx=35; *cy=50; *cw=40; *ch=28; *w=SHIP8_014_W;  *h=SHIP8_014_H;  break;
+    case 7:  *cx=55; *cy=50; *cw=40; *ch=28; *w=SHIP8_015_W;  *h=SHIP8_015_H;  break;
+    case 8:  *cx=45; *cy=50; *cw=40; *ch=28; *w=SHIP8_016_W;  *h=SHIP8_016_H;  break;
+    case 9:  *cx=35; *cy=50; *cw=40; *ch=28; *w=SHIP8_013_W;  *h=SHIP8_013_H;  break;
+    default: *cx=0;  *cy=0;  *cw=0;  *ch=0;  *w=0;   *h=0;   break;
+    }
 }
 
+/* One sprite per pickup kind (P green, S cyan, B orange — the orb
+ * strips' colours are the labels). */
 static int drop_frames(int kind)
 {
-    if (kind == PICK_SHIELD) return ORB_S_FRAMES;
-    if (kind == PICK_BOMB)   return ORB_B_FRAMES;
-    return ORB_P_FRAMES;
+    if (kind == PICK_SHIELD) return ORB_CYAN_FRAMES;
+    if (kind == PICK_BOMB)   return ORB_ORANGE_FRAMES;
+    return ORB_GREEN_FRAMES;
+}
+
+static const unsigned char *drop_frame(int kind, int idx)
+{
+    if (kind == PICK_SHIELD)
+        return idx == 0 ? orb_cyan_f00 : idx == 1 ? orb_cyan_f01 :
+               idx == 2 ? orb_cyan_f02 : orb_cyan_f03;
+    if (kind == PICK_BOMB)
+        return idx == 0 ? orb_orange_f00 : idx == 1 ? orb_orange_f01 :
+               idx == 2 ? orb_orange_f02 : orb_orange_f03;
+    return idx == 0 ? orb_green_f00 : idx == 1 ? orb_green_f01 :
+           idx == 2 ? orb_green_f02 : orb_green_f03;
 }
 
 /* --- choosable ships (card 11.8) ----------------------------------------- */
@@ -656,6 +722,10 @@ static void init_world(void)
 {
     int i;
 
+    /* v0.5 compositor mode: bit0 compositor, bit1 v0.5. Required for
+     * SPRITE8 (0xA) commands; legacy mode silently drops them. */
+    GFX_REG_VIDEO_MODE = 0x3u;
+
     /* the sixteen spritegen palettes land in banks 0..15 — every bank is
      * full after card 11.3 (assets.h declares them; asset_sprite4 selects
      * the bank per draw, this loads them) */
@@ -672,8 +742,25 @@ static void init_world(void)
     gfx_pal_upload(10 * 256, ace_palette, 16);
     gfx_pal_upload(11 * 256, bank_11_palette, 16);
     gfx_pal_upload(12 * 256, bank_12_palette, 16);
-    gfx_pal_upload(14 * 256, boss_palette, 16);
-    gfx_pal_upload(15 * 256, tree_palette, 16);
+    gfx_pal_upload(13 * 256, ship8_007_pal_main, 256);
+    /* effect palettes: banks freed by replacing 4-bpp bolts/needles/booms */
+    gfx_pal_upload(0 * 256, needle_cyan_pal_main, 256);   /* bank 0: was player */
+    gfx_pal_upload(1 * 256, ship8_003_pal_main, 256);     /* bank 1: ship8_003 enemy */
+    gfx_pal_upload(2 * 256, ship8_008_pal_main, 256);     /* bank 2: ship8_008 enemy */
+    gfx_pal_upload(3 * 256, bolt_cyan_pal_main, 256);     /* bank 3: was bolt/needle 4-bpp */
+    gfx_pal_upload(4 * 256, ship8_013_pal_main, 256);     /* bank 4: ship8_013 enemy */
+    gfx_pal_upload(5 * 256, boom_small_pal_main, 256);    /* bank 5: was boom_s 4-bpp */
+    gfx_pal_upload(6 * 256, boom_big_pal_main, 256);      /* bank 6: was boom_b 4-bpp */
+    gfx_pal_upload(7 * 256, ship8_009_pal_main, 256);     /* bank 7: ship8_009 enemy */
+    gfx_pal_upload(8 * 256, ship8_010_pal_main, 256);     /* bank 8: ship8_010 enemy */
+    gfx_pal_upload(9 * 256, ship8_011_pal_main, 256);     /* bank 9: ship8_011 enemy */
+    gfx_pal_upload(10 * 256, ship8_012_pal_main, 256);    /* bank 10: ship8_012 enemy */
+    gfx_pal_upload(11 * 256, ship8_014_pal_main, 256);    /* bank 11: ship8_014 enemy */
+    gfx_pal_upload(12 * 256, ship8_015_pal_main, 256);    /* bank 12: ship8_015 enemy */
+    gfx_pal_upload(14 * 256, ship8_016_pal_main, 256);    /* bank 14: ship8_016 enemy */
+    gfx_pal_upload(15 * 256, orb_pickup_pal_main, 256);   /* bank 15: pickup orbs (shared) */
+    gfx_pal_upload(5 * 256, boom_small_pal_main, 256);    /* bank 5: was boom_s 4-bpp */
+    gfx_pal_upload(6 * 256, boom_big_pal_main, 256);      /* bank 6: was boom_b 4-bpp */
 
     c_hud    = arcade1_rgb(0x18, 0x1C, 0x28);
     c_score  = arcade1_rgb(0xFF, 0xE0, 0x60);
@@ -1083,7 +1170,19 @@ static void spawn_foe(int s, int k, int x, int y, int unit_idx)
         f->vx = 0;
         f->vy = 2;
         break;
-    default:                                  /* diver: pure gravity */
+    case FOE_SHARK:                        /* fast straight dive, no gun */
+        f->vx = (unit_idx & 1) ? 1 : -1;
+        f->vy = 3 + wscale();
+        break;
+    case FOE_SLIME:                        /* slow, sways, no gun */
+        f->vx = (unit_idx & 1) ? 1 : -1;
+        f->vy = 1;
+        break;
+    case FOE_JACK:                         /* zigzags horizontally, no gun */
+        f->vx = (unit_idx & 1) ? 1 : -1;
+        f->vy = 2 + wscale();
+        break;
+    default:                               /* diver: pure gravity */
         f->vx = 0;
         f->vy = 2 + wscale();
         break;
@@ -1094,6 +1193,9 @@ static void spawn_foe(int s, int k, int x, int y, int unit_idx)
     case FOE_DART:   n_dart++;   break;
     case FOE_TANK:   n_tank++;   break;
     case FOE_ACE:    n_ace++;    break;
+    case FOE_SHARK:  n_shark++;  break;
+    case FOE_SLIME:  n_slime++;  break;
+    case FOE_JACK:   n_jack++;   break;
     case FOE_BOSS:   n_boss++;   break;       /* not a fleet kind */
     default:         n_diver++;  break;
     }
@@ -1788,11 +1890,11 @@ static void foes_update(void)
     int i;
     for (i = 0; i < FOE_MAX; i++) {
         struct foe *f = &foes[i];
-        int w;
+        int w, eh = 0;
         if (f->hp <= 0)
             continue;
         f->t++;
-        w = foe_ref(f->kind)->w;
+        foe_box(f->kind, 0, 0, 0, 0, &w, &eh);
         /* shared wall bounce for non-cross paths */
         if (f->path != PATH_CROSS_R && f->path != PATH_CROSS_L) {
             if (f->x < 8) {
@@ -1868,6 +1970,19 @@ static void foes_update(void)
             }
             break;
         }
+        case FOE_SHARK:                     /* fast straight dive, no gun */
+            /* strafe horizontally while falling — a diving hunter */
+            if (f->t % 36 == 0)
+                f->vx = -f->vx;
+            break;
+        case FOE_SLIME:                     /* slow sway, no gun */
+            if (f->t % 60 == 0)
+                f->vx = -f->vx;
+            break;
+        case FOE_JACK:                      /* horizontal zigzag, no gun */
+            if (f->t % 24 == 0)
+                f->vx = -f->vx;
+            break;
         default:                            /* diver: pure gravity */
             break;
         }
@@ -1918,7 +2033,7 @@ static void booms_update(void)
         if (b->age < 0)
             continue;
         b->age++;
-        if (b->age >= (b->big ? BOOM_B_FRAMES * 3 : BOOM_S_FRAMES * 2))
+        if (b->age >= (b->big ? BOOM_BIG_FRAMES * 3 : BOOM_SMALL_FRAMES * 2))
             b->age = -1;
     }
 }
@@ -1999,7 +2114,7 @@ static void boss_shockwave(void)
  * so the bomb awards exactly what a shot would. */
 static void damage_foe(struct foe *f, int dmg)
 {
-    const sprite4_ref *eref = foe_ref(f->kind);
+    int ebx, eby, ebw, ebh, ew, eh;
     f->hp -= dmg;
     if (f->hp > 0)
         return;
@@ -2007,8 +2122,9 @@ static void damage_foe(struct foe *f, int dmg)
     enemies--;
     kills++;
     score_add(foe_pts[f->kind], 1);
+    foe_box(f->kind, &ebx, &eby, &ebw, &ebh, &ew, &eh);
     /* the boss goes down in the big blast, the fleet in the small one */
-    spawn_boom(f->x + eref->w / 2 - 32, f->y + eref->h / 2 - 32,
+    spawn_boom(f->x + ew / 2 - 32, f->y + eh / 2 - 32,
                f->kind == FOE_BOSS);
     spawn_drop(f);
     sfx(900, 220, 12);
@@ -2145,14 +2261,13 @@ static void collide(void)
             continue;
         for (j = 0; j < FOE_MAX; j++) {
             struct foe *f = &foes[j];
-            const sprite4_ref *eref;
+            int ebx, eby, ebw, ebh, ew, eh;
             if (f->hp <= 0)
                 continue;
-            eref = foe_ref(f->kind);
+            foe_box(f->kind, &ebx, &eby, &ebw, &ebh, &ew, &eh);
             if (!overlap(s->x + bolt_frames[0].cx, s->y + bolt_frames[0].cy,
                          bolt_frames[0].cw, bolt_frames[0].ch,
-                         f->x + eref->cx, f->y + eref->cy,
-                         eref->cw, eref->ch))
+                         f->x + ebx, f->y + eby, ebw, ebh))
                 continue;
             s->age = -1;
             damage_foe(f, s->dmg);
@@ -2189,11 +2304,10 @@ static void collide(void)
     /* pickups vs you: touch collects, even mid-invulnerability */
     for (i = 0; i < PICK_MAX; i++) {
         struct drop *d = &drops[i];
-        const sprite4_ref *r;
         if (d->age < 0)
             continue;
-        r = drop_ref(d->kind);
-        if (!overlap(d->x + r->cx, d->y + r->cy, r->cw, r->ch,
+        /* fx.py orbs are 64x64; hit the centre 24x24 */
+        if (!overlap(d->x + 20, d->y + 20, 24, 24,
                      px + pref->cx, py + pref->cy, pref->cw, pref->ch))
             continue;
         d->age = -1;
@@ -2237,19 +2351,19 @@ static void collide(void)
      * you a life and deals 3 hp, it never insta-kills 60 hp */
     for (i = 0; i < FOE_MAX; i++) {
         struct foe *f = &foes[i];
-        const sprite4_ref *eref;
+        int ebx, eby, ebw, ebh, ew, eh;
         if (f->hp <= 0)
             continue;
-        eref = foe_ref(f->kind);
-        if (overlap(f->x + eref->cx, f->y + eref->cy, eref->cw, eref->ch,
+        foe_box(f->kind, &ebx, &eby, &ebw, &ebh, &ew, &eh);
+        if (overlap(f->x + ebx, f->y + eby, ebw, ebh,
                     px + pref->cx, py + pref->cy, pref->cw, pref->ch)) {
             if (f->kind == FOE_BOSS) {
                 damage_foe(f, 3);
             } else {
                 f->hp = 0;
                 enemies--;
-    spawn_boom(f->x + eref->w / 2 - 32,
-               f->y + eref->h / 2 - 32, 0);
+    spawn_boom(f->x + ew / 2 - 32,
+               f->y + eh / 2 - 32, 0);
             }
             if (shield) {
                 shield = 0;
@@ -2874,15 +2988,50 @@ static void draw(void)
         if (f->hp <= 0)
             continue;
         r = foe_ref(f->kind);
-        asset_sprite4(r, f->x, f->y, 2u);
+        if (f->kind == 0)
+            gfx_sprite8(f->x - SHIP8_003_W / 2, f->y - SHIP8_003_H / 2,
+                        ship8_003_c, SHIP8_003_W, SHIP8_003_H, 1u, 0u);
+        else if (f->kind == 1)
+            gfx_sprite8(f->x - SHIP8_008_W / 2, f->y - SHIP8_008_H / 2,
+                        ship8_008_c, SHIP8_008_W, SHIP8_008_H, 2u, 0u);
+        else if (f->kind == 2)
+            gfx_sprite8(f->x - SHIP8_009_W / 2, f->y - SHIP8_009_H / 2,
+                        ship8_009_c, SHIP8_009_W, SHIP8_009_H, 7u, 0u);
+        else if (f->kind == 3)
+            gfx_sprite8(f->x - SHIP8_010_W / 2, f->y - SHIP8_010_H / 2,
+                        ship8_010_c, SHIP8_010_W, SHIP8_010_H, 8u, 0u);
+        else if (f->kind == 4)
+            gfx_sprite8(f->x - SHIP8_011_W / 2, f->y - SHIP8_011_H / 2,
+                        ship8_011_c, SHIP8_011_W, SHIP8_011_H, 9u, 0u);
+        else if (f->kind == 5)
+            gfx_sprite8(f->x - SHIP8_012_W / 2, f->y - SHIP8_012_H / 2,
+                        ship8_012_c, SHIP8_012_W, SHIP8_012_H, 10u, 0u);
+        else if (f->kind == 6)
+            gfx_sprite8(f->x - SHIP8_014_W / 2, f->y - SHIP8_014_H / 2,
+                        ship8_014_c, SHIP8_014_W, SHIP8_014_H, 11u, 0u);
+        else if (f->kind == 7)
+            gfx_sprite8(f->x - SHIP8_015_W / 2, f->y - SHIP8_015_H / 2,
+                        ship8_015_c, SHIP8_015_W, SHIP8_015_H, 12u, 0u);
+        else if (f->kind == 8)
+            gfx_sprite8(f->x - SHIP8_016_W / 2, f->y - SHIP8_016_H / 2,
+                        ship8_016_c, SHIP8_016_W, SHIP8_016_H, 14u, 0u);
+        else if (f->kind == 9)
+            gfx_sprite8(f->x - SHIP8_013_W / 2, f->y - SHIP8_013_H / 2,
+                        ship8_013_c, SHIP8_013_W, SHIP8_013_H, 4u, 0u);
+        else
+            asset_sprite4(r, f->x, f->y, 2u);
         /* The tell: a gun foe marks itself for the last 0.4 s before it
          * shoots (fire counts down to 0 only when a shot is coming —
          * divers and darts never decrement it, a diving sentry parks it
          * at 400 — so this range means "firing next"). */
-        if (f->fire > 0 && f->fire <= 24 &&
-            f->y + r->h + 6 <= SCREEN_H)
-            arcade1_rect(f->x + r->w / 2 - 10, f->y + r->h + 2, 20, 4,
-                         c_warn);
+        {
+            int eh = 0, ew = 0;
+            foe_box(f->kind, 0, 0, 0, 0, &ew, &eh);
+            if (ew != 0 && f->fire > 0 && f->fire <= 24 &&
+                f->y + eh + 6 <= SCREEN_H)
+                arcade1_rect(f->x + ew / 2 - 10, f->y + eh + 2, 20, 4,
+                             c_warn);
+        }
     }
 
     for (i = 0; i < SH_MAX; i++) {
@@ -2891,25 +3040,28 @@ static void draw(void)
             continue;
         if (s->team == 0 && s->dmg > 1) {
             /* the heavy bolt reads as one long streak */
-            asset_sprite4(&bolt_frames[(s->age / 4) % BOLT_FRAMES],
-                          s->x, s->y, 0u);
-            asset_sprite4(&bolt_frames[(s->age / 4) % BOLT_FRAMES],
-                          s->x, s->y + 12, 0u);
+            int f = (s->age / 4) % BOLT_FRAMES;
+            gfx_sprite8(s->x - 28, s->y - 28, bolt_cyan_frames[f],
+                        BOLT_CYAN_W, BOLT_CYAN_H, 3u, 0u);
+            gfx_sprite8(s->x - 28, s->y + 12 - 28, bolt_cyan_frames[f],
+                        BOLT_CYAN_W, BOLT_CYAN_H, 3u, 0u);
         } else if (s->team == 0)
-            asset_sprite4(&bolt_frames[(s->age / 4) % BOLT_FRAMES],
-                          s->x, s->y, 0u);
+            gfx_sprite8(s->x - 28, s->y - 28,
+                        bolt_cyan_frames[(s->age / 4) % BOLT_FRAMES],
+                        BOLT_CYAN_W, BOLT_CYAN_H, 3u, 0u);
         else
-            asset_sprite4(&needle_frames[(s->age / 4) % NEEDLE_FRAMES],
-                          s->x, s->y, 0u);
+            gfx_sprite8(s->x - 28, s->y - 28,
+                        needle_cyan_frames[(s->age / 4) % NEEDLE_FRAMES],
+                        NEEDLE_CYAN_W, NEEDLE_CYAN_H, 0u, 0u);
     }
 
     for (i = 0; i < PICK_MAX; i++) {            /* P green, S cyan, B orange */
         struct drop *d = &drops[i];
         if (d->age < 0)
             continue;
-        asset_sprite4(&drop_ref(d->kind)[(frame_no / 4) %
-                                         drop_frames(d->kind)],
-                      d->x, d->y, 0u);
+        gfx_sprite8(d->x, d->y,
+                    drop_frame(d->kind, (frame_no / 4) % drop_frames(d->kind)),
+                    64, 64, 15u, 0u);
     }
 
     /* two looks for two kinds of grace: a scratch (hit_t) flickers fast,
@@ -2917,7 +3069,9 @@ static void draw(void)
     if (state == 0 || state == 3 ||
         (state == 1 && (!invuln ||
                         (((invuln >> (hit_t > 0 ? 1 : 3)) & 1) == 0))))
-        asset_sprite4(&player_frames[0], px, py, 0u);
+        gfx_sprite8(px + PLAYER_W / 2 - SHIP8_007_W / 2,
+                    py + PLAYER_H - SHIP8_007_H,
+                    ship8_007_c, SHIP8_007_W, SHIP8_007_H, 13u, 0u);
 
     /* the hit's feedback — only for a non-fatal hit (a death has its big
      * blast): a red ring that widens off the hull for 16 frames, and a
@@ -2966,14 +3120,16 @@ static void draw(void)
             continue;
         if (b->big) {
             int f = b->age / 3;
-            if (f >= BOOM_B_FRAMES)
-                f = BOOM_B_FRAMES - 1;
-            asset_sprite4(&boom_b_frames[f], b->x, b->y, 0u);
+            if (f >= BOOM_BIG_FRAMES)
+                f = BOOM_BIG_FRAMES - 1;
+            gfx_sprite8(b->x - 32, b->y - 32, boom_big_frames[f],
+                        BOOM_BIG_W, BOOM_BIG_H, 6u, 0u);
         } else {
             int f = b->age / 2;
-            if (f >= BOOM_S_FRAMES)
-                f = BOOM_S_FRAMES - 1;
-            asset_sprite4(&boom_s_frames[f], b->x, b->y, 0u);
+            if (f >= BOOM_SMALL_FRAMES)
+                f = BOOM_SMALL_FRAMES - 1;
+            gfx_sprite8(b->x - 16, b->y - 16, boom_small_frames[f],
+                        BOOM_SMALL_W, BOOM_SMALL_H, 5u, 0u);
         }
     }
 
