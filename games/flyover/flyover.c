@@ -101,8 +101,8 @@
 #include "orb_pickup_assets.h"
 #include "effects/bolt_cyan/bolt_cyan_assets.h"
 #include "effects/needle_cyan/needle_cyan_assets.h"
-#include "effects/boom_big/boom_big_assets.h"
-#include "effects/boom_small/boom_small_assets.h"
+#include "boom_combined_assets.h"
+#include "ground8_assets.h"
 
 /* 8-bpp effect frame tables (each _fNN is a separate static array) */
 static const unsigned char *const bolt_cyan_frames[BOLT_CYAN_FRAMES] = {
@@ -749,8 +749,8 @@ static void init_world(void)
     gfx_pal_upload(2 * 256, ship8_008_pal_main, 256);     /* bank 2: ship8_008 enemy */
     gfx_pal_upload(3 * 256, bolt_cyan_pal_main, 256);     /* bank 3: was bolt/needle 4-bpp */
     gfx_pal_upload(4 * 256, ship8_013_pal_main, 256);     /* bank 4: ship8_013 enemy */
-    gfx_pal_upload(5 * 256, boom_small_pal_main, 256);    /* bank 5: boom_small */
-    gfx_pal_upload(6 * 256, boom_big_pal_main, 256);      /* bank 6: boom_big */
+    gfx_pal_upload(5 * 256, boom_combined_pal_main, 256);   /* bank 5: boom_s+boom_b (shared) */
+    gfx_pal_upload(6 * 256, ground8_pal_main, 256);         /* bank 6: gfield+tree 8bpp */
     gfx_pal_upload(7 * 256, ship8_009_pal_main, 256);     /* bank 7: ship8_009 enemy */
     gfx_pal_upload(8 * 256, ship8_010_pal_main, 256);     /* bank 8: ship8_010 enemy */
     gfx_pal_upload(9 * 256, ship8_011_pal_main, 256);     /* bank 9: ship8_011 enemy */
@@ -2739,6 +2739,12 @@ static const sprite4_ref *const gfield_sprites[8] = {
     &gfield_6_frames[0], &gfield_7_frames[0],
 };
 
+/* 8-bpp ground field + tree (bank 6), unpacked from the 4-bpp sheets */
+static const unsigned char *const gfield8_frames[8] = {
+    gfield8_0, gfield8_1, gfield8_2, gfield8_3,
+    gfield8_4, gfield8_5, gfield8_6, gfield8_7,
+};
+
 static void draw_ground(void)
 {
     /* Row r sits at screen y = r*band_h + scroll, so the ground moves DOWN
@@ -2776,7 +2782,8 @@ static void draw_ground(void)
                 int tx, ty;
                 for (ty = 0; ty < band_h; ty += GFIELD_0_H)
                     for (tx = 0; tx < field_w; tx += GFIELD_0_W)
-                        asset_sprite4(gfield_sprites[c], x + tx, y + ty, 0u);
+                        gfx_sprite8(x + tx, y + ty, gfield8_frames[c],
+                                      GFIELD_0_W, GFIELD_0_H, 6u, 0u);
                 arcade1_rect(x, y, 2, band_h, ground_col[5]);   /* left seam */
                 if (row & 1u)                                   /* patch top */
                     arcade1_rect(x, y, field_w * 2, 2, ground_col[5]);
@@ -2804,7 +2811,7 @@ static void draw_trees(void)
         if (hash(row) % (unsigned)eff_step)
             continue;
         x = hash(row * 7u + 3u) % (unsigned)(SCREEN_W - TREE_W + 1);
-        asset_sprite4(&tree_frames[0], (int)x, y, 0u);
+        gfx_sprite8((int)x, y, tree8, TREE_W, TREE_H, 6u, 0u);
     }
 }
 
@@ -3121,7 +3128,7 @@ static void draw(void)
             if (f >= BOOM_BIG_FRAMES)
                 f = BOOM_BIG_FRAMES - 1;
             gfx_sprite8(b->x - 32, b->y - 32, boom_big_frames[f],
-                        BOOM_BIG_W, BOOM_BIG_H, 6u, 0u);
+                        BOOM_BIG_W, BOOM_BIG_H, 5u, 0u);
         } else {
             int f = b->age / 2;
             if (f >= BOOM_SMALL_FRAMES)
