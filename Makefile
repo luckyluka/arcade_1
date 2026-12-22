@@ -128,6 +128,18 @@ $(CLI_BIN): $(CLI_SRC) archive/tools/sdk_data.h $(SDK_DATA) \
 
 cli: $(CLI_BIN)
 
+# v0.5 machine build: 960x540, 4096-entry palette, 8-bpp/RGBA commands.
+# Kept separate so the v0.4 default CLI and every v0.4 golden stay intact.
+CLI_V05_BIN  := $(TESTDIR)/arcade1-v05
+$(CLI_V05_BIN): $(CLI_SRC) archive/tools/sdk_data.h $(SDK_DATA) \
+        archive/tests/state_hash.h | $(TESTDIR)
+	$(CC) $(CFLAGS) $(PLAY_CFLAGS) -DARCADE1_V05 \
+	    -DARCADE1_WIDTH=960 -DARCADE1_HEIGHT=540 \
+	    -Iarchive/tests -Iarchive/tools \
+	    -o $@ $(CLI_SRC) $(SDK_DATA) $(PLAY_LIBS)
+
+cli-v05: $(CLI_V05_BIN)
+
 # --- Games ------------------------------------------------------------------
 # G names a directory under games/ with a matching <G>.c. `verify` is the
 # per-game gate AGENTS.md prescribes — it replaces the retired `make check`.
@@ -191,5 +203,5 @@ clean:
 	rm -f $(TARGET) $(A64_TARGET) $(A32_TARGET)
 	rm -rf $(TESTDIR)
 
-.PHONY: all clean cli game smoke live verify \
+.PHONY: all clean cli cli-v05 game smoke live verify \
         android android-arm64 android-arm

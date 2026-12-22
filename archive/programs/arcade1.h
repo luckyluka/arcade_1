@@ -21,12 +21,17 @@ void *memset(void *dst, int c, unsigned n);
 #define BTN_SELECT 0x80u
 #define REG_INPUT_PAD (GFX_MMIO_BASE + 0x200u)
 
-/* The screen. The machine is 480x270 (CHEATSHEET.md, `arcade1 info` is the
- * authority) — every draw is clipped to it. These are the SAME numbers the
- * VM is compiled with; the games that define their own SCREEN_W/SCREEN_H
- * are just repeating them. */
+/* The screen. The machine is 480x270 in v0.4 and 960x540 in v0.5
+ * (ARCADE1_V05 build); these are the SAME numbers the VM is compiled with.
+ * The games that define their own SCREEN_W/SCREEN_H are repeating them.
+ * `arcade1 info` is the authority. */
+#ifdef ARCADE1_V05
+#define ARCADE1_SCREEN_W 960
+#define ARCADE1_SCREEN_H 540
+#else
 #define ARCADE1_SCREEN_W 480
 #define ARCADE1_SCREEN_H 270
+#endif
 
 static inline unsigned arcade1_pad(void){ return *(volatile unsigned int*)REG_INPUT_PAD; }
 
@@ -126,6 +131,18 @@ static inline void arcade1_sprite4(int x,int y,const void *img,int w,int h,unsig
  * flags, alpha. count = number of instances; stride = bytes between them
  * (0 = 16). The bullet/particle primitive. */
 static inline void arcade1_sprite4_batch(const void *table, int count, int stride){ gfx_sprite4_batch(table, count, stride); }
+
+/* --- v0.5 (M30): 8-bit indexed and 32-bit RGBA sprites ------------------- *
+ * Compositor mode only (VIDEO_MODE = GFX_MODE_COMPOSITOR | GFX_MODE_V05).
+ * SPRITE8: one byte/pixel, 0 transparent, 1..255 -> PALETTE[bank*256+v].
+ * SPRITE_RGBA: 4 bytes/pixel R,G,B,A, per-pixel alpha source-over. The
+ * batch instance format is the 16-byte SPRITE4_BATCH layout; +12 alpha is
+ * 0 = skip / 255 = opaque (8-bpp) or a per-pixel alpha multiplier (RGBA).
+ * See gfx.h for the full format notes. */
+static inline void arcade1_sprite8(int x,int y,const void *img,int w,int h,unsigned bank,unsigned flags){ gfx_sprite8(x,y,img,w,h,bank,flags); }
+static inline void arcade1_sprite_rgba(int x,int y,const void *img,int w,int h,unsigned flags){ gfx_sprite_rgba(x,y,img,w,h,flags); }
+static inline void arcade1_sprite8_batch(const void *table,int count,int stride){ gfx_sprite8_batch(table,count,stride); }
+static inline void arcade1_sprite_rgba_batch(const void *table,int count,int stride){ gfx_sprite_rgba_batch(table,count,stride); }
 
 /* 1-bit tilemap: cols*rows 32-bit cells; cell [15:0] = tile index (0 = empty,
  * background shows through), cell [31:16] = RGB565 tint for set bits. Tile

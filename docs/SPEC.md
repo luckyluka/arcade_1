@@ -1,27 +1,51 @@
-# SPEC — ARCADE-1 machine contract, v0.4 (architecture revision M27)
+# SPEC — ARCADE-1 machine contract, v0.5 (architecture revision M30)
 
-This document is the normative machine contract. It replaces SPEC v0.1.
+This document is the normative machine contract. It replaces SPEC v0.4.
 `arcade1 info` prints the constants compiled from the same macros as the VM
 and is authoritative where this document and the implementation differ.
 
+**v0.5 changes.** The machine gains a 960×540 logical mode, 8-bit indexed
+sprites with a 16-bank × 256-entry palette, and 32-bit RGBA sprites with
+per-pixel alpha. v0.4 remains available as a separate build/compatibility
+mode: 480×270, RGB565 scanout, 16 banks × 16 entries, 1/4-bpp sprites.
+v0.5 is a new machine contract, not a patch: it changes the register map,
+image formats, palette size and display geometry, so `.arc1` images and
+goldens must be rebuilt/migrated (§10–§11).
+
 ## 1. Overview
 
-v0.4 upgrades the fixed-function 2D arcade compositor:
+v0.5 upgrades the fixed-function 2D arcade compositor:
 
-- **32-bit XRGB8888 framebuffer**, double buffered (front = scan-out, back =
-  compositor target; PRESENT swaps them)
-- **2–4 priority layers** with per-layer global alpha and scroll offsets
-- **OAM sprite table** in guest RAM: 256 sprite entries × 16 bytes
-- **Command FIFO** (256 entries) decoupling CPU submission from compositor
-  drain
-- Per-sprite alpha, palette/tint, nearest-neighbour scaling; rotation
-  optionally available via fixed-point 2x2 inverse transform
-- Tilemap cell attributes (flip, palette bank, priority layer, alpha per cell)
-- **SPRITE4_BATCH command** (0x9u): draws N 4-bit sprites from an instance
-  table in guest RAM with one FIFO entry — the bullet/particle primitive
+- **960×540 logical mode** (v0.5), shown at 2× integer scale on 1080p;
+  v0.4 remains 480×270.
+- **32-bit XRGB8888 internal compositing** at either resolution; the v0.5
+  scanout is RGB565 for host compatibility (see §5.1 and the open-decision
+  note: an XRGB8888 scanout is a separate host-adapter increment).
+- **8-bpp indexed sprites**: one byte per pixel, 0 transparent, 1..255
+  colours, 16 palette banks of 256 XRGB8888 entries (4096 entries total).
+- **32-bit RGBA sprites**: four bytes per pixel (R,G,B,A), real per-pixel
+  alpha, source-over blending, deterministic fixed-point.
+- **New commands** `SPRITE8`, `SPRITE_RGBA`, `SPRITE8_BATCH`,
+  `SPRITE_RGBA_BATCH` (0xA–0xD). Existing 1-bpp/4-bpp, TILEMAP,
+  TILEMAP4 and `SPRITE4_BATCH` keep their semantics.
+- **Four priority layers** with per-layer global alpha and scroll offsets,
+  OAM sprite table in guest RAM (256 entries × 16 bytes), a 256-entry
+  command FIFO, per-sprite alpha, palette/tint, nearest-neighbour scaling,
+  and rotation optionally available via fixed-point 2x2 inverse transform.
+  Tilemap cell attributes (flip, palette bank, priority layer, alpha per
+  cell) are unchanged. `SPRITE4_BATCH` (0x9u) remains the bullet/particle
+  primitive for 4-bit sprites; the new 8-bpp/RGBA batch commands extend it.
+- **Palette** in v0.5: 16 banks × 256 entries, `PAL_INDEX` 12-bit
+  (0..4095), `PAL_BANK` 0..15. A 4-bpp pixel `v` (1..15) selects
+  `PALETTE[bank×256 + v]`; an 8-bpp pixel `v` (1..255) selects the same
+  base; entry 0 of each bank is unused/transparent.
 
-**Explicitly NOT a modern GPU:** no programmable shaders, no geometry
-pipeline, no render-to-texture, no mipmaps, no z-buffer, no 3D.
+v0.4 compatibility mode keeps the v0.4 geometry, RGB565 scanout, 256-entry
+16×16 palette and 1/4-bpp formats. It is selected by the build (v0.4
+binary) or by `VIDEO_MODE` bit0-only on a v0.5-capable device; new v0.5
+guests set bit1 as well. The v0.5 build is the default for new work; the
+shipped v0.4 games remain valid on the v0.4 machine and are not silently
+redrawn at 960×540.
 
 ## 2. Memory map
 
@@ -32,9 +56,12 @@ pipeline, no render-to-texture, no mipmaps, no z-buffer, no 3D.
 | `0x40000000`–`0x40000FFF` | MMIO | 4 KiB | timer / video / input / audio |
 | everything else | — | — | reads 0, writes ignored |
 
-The framebuffer is **device-internal** (two 480×270 × 4-byte XRGB8888 buffers =
-1,036,800 B total) and is not mapped into the guest address space. The guest
-reaches it through video commands/registers and the OAM table in RAM.
+The framebuffer is **device-internal** and is not mapped into the guest
+address space. In v0.5 the compositor holds two 960×540 × 4-byte XRGB8888
+buffers (4,147,200 B total) and the scanout is a 960×540 RGB565 buffer
+(1,036,800 B); v0.4 uses two 480×270 XRGB8888 buffers (1,036,800 B) and a
+480×270 RGB565 scanout (259,200 B). The guest reaches it through video
+commands/registers and the OAM table in RAM.
 
 RAM top = `0x2007FFFF`; stack initial SP = `0x20080000`.
 
@@ -68,16 +95,24 @@ Power-on: count = 0, enabled.
 ## 5. Video
 
 The video device is a **fixed-function 2D compositor**. It renders into a
-device-internal back buffer (32-bit XRGB8888, 320×240) and swaps it with the
-front (scan-out) buffer on `PRESENT`. The guest drives it through parameter
-registers, a command register, an OAM table in RAM, and a command FIFO.
+device-internal back buffer (32-bit XRGB8888, 960×540 in v0.5, 480×270 in
+v0.4) and swaps it with the front (scan-out) buffer on `PRESENT`. The guest
+drives it through parameter registers, a command register, an OAM table in
+RAM, and a command FIFO.
 
 ### 5.1 Framebuffer
 
-- 480 × 270 pixels, XRGB8888 (4 bytes/pixel), 518,400 B per buffer
-- Two buffers: front (scanned out) and back (composited this frame)
-- `PRESENT` swaps front/back and increments `STATUS`
-- Power-on: both buffers cleared to black, front buffer visible
+- v0.5: 960 × 540 pixels. v0.4: 480 × 270 pixels. Pinned per build; the
+  v0.5 build compiles with `ARCADE1_WIDTH=960`, `ARCADE1_HEIGHT=540`.
+- Internal compositor buffers are 32-bit XRGB8888 (4 bytes/pixel): two
+  buffers, 4,147,200 B in v0.5, 1,036,800 B in v0.4.
+- v0.5 scanout is RGB565 (2 bytes/pixel): 1,036,800 B. v0.4 scanout is the
+  same 480×270 RGB565 format (259,200 B). The compositor blends in 8-bit
+  per channel and quantizes once at scanout; this is the v0.5 host-compatible
+  choice. An XRGB8888 scanout is a separate increment that changes the host
+  capture/Libretro contract and is not implied by the 8-bpp/RGBA formats.
+- `PRESENT` swaps front/back and increments `STATUS`.
+- Power-on: both buffers cleared to black, front buffer visible.
 
 ### 5.2 Video registers (offsets from MMIO window base, `0x100..0x1FF`)
 
@@ -97,11 +132,11 @@ registers, a command register, an OAM table in RAM, and a command FIFO.
 | `0x12C` | `ROWS` | R/W | TILEMAP grid height in cells (0 = draws nothing) |
 | `0x130` | `CAM_X` | R/W | camera X, signed pixels; power-on 0 |
 | `0x134` | `CAM_Y` | R/W | camera Y, signed pixels; power-on 0 |
-| `0x138` | `PAL_INDEX` | R/W | palette entry index 0..255 |
-| `0x13C` | `PAL_DATA` | R/W | **XRGB8888 entry** at `PAL_INDEX`; write stores and auto-increments (wraps 255→0); read returns entry without incrementing |
-| `0x140` | `PAL_BANK` | R/W | palette bank 0..15, used by `SPRITE4`; power-on 0 |
-| `0x144` | `FLAGS` | R/W | bit0 = flip X, bit1 = flip Y, used by `SPRITE4`; power-on 0 |
-| `0x198` | `VIDEO_MODE` | R/W | bit0 = compositor mode (1 = v0.4 compositor, 0 = legacy RGB565); power-on 0 |
+| `0x138` | `PAL_INDEX` | R/W | palette entry index; v0.5 0..4095 (12-bit), v0.4 0..255 |
+| `0x13C` | `PAL_DATA` | R/W | **XRGB8888 entry** at `PAL_INDEX`; write stores and auto-increments (wraps 4095→0 in v0.5, 255→0 in v0.4); read returns entry without incrementing |
+| `0x140` | `PAL_BANK` | R/W | palette bank 0..15, used by `SPRITE4`/`SPRITE8`; power-on 0 |
+| `0x144` | `FLAGS` | R/W | bit0 = flip X, bit1 = flip Y, used by `SPRITE4`/`SPRITE8`; power-on 0 |
+| `0x198` | `VIDEO_MODE` | R/W | bit0 = compositor mode (1 = v0.4/v0.5 compositor, 0 = legacy RGB565); bit1 = v0.5 mode (960×540, 8-bpp/RGBA, 4096-entry palette). Power-on 0. |
 | `0x1A0` | `OAM_ADDR` | R/W | RAM address of the OAM table |
 | `0x1A4` | `OAM_COUNT` | R/W | number of sprite entries (0..255) |
 | `0x1A8` | `VIDEO_FIFO` | W | push a command word into the FIFO |
@@ -154,7 +189,9 @@ tile data (1-bpp or 4-bpp), tints with the palette, applies per-sprite alpha,
 and writes to the back buffer in priority order.
 
 Up to 256 sprite entries may be active per frame; each entry costs 16 bytes
-of guest RAM (4 KiB for a full table).
+of guest RAM (4 KiB for a full table). OAM sprites are 1-bpp tiles tinted
+with a palette colour; the v0.5 8-bpp and RGBA sprites are issued with the
+new commands/batches below and do not use OAM tiles.
 
 ### 5.5 Command FIFO
 
@@ -183,10 +220,15 @@ of guest RAM (4 KiB for a full table).
 | 7 | `SPRITE4` | blit 4-bpp image at `ADDR`, `W`×`H`, at (`X`,`Y`), palette bank from `PAL_BANK`, flips from `FLAGS` |
 | 8 | `TILEMAP4` | draw `COLS`×`ROWS` grid of 4-bit tiles; each cell supplies its own palette bank and flips |
 | 9 | `SPRITE4_BATCH` | blit N 4-bit sprites from an instance table in guest RAM at `ADDR`; `X` = instance count, `Y` = stride (0 = 16); each instance is 16 bytes: +0 int16 x, +2 int16 y, +4 uint32 addr (sprite pixel data), +8 uint8 w, +9 uint8 h, +10 uint8 bank (0 = use `PAL_BANK`), +11 uint8 flags (bit0 hflip, bit1 vflip), +12 uint8 alpha (0 = skip), +13..15 reserved |
+| A | `SPRITE8` | blit 8-bit indexed image at `ADDR`, `W`×`H`, at (`X`,`Y`), palette bank `PAL_BANK`, flips from `FLAGS`; pixel 0 transparent, `v` 1..255 draws `PALETTE[bank×256 + v]`; any width, no even constraint; compositor mode only |
+| B | `SPRITE_RGBA` | blit 32-bit RGBA image at `ADDR` (4 bytes/pixel, memory order R,G,B,A), `W`×`H`, at (`X`,`Y`), flips from `FLAGS`; per-pixel alpha source-over onto the back buffer; optional instance/global alpha not used by this single command; compositor mode only |
+| C | `SPRITE8_BATCH` | like 9 but 8-bit indexed sprites; instance 16 bytes with the same layout, `+12` alpha is a 0..255 global multiplier (0 = skip, 255 = opaque), applied with source-over; compositor mode only |
+| D | `SPRITE_RGBA_BATCH` | like B but N sprites from the instance table; `+12` alpha is a 0..255 global multiplier applied to each pixel's alpha; compositor mode only |
 
-World-space vs screen-space: `SPRITE` and `TILEMAP` draw at
-(`X − CAM_X`, `Y − CAM_Y`). `CLEAR`, `SET_PIXEL` and `FILL` are screen-space
-(HUD). `CAM_X`/`CAM_Y` power on at (0,0).
+World-space vs screen-space: `SPRITE`, `SPRITE4`, `SPRITE8`, `SPRITE_RGBA`
+and the TILEMAP commands draw at (`X − CAM_X`, `Y − CAM_Y`). `CLEAR`,
+`SET_PIXEL` and `FILL` are screen-space (HUD). `CAM_X`/`CAM_Y` power on at
+(0,0). The 0xA–0xD commands are ignored in legacy mode.
 
 ### 5.7 Image formats
 
@@ -195,18 +237,36 @@ MSB = leftmost. Set bits drawn in command colour; clear bits transparent.
 
 **4-bpp** (SPRITE4, TILEMAP4 tiles): two pixels per byte, leftmost pixel in
 the HIGH nibble, row-major, width must be even. Pixel value 0 transparent;
-value `v` (1..15) draws `PALETTE[bank×16 + v]`.
+value `v` (1..15) draws `PALETTE[bank×256 + v]` in v0.5 (or
+`PALETTE[bank×16 + v]` in v0.4).
+
+**8-bpp** (SPRITE8, SPRITE8_BATCH): one byte per pixel, row-major, any
+width. Pixel value 0 transparent; value `v` (1..255) draws
+`PALETTE[bank×256 + v]`. There is no even-width constraint and no
+per-pixel alpha; hard edges only.
+
+**32-bpp RGBA** (SPRITE_RGBA, SPRITE_RGBA_BATCH): four bytes per pixel in
+memory order R, G, B, A, row-major, any width. Alpha 0 is transparent;
+alpha 255 is opaque; intermediate values source-over blend onto the
+back buffer with fixed-point arithmetic
+`out = src×a/255 + dst×(255−a)/255` per channel. The batch instance's
+`+12` alpha multiplies the per-pixel alpha (0 = skip, 255 = no change).
+`SPRITE_RGBA` has no global alpha; use the batch form for one.
 
 **TILEMAP cell** (32-bit little-endian word): bits `[15:0]` = tile index
 (`0` = empty, skipped); bits `[16–17]` = palette bank; bit 18 = hflip; bit 19
 = vflip; bits 20–21 = priority layer; bits 22–23 = alpha; bits `[31:24]`
-reserved.
+reserved. TILEMAP/TILEMAP4 remain 1-bpp/4-bpp tile formats in v0.5; 8-bpp
+and RGBA are sprite commands/batches, not tilemap cells.
 
-**Palette**: 256-entry XRGB8888 table organised as 16 banks of 16 colours. A
-4-bit pixel value `v` (1..15) selects `PALETTE[bank×16 + v]`; value 0 is
-transparent. Entries uploaded through `PAL_INDEX`/`PAL_DATA` as full 32-bit
-XRGB8888 values. Power-on: entry 0 = black, entries 1..15 = fixed 16-colour
-default, entries 16..255 = black.
+**Palette**: v0.5 has a 4096-entry XRGB8888 table organised as 16 banks of
+256 colours; v0.4 has 256 entries organised as 16 banks of 16. A pixel value
+`v` (1..255 for 8-bpp, 1..15 for 4-bpp) selects `PALETTE[bank×256 + v]`
+(v0.5) or `PALETTE[bank×16 + v]` (v0.4); value 0 is transparent. Entries
+are uploaded through `PAL_INDEX`/`PAL_DATA` as full 32-bit XRGB8888 values;
+`PAL_INDEX` is 12-bit in v0.5 (0..4095) and 8-bit in v0.4. Power-on v0.5:
+all entries black except bank 0 entries 1..15 = the fixed 16-colour default;
+v0.4: entry 0 = black, entries 1..15 = the fixed default, 16..255 = black.
 
 Invalid sizes: zero `W` or `H` draws nothing; odd `W` for 4-bpp draws nothing;
 source address outside ROM/RAM draws nothing with no side effects.
@@ -244,8 +304,9 @@ current frame.
 
 ## 8. Timing, frame protocol and determinism
 
-- **Display:** 480×270 drawable region (scales 2× to 960×540, 4× to 1920×1080),
-  **60 fps**. Pinned — see `ARCADE1_WIDTH`/`ARCADE1_HEIGHT`.
+- **Display:** v0.5 960×540 drawable region, 60 fps, shown at 2× integer
+  scale on 1920×1080 (4× to 3840×2160). v0.4 480×270, shown at 4× to
+  1920×1080. Pinned per build — see `ARCADE1_WIDTH`/`ARCADE1_HEIGHT`.
 - **Device cost:** pixel-bound, not instruction-bound. Tilemap command is
   windowed (only on-screen cells visited/fetched).
 - **Audio:** 48,000 Hz stereo; 800 stereo frames per 60 fps video frame.
@@ -316,25 +377,34 @@ These make v0.4 a contract:
    three rules; the 1,000,000-instruction cap is a safety net.
 7. **`.arc1` v1 is the image format** (§9); raw `.bin` remains accepted.
 8. **Included features (v0.4):** 32-bit XRGB8888 framebuffer, double
-    buffering, priority layers, per-layer alpha, OAM sprite table (256
-    entries), per-sprite alpha, palette/tint, nearest-neighbour scaling,
-    tilemap cell attributes, command FIFO (256 entries), `SPRITE4_BATCH`
-    batch draw command, fixed-point trig SDK helpers (`fx_sin`, `fx_cos`,
-    `fx_mul`). Rotation and bilinear scaling are optional per-sprite
-    extensions, not required for conformance.
+     buffering, priority layers, per-layer alpha, OAM sprite table (256
+     entries), per-sprite alpha, palette/tint, nearest-neighbour scaling,
+     tilemap cell attributes, command FIFO (256 entries), `SPRITE4_BATCH`
+     batch draw command, fixed-point trig SDK helpers (`fx_sin`, `fx_cos`,
+     `fx_mul`). Rotation and bilinear scaling are optional per-sprite
+     extensions, not required for conformance.
+8b. **Included features (v0.5):** everything in v0.4, plus 960×540 geometry,
+     16×256 palette/12-bit `PAL_INDEX`, 8-bpp indexed sprites (commands 0xA
+     and 0xC), and 32-bpp RGBA sprites with per-pixel alpha (commands 0xB
+     and 0xD, source-over). 4-bpp sprites select `bank×256 + v` in v0.5.
 9. **Excluded features stay excluded** for v0.4: interrupts, entropy/RNG,
    floating point, programmable shaders, geometry pipeline, render-to-texture,
    mipmaps, anisotropic filtering, post-processing, 3D, z-buffer, stencil,
    filesystem/dynamic allocation/threading.
 
-Any change to rules 2–6 is a breaking change to the v0.4 contract and
-requires a version bump and documented migration. The shipped games plus the
-Scroll demo run against committed golden images and are the regression suite
-that must continue to pass. A change to those golden files is a behaviour
-change and must be justified in the commit message with the spec section it
-moves.
+Any change to rules 2–6 is a breaking change to the v0.4/v0.5 contract and
+requires a version bump and documented migration. The v0.5 contract adds:
+960×540 geometry; 8-bpp and 32-bpp RGBA sprite commands; a 4096-entry
+palette with a 12-bit `PAL_INDEX`; and the 0xA–0xD command codes. The v0.4
+contract remains available as a separate build/mode. The shipped games plus
+the Scroll demo run against committed golden images and are the regression
+suite that must continue to pass on v0.4; a v0.5 game has its own goldens.
+A change to those golden files is a behaviour change and must be justified
+in the commit message with the spec section it moves.
 
-## 11. Migration from v0.1
+## 11. Migration
+
+### v0.1 → v0.4 (historical)
 
 v0.1 games built as `.arc1` still load and run under v0.4 in **legacy mode**:
 
@@ -346,5 +416,27 @@ v0.1 games built as `.arc1` still load and run under v0.4 in **legacy mode**:
 Legacy mode must not constrain the new graphics model; if it complicates the
 compositor it is dropped and old games must be rebuilt for v0.4.
 
-Every v0.4 `.arc1` hash differs from its v0.1 counterpart because the machine
-contract changed. All games must be rebuilt and their goldens regenerated.
+### v0.4 → v0.5
+
+v0.5 is a new machine build/mode, not a patch. To move a game:
+
+1. **Build for v0.5**: `ARCADE1_WIDTH=960`, `ARCADE1_HEIGHT=540`,
+   `VIDEO_MODE = 0x3` (compositor + v0.5), and the new SDK entry points.
+2. **Scale the world**: all logical coordinates, sizes, HUD text positions,
+   camera bounds and collision boxes multiply by 2 (or are re-authored).
+   The `.arc1` image is rebuilt; old 480×270 images clip at 480×270 on a
+   v0.5 build and are not auto-scaled.
+3. **Re-palette**: upload 256-entry banks (or keep 16-entry 4-bpp banks at
+   `bank×256 + 0..15`). `PAL_INDEX` is now 12-bit.
+4. **Re-pack art**: 8-bpp indexed sprites (any width, 0 transparent,
+   1..255) and/or 32-bpp RGBA sprites (R,G,B,A bytes, per-pixel alpha).
+   `SPRITE4_BATCH` remains for 4-bit art. The asset packer must emit the new
+   formats; 48 px/15 colours is no longer a machine limit.
+5. **Goldens**: regenerate per-frame hashes and captures for the new
+   resolution/formats; keep the v0.4 goldens for the v0.4 build.
+6. **Host path**: v0.5 scanout is RGB565 for v0.5.0, so existing capture,
+   `--live` and Libretro paths work with the larger buffer. An XRGB8888
+   scanout would change those paths and is a separate increment.
+
+Old v0.4 games run on the v0.4 machine unchanged. A v0.5 build does not
+transparently upscale a 480×270 guest; migration is explicit.

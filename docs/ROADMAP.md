@@ -9,10 +9,10 @@ and the per-card commit table live in the archive —
 the owner's decisions of 2026-10-21 are in ROADMAP_V4 §7, and card 8.3
 ends at the owner's Audio-v2 decision). The X1 milestone (ArcForge
 variable-size core + language extensions) is merged to main. **Wave 11
-(the flyover completion) is in progress — cards 11.0–11.3 and 11.6–11.9
-are landed, 11.4 and 11.5 are next; waves 9 and 10 have not started.**
+(the flyover completion) is in progress — cards 11.0–11.4 and 11.6–11.9
+are landed, 11.5 is next; waves 9 and 10 have not started.**
 This file was last brought level with the tree at the end of that run
-(docs catch-up, after `aef4113`).
+(docs catch-up, after `aef4113`), plus card 11.4 (`feba76d`).
 
 ## Wave 11 — FLYOVER: from prototype to publishable game — IN PROGRESS
 
@@ -22,8 +22,8 @@ as a competent prototype: 2 enemy kinds, twin bolts, 3 lives, a wave
 counter, and a demo that dies at wave 7 (score 1200, 3600 frames). Cards
 11.1–11.3 and 11.6–11.9 delivered the variety and the decisions (six
 enemies, three ships, weapons, pickups, four sections, a boss, an
-authored level script, chain scoring); what is left is **the shell and
-the finish** — attract, pause, game-over summary, hi-score (11.4) and
+authored level script, chain scoring) and 11.4 the shell — attract,
+pause, game-over summary, hi-score. What is left is **the finish** —
 the HUD/README/budget audit (11.5).
 
 **Wave 11 status**
@@ -38,8 +38,8 @@ the HUD/README/budget audit (11.5).
 | 11.7 | continuous descent, `scroll_v`, ground fade, ALT HUD | done | `5948660` |
 | 11.8 | choosable ships, select state, RNG reset | done | `e3c09ca` |
 | 11.9 | chain scoring, `score_add`, decay bar | done | `18902b1` |
-| **11.4** | **the shell: attract, pause, summary, hi-score** | **NEXT** | — |
-| 11.5 | the finish: HUD, budget audit, publishable README | open | — |
+| 11.4 | the shell: attract, pause, summary, hi-score | done | `feba76d` |
+| **11.5** | **the finish: HUD, budget audit, publishable README** | **NEXT** | — |
 
 The card text below is the plan as originally written. Where a done
 card mentions **clouds** or **"the 16 banks"**, reality has moved on:
@@ -90,19 +90,25 @@ machine's v0.4 compositor (`7125573`) and 32-bit palette (`aee63e3`).
   pickups, 12 the eight ground-field textures, 14 boss, 15 tree.
   **Bank 13 is free** (the clouds came out in `4fb3af4`) — that one bank
   is all 11.4 and 11.5 have for new art.
-- **Budgets are measured, not guessed.** Current HEAD (`aef4113`),
-  `arcade1 inspect` over a 600-frame inputless run (the card convention
-  — title screen): `ROM_USED 70772/4194304`, `VIDEO_PIXELS_WRITTEN
-  159865` (1.23 screens/frame), `INSTRET_FRAME 5123` of the 1 000 000
-  cap (`arcade1 info`), `STRAY 0`, `VIDEO_OOB_DRAWS 0`,
-  `VIDEO_COLOR_TRUNC 0`. With `--input demo_input.txt` the flight frames
-  are cheaper on pixels (≤ 144 145 = 1.11 screens) and dearer on
-  instructions (`INSTRET_FRAME` 5 619 at f1800, 6 368 at f3600, 8 232
-  worst sampled at f600). The binding pixel ceiling is still
-  `docs/DEVICE_BUDGET.md`'s 336 960 px/frame (2.6 screens, the measured
-  worst a guest can paint): a card that crosses it must say so and
-  justify it. Each card records its own `arcade1 inspect` line in the
-  commit message.
+- **Budgets are measured, not guessed.** Baseline at `aef4113` (before
+  11.4), `arcade1 inspect` over a 600-frame inputless run (the card
+  convention — title screen): `ROM_USED 70772/4194304`,
+  `VIDEO_PIXELS_WRITTEN 159865`, `INSTRET_FRAME 5123`, `STRAY 0`,
+  `VIDEO_OOB_DRAWS 0`, `VIDEO_COLOR_TRUNC 0`. With
+  `--input demo_input.txt` the flight frames were cheaper on pixels
+  (≤ 144 145 = 1.11 screens) and dearer on instructions (`INSTRET_FRAME`
+  5 619 at f1800, 6 368 at f3600, 8 232 worst sampled at f600).
+  **After 11.4 (`feba76d`; `inspect` reports the last frame):** the
+  inputless 600-frame run is `ROM_USED 71780/4194304`, `164385` px,
+  `INSTRET_FRAME 12024` — the title got heavier because it now simulates
+  a full flight instead of idling — and the whole 6401-frame demo is
+  `164458` px / `INSTRET_FRAME 9679`, with `--bench` giving
+  `WORK_PX_MAX 201603` and `WORK_INST_MAX 12461` over the same run, and
+  `STRAY` / `VIDEO_OOB_DRAWS` / `VIDEO_COLOR_TRUNC` all `0`. The binding
+  pixel ceiling is still `docs/DEVICE_BUDGET.md`'s 336 960 px/frame (2.6
+  screens, the measured worst a guest can paint): a card that crosses it
+  must say so and justify it. Each card records its own `arcade1 inspect`
+  line in the commit message.
 
 ### Card 11.1 — fleet: four more ships, and a difficulty curve
 

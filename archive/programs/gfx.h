@@ -64,9 +64,16 @@
 #define GFX_CMD_SPRITE4   0x7u
 #define GFX_CMD_TILEMAP4  0x8u
 #define GFX_CMD_SPRITE4_BATCH 0x9u  /* blit N 4-bit sprites from a RAM table */
+/* v0.5 (M30): 8-bit indexed and 32-bit RGBA sprites and batches. */
+#define GFX_CMD_SPRITE8           0xAu  /* blit 8-bit indexed image at ADDR */
+#define GFX_CMD_SPRITE_RGBA       0xBu  /* blit 32-bpp RGBA image at ADDR    */
+#define GFX_CMD_SPRITE8_BATCH     0xCu  /* blit N 8-bit indexed sprites     */
+#define GFX_CMD_SPRITE_RGBA_BATCH 0xDu  /* blit N RGBA sprites              */
 
-/* VIDEO_MODE bit0: 1 = v0.4 compositor mode, 0 = legacy RGB565 mode. */
+/* VIDEO_MODE bit0: 1 = v0.4 compositor mode, 0 = legacy RGB565 mode.
+ * v0.5 adds bit1: 960x540, 4096-entry palette, 8-bpp/RGBA commands. */
 #define GFX_MODE_COMPOSITOR 0x1u
+#define GFX_MODE_V05        0x2u
 
 /* VIDEO_STATUS bit flags (read-only). */
 #define GFX_STAT_FIFO_FULL   0x1u
@@ -206,7 +213,9 @@ static inline unsigned oam_flags(int hflip, int vflip, int layer, int alpha)
 
 /* --- v0.4 palette -------------------------------------------------------- */
 
-/* Upload `n` XRGB8888 entries to the palette starting at entry `start`. */
+/* Upload `n` XRGB8888 entries to the palette starting at entry `start`.
+ * v0.4: start 0..255 (16 banks of 16). v0.5: start 0..4095 (16 banks of
+ * 256); the device's PAL_INDEX is 12-bit. */
 static inline void gfx_pal_upload(unsigned int start,
                                   const unsigned int *data, int n)
 {
@@ -215,7 +224,9 @@ static inline void gfx_pal_upload(unsigned int start,
         GFX_REG_PAL_DATA = data[i];
 }
 
-/* Set the palette bank (0..15) that gfx_sprite4() draws from. */
+/* Set the palette bank (0..15) that gfx_sprite4()/gfx_sprite8() draw from.
+ * In v0.5 a 4-bpp pixel v (1..15) uses PALETTE[bank*256 + v] and an 8-bpp
+ * pixel v (1..255) uses the same base; entry 0 of the bank is unused. */
 static inline void gfx_pal_bank(unsigned int bank)
 {
     GFX_REG_PAL_BANK = bank & 0xFu;
@@ -261,6 +272,69 @@ static inline void gfx_sprite4_batch(const void *table, int count, int stride)
     GFX_REG_X        = (unsigned int)count;
     GFX_REG_Y        = (unsigned int)(stride > 0 ? stride : 0);
     gfx_cmd(GFX_CMD_SPRITE4_BATCH);
+}
+
+/* --- v0.5 8-bit indexed and RGBA sprites (M30) --------------------------- *
+ *
+ * SPRITE8: one byte per pixel, row-major, any width. Pixel 0 is transparent;
+ * v 1..255 draws PALETTE[bank*256 + v]. No even-width constraint, no
+ * per-pixel alpha (hard edges). SPRITE_RGBA: four bytes per pixel in memory
+ * order R,G,B,A, row-major, any width; per-pixel alpha source-over blends
+ * onto the back buffer. Both are compositor-mode only (VIDEO_MODE bit0|1).
+ *
+ * The batch forms use the same 16-byte instance layout as
+ * SPRITE4_BATCH: +0 int16 x, +2 int16 y, +4 uint32 addr, +8 uint8 w,
+ * +9 uint8 h, +10 uint8 bank (0 = use PAL_BANK; ignored for RGBA),
+ * +11 uint8 flags (bit0 hflip, bit1 vflip), +12 uint8 alpha (0 = skip,
+ * 255 = opaque/no change), +13..15 reserved. `stride` 0 = 16. */
+static inline void gfx_sprite8(int x, int y, const void *img, int w, int h,
+                               unsigned int bank, unsigned int flags)
+{
+    if (w <= 0 || h <= 0)
+        return;
+    GFX_REG_X        = (unsigned int)x;
+    GFX_REG_Y        = (unsigned int)y;
+    GFX_REG_ADDR     = (unsigned int)img;
+    GFX_REG_W        = (unsigned int)w;
+    GFX_REG_H        = (unsigned int)h;
+    GFX_REG_PAL_BANK = bank & 0xFu;
+    GFX_REG_FLAGS    = flags & 0x3u;
+    gfx_cmd(GFX_CMD_SPRITE8);
+}
+
+static inline void gfx_sprite_rgba(int x, int y, const void *img, int w,
+                                  int h, unsigned int flags)
+{
+    if (w <= 0 || h <= 0)
+        return;
+    GFX_REG_X     = (unsigned int)x;
+    GFX_REG_Y     = (unsigned int)y;
+    GFX_REG_ADDR  = (unsigned int)img;
+    GFX_REG_W     = (unsigned int)w;
+    GFX_REG_H     = (unsigned int)h;
+    GFX_REG_FLAGS = flags & 0x3u;
+    gfx_cmd(GFX_CMD_SPRITE_RGBA);
+}
+
+static inline void gfx_sprite8_batch(const void *table, int count, int stride)
+{
+    if (count <= 0)
+        return;
+    GFX_REG_ADDR = (unsigned int)table;
+    GFX_REG_X    = (unsigned int)count;
+    GFX_REG_Y    = (unsigned int)(stride > 0 ? stride : 0);
+    gfx_cmd(GFX_CMD_SPRITE8_BATCH);
+}
+
+static inline void gfx_sprite_rgba_batch(const void *table, int count,
+                                        int stride)
+{
+    if (count <= 0)
+        return;
+    GFX_REG_ADDR = (unsigned int)table;
+    GFX_REG_X    = (unsigned int)count;
+    GFX_REG_Y    = (unsigned int)(stride > 0 ? stride : 0);
+    gfx_cmd(GFX_CMD_SPRITE_RGBA_BATCH);
 }
 
 /* Draw a cols x rows tilemap of 4-bit tiles. Each cell supplies its own

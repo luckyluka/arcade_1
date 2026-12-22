@@ -26,10 +26,15 @@
  * whatever their CLEAR colour leaves. */
 
 #ifndef ARCADE1_WIDTH
-#define ARCADE1_WIDTH        480
-#endif
-#ifndef ARCADE1_HEIGHT
-#define ARCADE1_HEIGHT       270
+# ifdef ARCADE1_V05
+/* v0.5: 960x540 logical, 2x integer scale to 1920x1080. */
+#  define ARCADE1_WIDTH        960
+#  define ARCADE1_HEIGHT       540
+# else
+/* v0.4: 480x270 logical, 4x integer scale to 1920x1080. */
+#  define ARCADE1_WIDTH        480
+#  define ARCADE1_HEIGHT       270
+# endif
 #endif
 #define ARCADE1_FPS          60.0
 #define ARCADE1_SAMPLE_RATE  48000.0

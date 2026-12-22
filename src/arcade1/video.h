@@ -59,23 +59,39 @@
  * block with one PAL_INDEX write followed by N PAL_DATA writes. A PAL_DATA
  * read returns the entry at the current index without incrementing. The
  * palette is what the 4-bit commands (SPRITE4/TILEMAP4) colour their pixels
- * with; the 1-bit commands (FILL/SPRITE/...) ignore it entirely. */
-#define ARCADE1_VIDEO_REG_PAL_INDEX 0x138u /* R/W : palette entry index 0..255 */
+ * with; the 1-bit commands (FILL/SPRITE/...) ignore it entirely.
+ * v0.5 (M30) widens this to 16 banks x 256 entries (4096) and PAL_INDEX to
+ * 12 bits; 8-bpp and 32-bpp RGBA sprites index it the same way (value 1..255
+ * for 8-bpp, value 1..15 for 4-bpp; entry 0 of each bank is unused). */
+#define ARCADE1_VIDEO_REG_PAL_INDEX 0x138u /* R/W : palette entry index 0..4095 (v0.5) or 0..255 (v0.4) */
 #define ARCADE1_VIDEO_REG_PAL_DATA  0x13Cu /* R/W : entry data (XRGB8888); write
                                              * auto-increments PAL_INDEX       */
 /* M27: the palette BANK a 4-bit sprite draws from, and its flip FLAGS. A
  * 4-bit pixel value v (1..15) becomes PALETTE[PAL_BASE + v] where
- * PAL_BASE = (PAL_BANK & 0xF) * 16, i.e. 16 banks of 16 colours in the 256
- * entries. FLAGS only affects SPRITE4 (TILEMAP4 takes its flips per cell):
- * bit0 = flip X (mirror horizontally), bit1 = flip Y (mirror vertically). */
-#define ARCADE1_VIDEO_REG_PAL_BANK 0x140u  /* R/W : palette bank 0..15 (SPRITE4)*/
+ * PAL_BASE = (PAL_BANK & 0xF) * 16 in v0.4 (16 banks of 16 colours in the
+ * 256 entries) or * 256 in v0.5 (16 banks of 256 colours in 4096 entries).
+ * An 8-bit pixel value v (1..255) uses the same base. FLAGS only affects
+ * SPRITE4/SPRITE8 (TILEMAP4 takes its flips per cell): bit0 = flip X,
+ * bit1 = flip Y. */
+#define ARCADE1_VIDEO_REG_PAL_BANK 0x140u  /* R/W : palette bank 0..15 (SPRITE4/8)*/
 #define ARCADE1_VIDEO_REG_FLAGS    0x144u  /* R/W : bit0 flipX, bit1 flipY     */
 
 /* --- v0.4 compositor registers ------------------------------------------ *
- * VIDEO_MODE: bit0 = 1 selects the v0.4 compositor (32-bit XRGB8888,
+ * VIDEO_MODE: bit0 = 1 selects the compositor (32-bit XRGB8888,
  * double-buffered, layered). bit0 = 0 selects legacy v0.1 behaviour
- * (RGB565, single-buffered, synchronous commands). */
-#define ARCADE1_VIDEO_REG_VIDEO_MODE 0x198u /* R/W : bit0 compositor mode      */
+ * (RGB565, single-buffered, synchronous commands). v0.5 adds bit1: 960x540
+ * geometry, 4096-entry palette, 8-bpp/RGBA commands. A v0.5 guest sets
+ * bit0|bit1 (0x3); v0.4 guests set bit0 only (0x1) or stay in legacy. */
+#define ARCADE1_VIDEO_REG_VIDEO_MODE 0x198u /* R/W : bit0 compositor, bit1 v0.5 */
+
+/* v0.5 palette geometry: 16 banks x 256 entries. v0.4: 16 x 16 in 256. */
+#ifdef ARCADE1_V05
+#define ARCADE1_PAL_ENTRIES 4096u
+#define ARCADE1_PAL_STRIDE  256u
+#else
+#define ARCADE1_PAL_ENTRIES 256u
+#define ARCADE1_PAL_STRIDE  16u
+#endif
 
 /* Layer control registers (4 layers x 20 bytes, base 0x148). Each layer
  * has BASE, XOFF, YOFF, ALPHA, CTRL (5 registers = 20 bytes per layer). */
@@ -89,10 +105,28 @@
 #define ARCADE1_VIDEO_REG_OAM_ADDR  0x1A0u /* R/W : OAM table address          */
 #define ARCADE1_VIDEO_REG_OAM_COUNT 0x1A4u /* R/W : OAM entry count 0..255     */
 
+/* One queued compositor command, snapped at push time: the drain reads these
+ * fields instead of the live registers, so a frame that issues several
+ * commands before PRESENT executes each with its own geometry. */
+typedef struct arcade1_fifo_entry {
+    uint32_t cmd;       /* command opcode */
+    uint32_t x, y;      /* origin (screen space for CLEAR/FILL/blits, world for SPRITE/TILEMAP) */
+    uint32_t w, h;      /* size */
+    uint32_t addr;      /* image / cell / table address */
+    uint32_t color;     /* RGB565 colour for CLEAR/SET_PIXEL/FILL/1-bpp SPRITE */
+    uint32_t pal_bank;  /* palette bank for SPRITE4/8 */
+    uint32_t flags;     /* flip bits */
+    uint32_t map_addr, tile_addr, cols, rows;  /* TILEMAP/TILEMAP4 */
+    uint32_t cam_x, cam_y;  /* camera at issue time */
+} arcade1_fifo_entry_t;
+
 /* Command FIFO (v0.4): commands are pushed here instead of executing
  * synchronously when in compositor mode. */
 #define ARCADE1_VIDEO_REG_VIDEO_FIFO  0x1A8u /* W   : push command word       */
 #define ARCADE1_VIDEO_REG_VIDEO_STAT  0x1ACu /* R   : status flags            */
+
+/* Command FIFO: 256 snapped entries, circular buffer. */
+#define ARCADE1_VIDEO_FIFO_DEPTH 256u
 
 /* VIDEO_MODE bit0: 1 = v0.4 compositor mode, 0 = legacy RGB565 mode. */
 #define ARCADE1_VIDEO_MODE_COMPOSITOR 0x1u
@@ -127,6 +161,14 @@
                                            * tiles                            */
 #define ARCADE1_VIDEO_CMD_SPRITE4_BATCH 0x9u /* blit N 4-bit sprites from an
                                                * instance table in guest RAM */
+/* v0.5 (M30): 8-bit indexed and 32-bit RGBA sprites and their batches.
+ * 0xA/B draw one sprite; 0xC/D draw N from a 16-byte instance table in
+ * guest RAM (same layout as 0x9, with +12 alpha as a 0..255 multiplier:
+ * 0 = skip, 255 = opaque/none). These four are compositor-mode only. */
+#define ARCADE1_VIDEO_CMD_SPRITE8         0xAu /* blit 8-bit indexed image at ADDR */
+#define ARCADE1_VIDEO_CMD_SPRITE_RGBA     0xBu /* blit 32-bpp RGBA image at ADDR    */
+#define ARCADE1_VIDEO_CMD_SPRITE8_BATCH   0xCu /* blit N 8-bit indexed sprites     */
+#define ARCADE1_VIDEO_CMD_SPRITE_RGBA_BATCH 0xDu /* blit N RGBA sprites           */
 
 /* --- Host-side work counters (DEVICE_BUDGET.md, BEFORE_M25 task C) --------- *
  *
@@ -141,10 +183,11 @@
  *   pixels_written      framebuffer writes AFTER clipping; a transparent
  *                       1-bpp bit writes nothing and is not counted
  *   bytes_fetched       guest-memory reads the device performed: TILEMAP
- *                       cell bytes + 1-bpp bitmap bytes. The reference
- *                       blitter reads one byte per pixel EXAMINED, so this
- *                       is a fetch count, not a distinct-byte count (a
- *                       caching implementation would read fewer; see
+ *                       cell bytes + sprite bitmap bytes (1 per 1-bpp pixel
+ *                       examined, 1 per 8-bpp pixel, 4 per RGBA pixel). The
+ *                       reference blitter reads one byte per pixel EXAMINED,
+ *                       so this is a fetch count, not a distinct-byte count
+ *                       (a caching implementation would read fewer; see
  *                       DEVICE_BUDGET.md).
  *   cells_visited       TILEMAP cells after windowing (a windowed-out cell
  *                       is never visited and costs nothing)
@@ -157,6 +200,10 @@ typedef struct arcade1_video_stats {
     uint32_t cmds_tilemap;    /* TILEMAP commands executed                */
     uint32_t cmds_sprite4;    /* SPRITE4 commands executed (M27)          */
     uint32_t cmds_sprite4_batch; /* SPRITE4_BATCH commands executed        */
+    uint32_t cmds_sprite8;      /* SPRITE8 commands executed (v0.5)          */
+    uint32_t cmds_sprite_rgba;  /* SPRITE_RGBA commands executed (v0.5)      */
+    uint32_t cmds_sprite8_batch;/* SPRITE8_BATCH commands executed (v0.5)    */
+    uint32_t cmds_sprite_rgba_batch; /* SPRITE_RGBA_BATCH executed (v0.5)  */
     uint32_t cmds_tilemap4;   /* TILEMAP4 commands executed (M27)         */
     uint32_t cmds_present;    /* PRESENT commands executed                */
     uint32_t commands;        /* total commands executed (all types)      */
@@ -238,9 +285,9 @@ typedef struct arcade1_video {
     uint32_t tile_addr;      /* tile-set image address (TILEMAP, M20)     */
     uint32_t cols, rows;     /* grid size in cells (TILEMAP, M20)         */
     uint32_t cam_x, cam_y;   /* camera offset (SPRITE/TILEMAP origin, M21)*/
-    uint32_t palette[256];   /* XRGB8888 palette (M27), 256 entries         */
-    uint8_t  pal_index;      /* PAL_INDEX register (auto-increment target)*/
-    uint8_t  pal_bank;       /* PAL_BANK register (SPRITE4 bank, M27)     */
+    uint32_t palette[ARCADE1_PAL_ENTRIES]; /* XRGB8888 palette (M27/M30) */
+    uint32_t pal_index;      /* PAL_INDEX register (auto-increment target) */
+    uint8_t  pal_bank;       /* PAL_BANK register (SPRITE4/8 bank, M27/M30) */
     uint8_t  flags;          /* FLAGS register (bit0 flipX, bit1 flipY)   */
     uint32_t presents;       /* PRESENT commands executed (STATUS)        */
     arcade1_video_stats_t stats;        /* work done so far this frame    */
@@ -256,8 +303,8 @@ typedef struct arcade1_video {
     uint32_t oam_addr;           /* OAM table address in guest RAM        */
     uint32_t oam_count;          /* OAM entry count (0..255)              */
 
-    /* Command FIFO (v0.4): 256 entries, circular buffer. */
-    uint32_t fifo[256];          /* command words pushed by the guest     */
+    /* Command FIFO: 256 snapped entries, circular buffer. */
+    arcade1_fifo_entry_t fifo[ARCADE1_VIDEO_FIFO_DEPTH];   /* commands pushed by the guest */
     uint32_t fifo_head;          /* next write slot                       */
     uint32_t fifo_tail;          /* next read slot                        */
     uint32_t fifo_count;         /* entries currently in FIFO             */
