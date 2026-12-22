@@ -123,22 +123,25 @@ $(SDK_DATA): $(addprefix archive/programs/,$(SDK_FILES)) \
 
 $(CLI_BIN): $(CLI_SRC) archive/tools/sdk_data.h $(SDK_DATA) \
         archive/tests/state_hash.h | $(TESTDIR)
-	$(CC) $(CFLAGS) $(PLAY_CFLAGS) -Iarchive/tests -Iarchive/tools \
-	    -o $@ $(CLI_SRC) $(SDK_DATA) $(PLAY_LIBS)
-
-cli: $(CLI_BIN)
-
-# v0.5 machine build: 960x540, 4096-entry palette, 8-bpp/RGBA commands.
-# Kept separate so the v0.4 default CLI and every v0.4 golden stay intact.
-CLI_V05_BIN  := $(TESTDIR)/arcade1-v05
-$(CLI_V05_BIN): $(CLI_SRC) archive/tools/sdk_data.h $(SDK_DATA) \
-        archive/tests/state_hash.h | $(TESTDIR)
 	$(CC) $(CFLAGS) $(PLAY_CFLAGS) -DARCADE1_V05 \
 	    -DARCADE1_WIDTH=960 -DARCADE1_HEIGHT=540 \
 	    -Iarchive/tests -Iarchive/tools \
 	    -o $@ $(CLI_SRC) $(SDK_DATA) $(PLAY_LIBS)
 
-cli-v05: $(CLI_V05_BIN)
+cli: $(CLI_BIN)
+
+# Legacy v0.4 machine build: 480x270, 256-entry palette, 4-bpp sprites.
+# Kept separate so v0.4 games/goldens can still be built and run.
+CLI_V04_BIN  := $(TESTDIR)/arcade1-v04
+$(CLI_V04_BIN): $(CLI_SRC) archive/tools/sdk_data.h $(SDK_DATA) \
+        archive/tests/state_hash.h | $(TESTDIR)
+	$(CC) $(CFLAGS) $(PLAY_CFLAGS) -Iarchive/tests -Iarchive/tools \
+	    -o $@ $(CLI_SRC) $(SDK_DATA) $(PLAY_LIBS)
+
+cli-v04: $(CLI_V04_BIN)
+
+# v0.5 is now the default machine; `cli` and `cli-v05` are the same binary.
+cli-v05: $(CLI_BIN)
 
 # --- Games ------------------------------------------------------------------
 # G names a directory under games/ with a matching <G>.c. `verify` is the
@@ -203,5 +206,5 @@ clean:
 	rm -f $(TARGET) $(A64_TARGET) $(A32_TARGET)
 	rm -rf $(TESTDIR)
 
-.PHONY: all clean cli cli-v05 game smoke live verify \
+.PHONY: all clean cli cli-v04 cli-v05 game smoke live verify \
         android android-arm64 android-arm
