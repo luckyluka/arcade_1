@@ -88,9 +88,9 @@
 #include "level.h"
 #include "text.h"
 
-#define SCREEN_W 480
-#define SCREEN_H 270
-#define HUD_H    16
+#define SCREEN_W 960
+#define SCREEN_H 540
+#define HUD_H    32
 /* ground geometry is per-biome now (band_h, field_w below): the section
  * tables pick the band height and the field spacing, 0 field_w = no
  * boundary lines at all (the stratosphere has no fields to divide) */
@@ -286,8 +286,8 @@ struct gobj { int x, y, kind, st, hp, fire; };
 static struct gobj gobjs[GOBJ_MAX];
 static const unsigned char go_hp[GO_KINDS]  = { 3, 4 };
 static const int           go_pts[GO_KINDS] = { 150, 100 };
-static const unsigned char go_w[GO_KINDS]   = { 22, 30 };
-static const unsigned char go_h[GO_KINDS]   = { 22, 26 };
+static const unsigned char go_w[GO_KINDS]   = { 44, 60 };
+static const unsigned char go_h[GO_KINDS]   = { 44, 52 };
 
 /* --- multi-part ground structures (authored, tied to dist) ------------
  * Ground structures replace the hash-scattered gobjs. Each is a set of
@@ -634,9 +634,9 @@ static const unsigned char ground_tab[4][8][3] = {
     { {0x0B,0x17,0x41}, {0x0F,0x1E,0x4E}, {0x12,0x26,0x5A}, {0x16,0x2D,0x67},
       {0x1A,0x35,0x73}, {0x1E,0x3C,0x80}, {0x21,0x44,0x8C}, {0x25,0x4B,0x99} },
 };
-static const unsigned char band_tab[4]  = { 16, 12, 16, 24 };
-static const unsigned char field_tab[4] = { 96, 64, 96, 0 };
-static const unsigned char tree_tab[4]  = { 0, 4, 2, 0 };
+static const unsigned char band_tab[4]  = { 32, 24, 32, 48 };
+static const unsigned char field_tab[4] = { 192, 128, 192, 0 };
+static const unsigned char tree_tab[4]  = { 0, 8, 4, 0 };
 
 /* Load a section's look. Called only when `biome` changes (update()), so
  * the copy cost is once per five waves, not per frame. */
@@ -659,21 +659,21 @@ static void init_world(void)
     /* the sixteen spritegen palettes land in banks 0..15 — every bank is
      * full after card 11.3 (assets.h declares them; asset_sprite4 selects
      * the bank per draw, this loads them) */
-    gfx_pal_upload(0 * 16, player_palette, 16);
-    gfx_pal_upload(1 * 16, foe_a_palette, 16);
-    gfx_pal_upload(2 * 16, foe_b_palette, 16);
-    gfx_pal_upload(3 * 16, bank_3_palette, 16);
-    gfx_pal_upload(4 * 16, bank_4_palette, 16);
-    gfx_pal_upload(5 * 16, boom_s_palette, 16);
-    gfx_pal_upload(6 * 16, boom_b_palette, 16);
-    gfx_pal_upload(7 * 16, sentry_palette, 16);
-    gfx_pal_upload(8 * 16, dart_palette, 16);
-    gfx_pal_upload(9 * 16, tank_palette, 16);
-    gfx_pal_upload(10 * 16, ace_palette, 16);
-    gfx_pal_upload(11 * 16, bank_11_palette, 16);
-    gfx_pal_upload(12 * 16, bank_12_palette, 16);
-    gfx_pal_upload(14 * 16, boss_palette, 16);
-    gfx_pal_upload(15 * 16, tree_palette, 16);
+    gfx_pal_upload(0 * 256, player_palette, 16);
+    gfx_pal_upload(1 * 256, foe_a_palette, 16);
+    gfx_pal_upload(2 * 256, foe_b_palette, 16);
+    gfx_pal_upload(3 * 256, bank_3_palette, 16);
+    gfx_pal_upload(4 * 256, bank_4_palette, 16);
+    gfx_pal_upload(5 * 256, boom_s_palette, 16);
+    gfx_pal_upload(6 * 256, boom_b_palette, 16);
+    gfx_pal_upload(7 * 256, sentry_palette, 16);
+    gfx_pal_upload(8 * 256, dart_palette, 16);
+    gfx_pal_upload(9 * 256, tank_palette, 16);
+    gfx_pal_upload(10 * 256, ace_palette, 16);
+    gfx_pal_upload(11 * 256, bank_11_palette, 16);
+    gfx_pal_upload(12 * 256, bank_12_palette, 16);
+    gfx_pal_upload(14 * 256, boss_palette, 16);
+    gfx_pal_upload(15 * 256, tree_palette, 16);
 
     c_hud    = arcade1_rgb(0x18, 0x1C, 0x28);
     c_score  = arcade1_rgb(0xFF, 0xE0, 0x60);
@@ -954,7 +954,7 @@ static void spawn_gobj(void)
     gobjs[s].kind = k;
     gobjs[s].st = 1;
     gobjs[s].hp = go_hp[k];
-    gobjs[s].x = 16 + (int)((h >> 16) % (unsigned)(SCREEN_W - 32 - go_w[k]));
+    gobjs[s].x = 32 + (int)((h >> 16) % (unsigned)(SCREEN_W - 64 - go_w[k]));
     gobjs[s].y = -go_h[k];
     gobjs[s].fire = 70 + (int)((h >> 4) % 60u);
     n_gobj++;
@@ -1138,8 +1138,8 @@ static void spawn_gobj_at(int k, int x)
         return;
     if (x < 16)
         x = 16;
-    if (x > SCREEN_W - 16 - go_w[k])
-        x = SCREEN_W - 16 - go_w[k];
+    if (x > SCREEN_W - 32 - go_w[k])
+        x = SCREEN_W - 32 - go_w[k];
     gobjs[s].kind = k;
     gobjs[s].st = 1;
     gobjs[s].hp = go_hp[k];
@@ -1327,7 +1327,7 @@ static void gstructs_update(int step)
         if (gs->kind == GST_CONVOY) {
             gs->x += gs->vx;
             if (gs->x < 16) { gs->x = 16; gs->vx = 1; }
-            if (gs->x > SCREEN_W - 100) { gs->x = SCREEN_W - 100; gs->vx = -1; }
+            if (gs->x > SCREEN_W - 200) { gs->x = SCREEN_W - 200; gs->vx = -1; }
             for (p = 0; p < gs->nparts; p++) {
                 gs->parts[p].x = gs->x + p * 36;
                 gs->parts[p].y = gs->y - 12;
@@ -1511,10 +1511,10 @@ static void piece_wall(int gap_x, int gap_w)
     int x, u = 0;
     if (gap_w <= 0)
         gap_w = 72;
-    for (x = 20; x <= SCREEN_W - 54; x += 48) {
-        if (x + 34 > gap_x && x < gap_x + gap_w)
+    for (x = 40; x <= SCREEN_W - 108; x += 96) {
+        if (x + 68 > gap_x && x < gap_x + gap_w)
             continue;
-        spawn_foe_at(FOE_DIVER, x, HUD_H - 36, PATH_NONE, 0, u++);
+        spawn_foe_at(FOE_DIVER, x, HUD_H - 72, PATH_NONE, 0, u++);
     }
 }
 
@@ -1523,7 +1523,7 @@ static void piece_rain(int start_x, int end_x)
     int i, n = 6;
     for (i = 0; i < n; i++) {
         int x = start_x + ((end_x - start_x) * i) / (n - 1);
-        spawn_foe_at(FOE_DIVER, x, HUD_H - 32 - i * 28, PATH_NONE, 0, i);
+        spawn_foe_at(FOE_DIVER, x, HUD_H - 64 - i * 56, PATH_NONE, 0, i);
     }
 }
 
@@ -1533,32 +1533,32 @@ static void piece_pincer(int y_off, int pairs)
     if (pairs <= 0)
         pairs = 2;
     for (i = 0; i < pairs; i++) {
-        int y = HUD_H + y_off + i * 26;
+        int y = HUD_H + y_off + i * 52;
         spawn_foe_at(FOE_WEAVER, 8, y, PATH_SWEEP_R, 2, i);
-        spawn_foe_at(FOE_WEAVER, SCREEN_W - 44, y, PATH_SWEEP_L, -2, i);
+        spawn_foe_at(FOE_WEAVER, SCREEN_W - 88, y, PATH_SWEEP_L, -2, i);
     }
 }
 
 static void piece_sweep(int dir, int y_band)
 {
     int i;
-    int y = HUD_H + 30 + y_band;
+    int y = HUD_H + 60 + y_band;
     int path = dir ? PATH_CROSS_L : PATH_CROSS_R;
     int vx = dir ? -4 : 4;
     for (i = 0; i < 5; i++) {
-        int x = dir ? (SCREEN_W + i * 32) : (-20 - i * 32);
-        spawn_foe_at(FOE_DART, x, y + (i & 1) * 14, path, vx, i);
+        int x = dir ? (SCREEN_W + i * 64) : (-40 - i * 64);
+        spawn_foe_at(FOE_DART, x, y + (i & 1) * 28, path, vx, i);
     }
 }
 
 static void piece_nest(int cx, int divers)
 {
     int i;
-    spawn_foe_at(FOE_SENTRY, cx - 72, HUD_H - 28, PATH_NONE, 1, 0);
-    spawn_foe_at(FOE_SENTRY, cx + 50, HUD_H - 28, PATH_NONE, -1, 1);
+    spawn_foe_at(FOE_SENTRY, cx - 144, HUD_H - 56, PATH_NONE, 1, 0);
+    spawn_foe_at(FOE_SENTRY, cx + 100, HUD_H - 56, PATH_NONE, -1, 1);
     for (i = 0; i < divers; i++)
-        spawn_foe_at(FOE_DIVER, cx - 24 + (i % 3) * 24,
-                     HUD_H - 48 - i * 26, PATH_NONE, 0, i);
+        spawn_foe_at(FOE_DIVER, cx - 48 + (i % 3) * 48,
+                     HUD_H - 96 - i * 52, PATH_NONE, 0, i);
 }
 
 static void piece_curtain(int cx, int tanks)
@@ -1567,10 +1567,10 @@ static void piece_curtain(int cx, int tanks)
     if (tanks <= 0)
         tanks = 1;
     for (i = 0; i < tanks; i++) {
-        int x = cx + (i - tanks / 2) * 84;
-        if (x < 24) x = 24;
-        if (x > SCREEN_W - 64) x = SCREEN_W - 64;
-        spawn_foe_at(FOE_TANK, x, HUD_H - 48, PATH_NONE, 0, i);
+        int x = cx + (i - tanks / 2) * 168;
+        if (x < 48) x = 48;
+        if (x > SCREEN_W - 128) x = SCREEN_W - 128;
+        spawn_foe_at(FOE_TANK, x, HUD_H - 96, PATH_NONE, 0, i);
     }
 }
 
@@ -1580,7 +1580,7 @@ static void piece_mirror(int cx, int count)
     if (count <= 0)
         count = 1;
     for (i = 0; i < count; i++)
-        spawn_foe_at(FOE_ACE, cx + i * 48, HUD_H - 40 - i * 24, PATH_NONE, 0, i);
+        spawn_foe_at(FOE_ACE, cx + i * 96, HUD_H - 80 - i * 48, PATH_NONE, 0, i);
 }
 
 static void piece_column_g(int col_x, int count)
@@ -1590,8 +1590,8 @@ static void piece_column_g(int col_x, int count)
         count = 3;
     for (i = 0; i < count; i++)
         spawn_gobj_at(i & 1 ? GO_BUILDING : GO_TURRET,
-                      col_x + (i & 1) * 44);
-    spawn_foe_at(FOE_TANK, col_x, HUD_H - 48, PATH_NONE, 0, i);
+                      col_x + (i & 1) * 88);
+    spawn_foe_at(FOE_TANK, col_x, HUD_H - 96, PATH_NONE, 0, i);
 }
 
 static void piece_silence(int pickup_x, int count)
@@ -1600,8 +1600,8 @@ static void piece_silence(int pickup_x, int count)
     if (count <= 0)
         count = 2;
     for (i = 0; i < count; i++)
-        spawn_drop_at(i % 3, pickup_x + (i - count / 2) * 32,
-                      HUD_H - 18 - i * 16);
+        spawn_drop_at(i % 3, pickup_x + (i - count / 2) * 64,
+                      HUD_H - 36 - i * 32);
 }
 
 static void piece_swarm(int cx, int count)
@@ -1610,12 +1610,12 @@ static void piece_swarm(int cx, int count)
     if (count <= 0)
         count = 6;
     for (i = 0; i < count; i++) {
-        int dx = (i - count / 2) * 28;
-        int dy = (i < count / 2 ? i : count - 1 - i) * 18;
+        int dx = (i - count / 2) * 56;
+        int dy = (i < count / 2 ? i : count - 1 - i) * 36;
         int x = cx + dx;
-        if (x < 16) x = 16;
-        if (x > SCREEN_W - 50) x = SCREEN_W - 50;
-        spawn_foe_at(FOE_DIVER, x, HUD_H - 36 - dy, PATH_NONE, 0, i);
+        if (x < 32) x = 32;
+        if (x > SCREEN_W - 100) x = SCREEN_W - 100;
+        spawn_foe_at(FOE_DIVER, x, HUD_H - 72 - dy, PATH_NONE, 0, i);
     }
 }
 
@@ -1625,10 +1625,10 @@ static void piece_ambush(int cx, int count)
     if (count <= 0)
         count = 3;
     for (i = 0; i < count; i++) {
-        int x = cx + (i - count / 2) * 64;
-        if (x < 20) x = 20;
-        if (x > SCREEN_W - 56) x = SCREEN_W - 56;
-        spawn_foe_at(FOE_WEAVER, x, SCREEN_H + 8 + i * 24, PATH_AMBUSH, 0, i);
+        int x = cx + (i - count / 2) * 128;
+        if (x < 40) x = 40;
+        if (x > SCREEN_W - 112) x = SCREEN_W - 112;
+        spawn_foe_at(FOE_WEAVER, x, SCREEN_H + 16 + i * 48, PATH_AMBUSH, 0, i);
     }
 }
 
@@ -1735,8 +1735,8 @@ static void spawn_wave(void)
              * above the screen — the y offset is the entry delay */
             spawn_foe(s, k,
                       24 + ((base + u * 71 + ((u * 13) % 24))
-                            % (SCREEN_W - 72)),
-                      HUD_H - 32 - (u % 4) * 26, u);
+                            % (SCREEN_W - 144)),
+                      HUD_H - 64 - (u % 4) * 52, u);
             u++;
         }
     }
@@ -1795,11 +1795,11 @@ static void foes_update(void)
         w = foe_ref(f->kind)->w;
         /* shared wall bounce for non-cross paths */
         if (f->path != PATH_CROSS_R && f->path != PATH_CROSS_L) {
-            if (f->x < 4) {
-                f->x = 4;
+            if (f->x < 8) {
+                f->x = 8;
                 f->vx = 1;
-            } else if (f->x > SCREEN_W - w - 4) {
-                f->x = SCREEN_W - w - 4;
+            } else if (f->x > SCREEN_W - w - 8) {
+                f->x = SCREEN_W - w - 8;
                 f->vx = -1;
             }
         }
@@ -1832,7 +1832,7 @@ static void foes_update(void)
                 f->vy = 0;
                 if (--f->fire <= 0) {
                     f->fire = 75 + (f->unit_idx * 11) % 45;
-                    if (f->x < 120 || f->x > SCREEN_W - 140)
+                    if (f->x < 240 || f->x > SCREEN_W - 280)
                         fire_sniper(f);
                     else
                         fire_aimed(f);
@@ -1885,9 +1885,9 @@ static void foes_update(void)
             f->ay %= 100;
         }
         if ((f->y > SCREEN_H && f->path != PATH_AMBUSH) ||
-            f->y < -160 ||
+            f->y < -320 ||
             ((f->path == PATH_CROSS_R || f->path == PATH_CROSS_L) &&
-             (f->x < -180 || f->x > SCREEN_W + 180))) {
+             (f->x < -360 || f->x > SCREEN_W + 360))) {
             f->hp = 0;
             enemies--;
         }
@@ -1904,8 +1904,8 @@ static void shots_update(void)
         s->x += s->vx;
         s->y += s->vy;
         s->age++;
-        if (s->y < -24 || s->y > SCREEN_H + 4 ||
-            s->x < -12 || s->x > SCREEN_W + 12)
+        if (s->y < -48 || s->y > SCREEN_H + 8 ||
+            s->x < -24 || s->x > SCREEN_W + 24)
             s->age = -1;
     }
 }
@@ -1962,8 +1962,8 @@ static void spawn_drop(const struct foe *f)
             break;
     if (i == PICK_MAX)
         return;
-    drops[i].x = f->x + foe_ref(f->kind)->w / 2 - 8;
-    drops[i].y = f->y + foe_ref(f->kind)->h / 2 - 8;
+    drops[i].x = f->x + foe_ref(f->kind)->w / 2 - 16;
+    drops[i].y = f->y + foe_ref(f->kind)->h / 2 - 16;
     drops[i].kind = k;
     drops[i].age = 0;
     n_drops++;
@@ -2008,7 +2008,7 @@ static void damage_foe(struct foe *f, int dmg)
     kills++;
     score_add(foe_pts[f->kind], 1);
     /* the boss goes down in the big blast, the fleet in the small one */
-    spawn_boom(f->x + eref->w / 2 - 16, f->y + eref->h / 2 - 16,
+    spawn_boom(f->x + eref->w / 2 - 32, f->y + eref->h / 2 - 32,
                f->kind == FOE_BOSS);
     spawn_drop(f);
     sfx(900, 220, 12);
@@ -2027,7 +2027,7 @@ static void fire_bolt(void)
         if (s == SH_MAX)
             break;
         shs[s].x = px + vol_dx[v][k][n];
-        shs[s].y = py + 4;
+        shs[s].y = py + 8;
         shs[s].vx = vol_vx[v][k][n];
         shs[s].vy = -7;
         shs[s].team = 0;
@@ -2050,8 +2050,8 @@ static void fire_heavy(void)
             break;
     if (s == SH_MAX)
         return;
-    shs[s].x = px + PLAYER_W / 2 - 4;
-    shs[s].y = py + 2;
+    shs[s].x = px + PLAYER_W / 2 - 8;
+    shs[s].y = py + 4;
     shs[s].vx = 0;
     shs[s].vy = -6;
     shs[s].team = 0;
@@ -2084,7 +2084,7 @@ static void use_bomb(void)
             if (gobjs[i].st == 1)
                 damage_gobj(&gobjs[i], 4);
     in_clear = 0;
-    spawn_boom(px + PLAYER_W / 2 - 32, py + PLAYER_H / 2 - 32, 1);
+    spawn_boom(px + PLAYER_W / 2 - 64, py + PLAYER_H / 2 - 64, 1);
     sfx(1400, 120, 30);
 }
 
@@ -2110,7 +2110,7 @@ static void player_hit(int dmg)
     chain_t = 0;
     hit_t = 0;
     lives--;
-    spawn_boom(px + PLAYER_W / 2 - 32, py + PLAYER_H / 2 - 32, 1);
+    spawn_boom(px + PLAYER_W / 2 - 64, py + PLAYER_H / 2 - 64, 1);
     sfx(600, 40, 45);
     if (lives <= 0) {
         hp = 0;
@@ -2127,7 +2127,7 @@ static void player_hit(int dmg)
     hp = sd->hull;
     invuln = 150;
     px = (SCREEN_W - PLAYER_W) / 2;
-    py = SCREEN_H - PLAYER_H - 8;
+    py = SCREEN_H - PLAYER_H - 16;
     px_fp = px << 4;
     py_fp = py << 4;
     fire_timer = 30;
@@ -2248,8 +2248,8 @@ static void collide(void)
             } else {
                 f->hp = 0;
                 enemies--;
-                spawn_boom(f->x + eref->w / 2 - 16,
-                           f->y + eref->h / 2 - 16, 0);
+    spawn_boom(f->x + eref->w / 2 - 32,
+               f->y + eref->h / 2 - 32, 0);
             }
             if (shield) {
                 shield = 0;
@@ -2276,16 +2276,16 @@ static void drops_update(void)
         int tx;
         if (d->age < 0)
             continue;
-        d->y += 3;
-        tx = px + PLAYER_W / 2 - 8;           /* your column, drop-centred */
+        d->y += 6;
+        tx = px + PLAYER_W / 2 - 16;           /* your column, drop-centred */
         if (d->x + 2 < tx)
-            d->x += 2;
+            d->x += 4;
         else if (d->x - 2 > tx)
-            d->x -= 2;
+            d->x -= 4;
         else if (d->x < tx)
-            d->x++;
+            d->x += 2;
         else if (d->x > tx)
-            d->x--;
+            d->x -= 2;
         d->age++;
         if (d->y > SCREEN_H)
             d->age = -1;
@@ -2350,7 +2350,7 @@ static void reset_flight(void)
     last_tap = -1000;               /* no bomb window carries over      */
     bomb_mark = 0;
     px = (SCREEN_W - PLAYER_W) / 2;
-    py = SCREEN_H - PLAYER_H - 8;
+    py = SCREEN_H - PLAYER_H - 16;
     px_fp = px << 4;
     py_fp = py << 4;
     fire_timer = 0;
@@ -2637,7 +2637,7 @@ static void draw_ground(void)
      * pixel writes). */
     int i, q = scroll / band_h, m = scroll % band_h;
     /* horizon band: a dark stripe at the sky/ground boundary gives depth */
-    arcade1_rect(0, HUD_H, SCREEN_W, 2, ground_col[0]);
+    arcade1_rect(0, HUD_H, SCREEN_W, 4, ground_col[0]);
     for (i = -1; i * band_h + m < SCREEN_H; i++) {
         int y = i * band_h + m;
         unsigned row = (unsigned)(q - i);
@@ -2665,9 +2665,9 @@ static void draw_ground(void)
                 for (ty = 0; ty < band_h; ty += GFIELD_0_H)
                     for (tx = 0; tx < field_w; tx += GFIELD_0_W)
                         asset_sprite4(gfield_sprites[c], x + tx, y + ty, 0u);
-                arcade1_rect(x, y, 1, band_h, ground_col[5]);   /* left seam */
+                arcade1_rect(x, y, 2, band_h, ground_col[5]);   /* left seam */
                 if (row & 1u)                                   /* patch top */
-                    arcade1_rect(x, y, field_w, 1, ground_col[5]);
+                    arcade1_rect(x, y, field_w * 2, 2, ground_col[5]);
             }
         }
     }
@@ -2711,19 +2711,19 @@ static void draw_gobjs(void)
         w = go_w[g->kind];
         h = go_h[g->kind];
         if (g->st == 2) {
-            arcade1_rect(g->x + 2, g->y + 4, w - 4, h - 8, c_go[4]);
-            arcade1_rect(g->x + 6, g->y + 8, w - 12, h - 16, c_go[0]);
+            arcade1_rect(g->x + 4, g->y + 8, w - 8, h - 16, c_go[4]);
+            arcade1_rect(g->x + 12, g->y + 16, w - 24, h - 32, c_go[0]);
         } else if (g->kind == GO_TURRET) {
             arcade1_rect(g->x, g->y, w, h, c_go[0]);
-            arcade1_rect(g->x + 3, g->y + 3, w - 6, h - 6, c_go[1]);
-            arcade1_rect(g->x + w / 2 - 2, g->y + h / 2, 4, h / 2 + 2, c_go[0]);
-            if (g->fire <= 24 && altitude && g->y + h + 4 <= SCREEN_H)
-                arcade1_rect(g->x + w / 2 - 5, g->y + h + 2, 10, 2, c_warn);
+            arcade1_rect(g->x + 6, g->y + 6, w - 12, h - 12, c_go[1]);
+            arcade1_rect(g->x + w / 2 - 4, g->y + h / 2, 8, h / 2 + 4, c_go[0]);
+            if (g->fire <= 24 && altitude && g->y + h + 8 <= SCREEN_H)
+                arcade1_rect(g->x + w / 2 - 10, g->y + h + 4, 20, 4, c_warn);
         } else {
             arcade1_rect(g->x, g->y, w, h, c_go[2]);
-            arcade1_rect(g->x + 2, g->y + 2, w - 4, h / 2 - 2, c_go[3]);
-            arcade1_rect(g->x + 5, g->y + h - 9, 6, 6, c_go[5]);
-            arcade1_rect(g->x + w - 11, g->y + h - 9, 6, 6, c_go[5]);
+            arcade1_rect(g->x + 4, g->y + 4, w - 8, h / 2 - 4, c_go[3]);
+            arcade1_rect(g->x + 10, g->y + h - 18, 12, 12, c_go[5]);
+            arcade1_rect(g->x + w - 22, g->y + h - 18, 12, 12, c_go[5]);
         }
     }
 }
@@ -2737,71 +2737,71 @@ static void draw_hud(void)
                            ? 0xFFFFu
                            : (mult > 1 ? c_score : c_sub);
     arcade1_rect(0, 0, SCREEN_W, HUD_H, c_hud);
-    text_draw(4, 4, "SCORE", 0xFFFFu);
-    text_u32(46, 4, (unsigned)score, 6, c_score);
-    text_draw(96, 4, "X", mul_col);
-    text_u32(104, 4, (unsigned)mult, 1, mul_col);
+    text_draw(8, 8, "SCORE", 0xFFFFu);
+    text_u32(92, 8, (unsigned)score, 6, c_score);
+    text_draw(192, 8, "X", mul_col);
+    text_u32(208, 8, (unsigned)mult, 1, mul_col);
     if (chain > 0) {
-        int cw = (chain_t * 66) / CHAIN_T;
-        arcade1_rect(46, 13, 66, 2, c_edge);
-        arcade1_rect(46, 13, cw, 2, chain_t < 30 ? c_warn : c_score);
+        int cw = (chain_t * 132) / CHAIN_T;
+        arcade1_rect(92, 26, 132, 4, c_edge);
+        arcade1_rect(92, 26, cw, 4, chain_t < 30 ? c_warn : c_score);
     }
-    text_draw(118, 4, "LIVES", 0xFFFFu);
-    text_u32(162, 4, (unsigned)lives, 1, c_lives);
-    text_draw(178, 4, "WAVE", 0xFFFFu);
-    text_u32(214, 4, (unsigned)wave, 2, c_score);
-    text_draw(238, 4, "BOMB", 0xFFFFu);
-    text_u32(274, 4, (unsigned)bombs, 2, c_score);
-    text_draw(298, 4, "HP", 0xFFFFu);          /* the hull bar */
+    text_draw(236, 8, "LIVES", 0xFFFFu);
+    text_u32(324, 8, (unsigned)lives, 1, c_lives);
+    text_draw(356, 8, "WAVE", 0xFFFFu);
+    text_u32(428, 8, (unsigned)wave, 2, c_score);
+    text_draw(476, 8, "BOMB", 0xFFFFu);
+    text_u32(548, 8, (unsigned)bombs, 2, c_score);
+    text_draw(596, 8, "HP", 0xFFFFu);          /* the hull bar */
     {
         int i;
         for (i = 0; i < sd->hull; i++)
-            arcade1_rect(318 + i * 12, 4, 10, 8,
+            arcade1_rect(636 + i * 24, 8, 20, 16,
                          i < hp ? (hp == 1 ? c_warn : c_hp) : c_edge);
     }
-    text_draw(408, 4, "ALT", 0xFFFFu);
-    text_u32(436, 4, (unsigned)alt, 4, alt_col);
+    text_draw(816, 8, "ALT", 0xFFFFu);
+    text_u32(872, 8, (unsigned)alt, 4, alt_col);
     /* the boss's health bar while it lives, scaled to the hp it entered
      * with (boss_max) so the bar never rescales mid-fight */
     if (state == 1 && boss_hp > 0 && boss_max > 0) {
-        int w = (boss_hp * 168) / boss_max;
-        arcade1_rect(156, HUD_H + 2, 168, 3, c_edge);
-        arcade1_rect(156, HUD_H + 2, w, 3, c_warn);
+        int w = (boss_hp * 336) / boss_max;
+        arcade1_rect(312, HUD_H + 4, 336, 6, c_edge);
+        arcade1_rect(312, HUD_H + 4, w, 6, c_warn);
     }
 }
 
 static void draw_title(void)
 {
-    arcade1_rect(140, 88, 200, 96, c_panel);
-    arcade1_rect(140, 88, 200, 1, c_edge);
-    arcade1_rect(140, 183, 200, 1, c_edge);
-    text_draw(212, 100, "FLYOVER", c_title);           /* 7 * 8 = 56  */
-    text_draw(196, 124, "PRESS START", c_sub);         /* 11 * 8 = 88 */
-    text_draw(172, 148, "D-PAD FLY  A FIRE", c_sub);   /* 17 * 8 = 136 */
+    arcade1_rect(280, 176, 400, 192, c_panel);
+    arcade1_rect(280, 176, 400, 2, c_edge);
+    arcade1_rect(280, 366, 400, 2, c_edge);
+    text_draw(424, 200, "FLYOVER", c_title);           /* 7 * 8 = 56  */
+    text_draw(392, 248, "PRESS START", c_sub);         /* 11 * 8 = 88 */
+    text_draw(344, 296, "D-PAD FLY  A FIRE", c_sub);   /* 17 * 8 = 136 */
 }
 
 static void draw_select(void)
 {
     int spd_bar = (sd->speed_fp + 15) >> 4;   /* 4, 3, 2 -> 2..4 */
     int i;
-    arcade1_rect(120, 68, 240, 136, c_panel);
-    arcade1_rect(120, 68, 240, 1, c_edge);
-    arcade1_rect(120, 203, 240, 1, c_edge);
-    text_draw(188, 80, "SELECT SHIP", c_title);
-    text_draw(148, 100, "<", c_sub);
-    text_draw(204, 100, sd->name, c_score);
-    text_draw(324, 100, ">", c_sub);
-    text_draw(144, 124, "SPD", 0xFFFFu);
+    arcade1_rect(240, 136, 480, 272, c_panel);
+    arcade1_rect(240, 136, 480, 2, c_edge);
+    arcade1_rect(240, 406, 480, 2, c_edge);
+    text_draw(376, 160, "SELECT SHIP", c_title);
+    text_draw(296, 200, "<", c_sub);
+    text_draw(408, 200, sd->name, c_score);
+    text_draw(648, 200, ">", c_sub);
+    text_draw(288, 248, "SPD", 0xFFFFu);
     for (i = 0; i < 5; i++)
-        arcade1_rect(200 + i * 18, 124, 14, 8, i < spd_bar ? c_lives : c_edge);
-    text_draw(144, 140, "HULL", 0xFFFFu);
+        arcade1_rect(400 + i * 36, 248, 28, 16, i < spd_bar ? c_lives : c_edge);
+    text_draw(288, 280, "HULL", 0xFFFFu);
     for (i = 0; i < 6; i++)
-        arcade1_rect(200 + i * 18, 140, 14, 8, i < sd->hull ? c_hp : c_edge);
-    text_draw(144, 156, "SPREAD", 0xFFFFu);
+        arcade1_rect(400 + i * 36, 280, 28, 16, i < sd->hull ? c_hp : c_edge);
+    text_draw(288, 312, "SPREAD", 0xFFFFu);
     for (i = 0; i < 5; i++)
-        arcade1_rect(200 + i * 18, 156, 14, 8,
+        arcade1_rect(400 + i * 36, 312, 28, 16,
                      i < sd->spread_bar ? c_score : c_edge);
-    text_draw(160, 182, "A/START TO FLY", c_sub);
+    text_draw(320, 364, "A/START TO FLY", c_sub);
 }
 
 /* The game-over summary (card 11.4). Accuracy is `hits_landed / shots`
@@ -2812,45 +2812,45 @@ static void draw_gameover(void)
 {
     unsigned acc = shots ? (unsigned)(hits_landed * 100 / shots) : 0u;
 
-    arcade1_rect(104, 36, 272, 200, c_panel);
-    arcade1_rect(104, 36, 272, 1, c_edge);
-    arcade1_rect(104, 235, 272, 1, c_edge);
-    text_draw(204, 48, "GAME OVER", c_title);           /* 9 * 8 = 72 */
+    arcade1_rect(208, 72, 544, 400, c_panel);
+    arcade1_rect(208, 72, 544, 2, c_edge);
+    arcade1_rect(208, 470, 544, 2, c_edge);
+    text_draw(408, 96, "GAME OVER", c_title);           /* 9 * 8 = 72 */
 
-    text_draw(128, 76, "SCORE", 0xFFFFu);
-    text_u32(184, 76, (unsigned)score, 6, c_score);
-    text_draw(128, 94, "BEST", 0xFFFFu);
-    text_u32(184, 94, (unsigned)hi_score, 6, c_score);
-    text_draw(240, 94, "THIS SESSION", c_sub);          /* 12 * 8 = 96 */
+    text_draw(256, 152, "SCORE", 0xFFFFu);
+    text_u32(368, 152, (unsigned)score, 6, c_score);
+    text_draw(256, 188, "BEST", 0xFFFFu);
+    text_u32(368, 188, (unsigned)hi_score, 6, c_score);
+    text_draw(480, 188, "THIS SESSION", c_sub);          /* 12 * 8 = 96 */
 
-    text_draw(128, 118, "WAVE", 0xFFFFu);
-    text_u32(184, 118, (unsigned)wave, 3, c_lives);
-    text_draw(264, 118, "KILLS", 0xFFFFu);
-    text_u32(320, 118, (unsigned)kills, 4, c_lives);
+    text_draw(256, 236, "WAVE", 0xFFFFu);
+    text_u32(368, 236, (unsigned)wave, 3, c_lives);
+    text_draw(528, 236, "KILLS", 0xFFFFu);
+    text_u32(640, 236, (unsigned)kills, 4, c_lives);
 
-    text_draw(128, 136, "SHOTS", 0xFFFFu);
-    text_u32(184, 136, (unsigned)shots, 4, c_sub);
-    text_draw(264, 136, "LANDED", 0xFFFFu);
-    text_u32(320, 136, (unsigned)hits_landed, 4, c_sub);
+    text_draw(256, 272, "SHOTS", 0xFFFFu);
+    text_u32(368, 272, (unsigned)shots, 4, c_sub);
+    text_draw(528, 272, "LANDED", 0xFFFFu);
+    text_u32(640, 272, (unsigned)hits_landed, 4, c_sub);
 
-    text_draw(128, 154, "ACCURACY", 0xFFFFu);           /* 8 * 8 = 64 */
-    text_u32(200, 154, acc, 3, c_score);
-    text_draw(224, 154, "%", c_score);
-    text_draw(128, 172, "HITS TAKEN", 0xFFFFu);         /* 11 * 8 = 88 */
-    text_u32(228, 172, (unsigned)hits_taken, 3, c_warn);
+    text_draw(256, 308, "ACCURACY", 0xFFFFu);           /* 8 * 8 = 64 */
+    text_u32(400, 308, acc, 3, c_score);
+    text_draw(448, 308, "%", c_score);
+    text_draw(256, 344, "HITS TAKEN", 0xFFFFu);         /* 11 * 8 = 88 */
+    text_u32(456, 344, (unsigned)hits_taken, 3, c_warn);
 
-    text_draw(196, 196, "PRESS START", c_sub);          /* 11 * 8 = 88 */
+    text_draw(392, 392, "PRESS START", c_sub);          /* 11 * 8 = 88 */
 }
 
 /* The pause banner (card 11.4): a window over the frozen world. */
 static void draw_pause(void)
 {
-    arcade1_rect(140, 96, 200, 72, c_panel);
-    arcade1_rect(140, 96, 200, 1, c_edge);
-    arcade1_rect(140, 167, 200, 1, c_edge);
-    text_draw(216, 108, "PAUSED", c_title);             /* 6 * 8 = 48 */
-    text_draw(192, 132, "START RESUME", c_sub);         /* 12 * 8 = 96 */
-    text_draw(180, 148, "B QUIT TO TITLE", c_sub);      /* 15 * 8 = 120 */
+    arcade1_rect(280, 192, 400, 144, c_panel);
+    arcade1_rect(280, 192, 400, 2, c_edge);
+    arcade1_rect(280, 334, 400, 2, c_edge);
+    text_draw(432, 216, "PAUSED", c_title);             /* 6 * 8 = 48 */
+    text_draw(384, 264, "START RESUME", c_sub);         /* 12 * 8 = 96 */
+    text_draw(360, 296, "B QUIT TO TITLE", c_sub);      /* 15 * 8 = 120 */
 }
 
 static void draw(void)
@@ -2864,7 +2864,7 @@ static void draw(void)
 
     /* flak burst flash: red flash at ground level where flak fires */
     if (flak_active) {
-        arcade1_rect(flak_x0, HUD_H + band_h + 4, flak_x1 - flak_x0, 2,
+        arcade1_rect(flak_x0, HUD_H + band_h + 8, flak_x1 - flak_x0, 4,
                      arcade1_rgb(0x40, 0x08, 0x08));
     }
 
@@ -2880,8 +2880,8 @@ static void draw(void)
          * divers and darts never decrement it, a diving sentry parks it
          * at 400 — so this range means "firing next"). */
         if (f->fire > 0 && f->fire <= 24 &&
-            f->y + r->h + 3 <= SCREEN_H)
-            arcade1_rect(f->x + r->w / 2 - 5, f->y + r->h + 1, 10, 2,
+            f->y + r->h + 6 <= SCREEN_H)
+            arcade1_rect(f->x + r->w / 2 - 10, f->y + r->h + 2, 20, 4,
                          c_warn);
     }
 
@@ -2924,38 +2924,38 @@ static void draw(void)
      * red frame round the playfield for the first 6. The attract takes
      * hits too, so everything except the summary screen shows it. */
     if (state != 2 && hit_t > HIT_INVULN - 16) {
-        int m = 2 + (HIT_INVULN - hit_t);          /* 2..17 px, growing */
-        arcade1_rect(px - m, py - m, PLAYER_W + 2 * m, 2, c_warn);
-        arcade1_rect(px - m, py + PLAYER_H + m - 2, PLAYER_W + 2 * m, 2,
+        int m = 4 + (HIT_INVULN - hit_t);          /* 4..34 px, growing */
+        arcade1_rect(px - m, py - m, PLAYER_W + 2 * m, 4, c_warn);
+        arcade1_rect(px - m, py + PLAYER_H + m - 4, PLAYER_W + 2 * m, 4,
                      c_warn);
-        arcade1_rect(px - m, py - m, 2, PLAYER_H + 2 * m, c_warn);
-        arcade1_rect(px + PLAYER_W + m - 2, py - m, 2, PLAYER_H + 2 * m,
+        arcade1_rect(px - m, py - m, 4, PLAYER_H + 2 * m, c_warn);
+        arcade1_rect(px + PLAYER_W + m - 4, py - m, 4, PLAYER_H + 2 * m,
                      c_warn);
     }
     if (state != 2 && hit_t > HIT_INVULN - 6) {
-        arcade1_rect(0, HUD_H, SCREEN_W, 3, c_warn);
-        arcade1_rect(0, SCREEN_H - 3, SCREEN_W, 3, c_warn);
-        arcade1_rect(0, HUD_H, 3, SCREEN_H - HUD_H, c_warn);
-        arcade1_rect(SCREEN_W - 3, HUD_H, 3, SCREEN_H - HUD_H, c_warn);
+        arcade1_rect(0, HUD_H, SCREEN_W, 6, c_warn);
+        arcade1_rect(0, SCREEN_H - 6, SCREEN_W, 6, c_warn);
+        arcade1_rect(0, HUD_H, 6, SCREEN_H - HUD_H, c_warn);
+        arcade1_rect(SCREEN_W - 6, HUD_H, 6, SCREEN_H - HUD_H, c_warn);
     }
 
     /* the shield: a cyan ring round the hull while one hit is buffered */
     if (state != 2 && shield) {
-        arcade1_rect(px - 2, py - 2, PLAYER_W + 4, 1, c_shield);
-        arcade1_rect(px - 2, py + PLAYER_H + 1, PLAYER_W + 4, 1, c_shield);
-        arcade1_rect(px - 2, py - 2, 1, PLAYER_H + 4, c_shield);
-        arcade1_rect(px + PLAYER_W + 1, py - 2, 1, PLAYER_H + 4, c_shield);
+        arcade1_rect(px - 4, py - 4, PLAYER_W + 8, 2, c_shield);
+        arcade1_rect(px - 4, py + PLAYER_H + 2, PLAYER_W + 8, 2, c_shield);
+        arcade1_rect(px - 4, py - 4, 2, PLAYER_H + 8, c_shield);
+        arcade1_rect(px + PLAYER_W + 2, py - 4, 2, PLAYER_H + 8, c_shield);
     }
 
     /* the charge meter: a bar over the hull, yellow and full at ready */
     if (state != 2 && charge > 0) {
-        int by = py - 5, bx = px + PLAYER_W / 2 - 9;
-        int fill = (charge * 16) / sd->charge_frames;
-        if (by < HUD_H + 1)                 /* never hide it under the HUD */
-            by = py + PLAYER_H + 3;
-        if (by + 2 <= SCREEN_H) {
-            arcade1_rect(bx, by, 18, 2, c_edge);
-            arcade1_rect(bx, by, 2 + fill, 2,
+        int by = py - 10, bx = px + PLAYER_W / 2 - 18;
+        int fill = (charge * 32) / sd->charge_frames;
+        if (by < HUD_H + 2)                 /* never hide it under the HUD */
+            by = py + PLAYER_H + 6;
+        if (by + 4 <= SCREEN_H) {
+            arcade1_rect(bx, by, 36, 4, c_edge);
+            arcade1_rect(bx, by, 4 + fill * 2, 4,
                          charge >= sd->charge_frames ? c_score : c_sub);
         }
     }

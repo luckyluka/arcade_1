@@ -51,12 +51,12 @@ def piece_hp(piece, x, b):
 
 
 def alt_band(dist):
-    # Matches profile[] in flyover.c
-    if dist < 4000:
+    # Matches profile[] in flyover.c (v0.5: 960x540, dist doubled)
+    if dist < 8000:
         return "strat"
-    if dist < 21600:
+    if dist < 43200:
         return "sky"
-    if dist < 26400:
+    if dist < 52800:
         return "farmland"
     return "forest"
 
@@ -106,15 +106,15 @@ def main():
             continue
 
         if op == "EV_GROUND":
-            if x < 0 or x > 480:
-                errors.append(f"at={at}: EV_GROUND x={x} out of [0, 480]")
+            if x < 0 or x > 960:
+                errors.append(f"at={at}: EV_GROUND x={x} out of [0, 960]")
             continue
 
         if op == "EV_STRUCT":
             if b < -128 or b > 0:
                 errors.append(f"at={at}: EV_STRUCT y(b)={b} out of [-128, 0]")
-            if x < 0 or x > 480:
-                errors.append(f"at={at}: EV_STRUCT x={x} out of [0, 480]")
+            if x < 0 or x > 960:
+                errors.append(f"at={at}: EV_STRUCT x={x} out of [0, 960]")
             continue
 
         if op == "EV_BOSS":
@@ -130,8 +130,8 @@ def main():
             errors.append(f"at={at}: unknown piece {a}")
             continue
 
-        if a != "PIECE_SWEEP" and (x < 0 or x > 480):
-            errors.append(f"at={at}: {a} x={x} out of [0, 480]")
+        if a != "PIECE_SWEEP" and (x < 0 or x > 960):
+            errors.append(f"at={at}: {a} x={x} out of [0, 960]")
 
         if a == prev_piece:
             errors.append(f"at={at}: consecutive duplicate {a}")
@@ -151,7 +151,7 @@ def main():
 
     # Field fit: every field must fit its C type in struct ev
     # at: unsigned short [0, 65535]; x: short [-32768, 32767];
-    # b: short [-32768, 32767]; op/a: unsigned char [0, 255]
+    # b: short [-32768, 32767]; op: enum name (validated above); a: enum name or u16
     for at, op, a, x, b in events:
         if at < 0 or at > 65535:
             errors.append(f"at={at}: EV at out of unsigned short range")

@@ -47,97 +47,97 @@
 struct ev {
     unsigned short at;
     unsigned char  op;
-    unsigned char  a;
+    unsigned short a;
     short          x;
     short          b;          /* signed: EV_STRUCT y can be negative (-40) */
 };
 
 static const struct ev level[] = {
-    /* === SECTION 1: STRATOSPHERE -> SKY (dist 0..21600) ================= */
-    /* Opening lull: no foe for the first 600 px */
+    /* === SECTION 1: STRATOSPHERE -> SKY (dist 0..43200) ================= */
+    /* Opening lull: no foe for the first 1200 px */
     {     0, EV_BANNER, 1,   0,   0 },
-    {   100, EV_BEAT,   0,   0,   0 },
+    {   200, EV_BEAT,   0,   0,   0 },
 
-    /* Ramp 1 (600..3000) */
-    {   600, EV_PIECE,  PIECE_WALL,    200,  80 },
-    {  1200, EV_PIECE,  PIECE_RAIN,     80, 360 },
-    {  1800, EV_PIECE,  PIECE_SWEEP,     0,  40 },
-    {  2400, EV_PIECE,  PIECE_SILENCE, 220,   2 },
+    /* Ramp 1 (1200..6000) */
+    {  1200, EV_PIECE,  PIECE_WALL,    400,  160 },
+    {  2400, EV_PIECE,  PIECE_RAIN,     160, 720 },
+    {  3600, EV_PIECE,  PIECE_SWEEP,     0,  80 },
+    {  4800, EV_PIECE,  PIECE_SILENCE, 440,   2 },
 
-    /* Peak 1 (3000..5400) */
-    {  3000, EV_BEAT,   0,   0,   0 },
-    {  3000, EV_PIECE,  PIECE_PINCER,   30,   2 },
-    {  3700, EV_PIECE,  PIECE_SWARM,   200,   6 },
-    {  4400, EV_PIECE,  PIECE_MIRROR,  220,   1 },
-    {  5000, EV_PIECE,  PIECE_SILENCE, 160,   2 },
+    /* Peak 1 (6000..10800) */
+    {  6000, EV_BEAT,   0,   0,   0 },
+    {  6000, EV_PIECE,  PIECE_PINCER,   60,   2 },
+    {  7400, EV_PIECE,  PIECE_SWARM,   400,   6 },
+    {  8800, EV_PIECE,  PIECE_MIRROR,  440,   1 },
+    { 10000, EV_PIECE,  PIECE_SILENCE, 320,   2 },
 
-    /* Ramp 2 (5400..8400) */
-    {  5600, EV_BEAT,   0,   0,   0 },
-    {  5600, EV_PIECE,  PIECE_NEST,    200,   3 },
-    {  6400, EV_PIECE,  PIECE_WALL,    120,  76 },
-    {  7200, EV_PIECE,  PIECE_SWEEP,     1,  60 },
-    {  7800, EV_PIECE,  PIECE_SILENCE, 280,   2 },
+    /* Ramp 2 (10800..16800) */
+    { 11200, EV_BEAT,   0,   0,   0 },
+    { 11200, EV_PIECE,  PIECE_NEST,    400,   3 },
+    { 12800, EV_PIECE,  PIECE_WALL,    240,  152 },
+    { 14400, EV_PIECE,  PIECE_SWEEP,     1,  120 },
+    { 15600, EV_PIECE,  PIECE_SILENCE, 560,   2 },
 
-    /* Peak 2 (8400..11400) */
-    {  8400, EV_BEAT,   0,   0,   0 },
-    {  8400, EV_PIECE,  PIECE_CURTAIN, 180,   2 },
-    {  9200, EV_PIECE,  PIECE_RAIN,    380,  80 },
-    { 10000, EV_PIECE,  PIECE_PINCER,   45,   3 },
-    { 10600, EV_PIECE,  PIECE_SILENCE, 220,   3 },
-    { 10900, EV_PIECE,  PIECE_AMBUSH,  240,   3 },
+    /* Peak 2 (16800..22800) */
+    { 16800, EV_BEAT,   0,   0,   0 },
+    { 16800, EV_PIECE,  PIECE_CURTAIN, 360,   2 },
+    { 18400, EV_PIECE,  PIECE_RAIN,    760,  160 },
+    { 20000, EV_PIECE,  PIECE_PINCER,   90,   3 },
+    { 21200, EV_PIECE,  PIECE_SILENCE, 440,   3 },
+    { 21800, EV_PIECE,  PIECE_AMBUSH,  480,   3 },
 
-    /* Ramp 3 (11400..14400) */
-    { 11400, EV_BEAT,   0,   0,   0 },
-    { 11400, EV_PIECE,  PIECE_SWARM,   220,   8 },
-    { 12200, EV_PIECE,  PIECE_NEST,    180,   4 },
-    { 13000, EV_PIECE,  PIECE_MIRROR,  200,   1 },
-    { 13600, EV_PIECE,  PIECE_SILENCE, 200,   2 },
+    /* Ramp 3 (22800..28800) */
+    { 22800, EV_BEAT,   0,   0,   0 },
+    { 22800, EV_PIECE,  PIECE_SWARM,   440,   8 },
+    { 24400, EV_PIECE,  PIECE_NEST,    360,   4 },
+    { 26000, EV_PIECE,  PIECE_MIRROR,  400,   1 },
+    { 27200, EV_PIECE,  PIECE_SILENCE, 400,   2 },
 
-    /* Peak 3 (14400..18000) */
-    { 14400, EV_BEAT,   0,   0,   0 },
-    { 14400, EV_PIECE,  PIECE_WALL,    300,  72 },
-    { 15200, EV_PIECE,  PIECE_CURTAIN, 160,   2 },
-    { 16000, EV_PIECE,  PIECE_SWEEP,     0,  50 },
-    { 16800, EV_PIECE,  PIECE_PINCER,   40,   3 },
-    { 17400, EV_PIECE,  PIECE_SILENCE, 240,   3 },
+    /* Peak 3 (28800..36000) */
+    { 28800, EV_BEAT,   0,   0,   0 },
+    { 28800, EV_PIECE,  PIECE_WALL,    600,  144 },
+    { 30400, EV_PIECE,  PIECE_CURTAIN, 320,   2 },
+    { 32000, EV_PIECE,  PIECE_SWEEP,     0,  100 },
+    { 33600, EV_PIECE,  PIECE_PINCER,   80,   3 },
+    { 34800, EV_PIECE,  PIECE_SILENCE, 480,   3 },
 
-    /* Pre-boss push & Section 1 Mid-Boss (18000..21600) */
-    { 18000, EV_BEAT,   0,   0,   0 },
-    { 18000, EV_PIECE,  PIECE_RAIN,    100, 380 },
-    { 18800, EV_PIECE,  PIECE_NEST,    220,   4 },
-    { 19600, EV_PIECE,  PIECE_SWARM,   180,   8 },
-    { 20400, EV_PIECE,  PIECE_SILENCE, 220,   3 },
-    { 21000, EV_BEAT,   0,   0,   0 },
-    { 21000, EV_BOSS,   1,   0,   0 },
+    /* Pre-boss push & Section 1 Mid-Boss (36000..43200) */
+    { 36000, EV_BEAT,   0,   0,   0 },
+    { 36000, EV_PIECE,  PIECE_RAIN,    200,  760 },
+    { 37600, EV_PIECE,  PIECE_NEST,    440,   4 },
+    { 39200, EV_PIECE,  PIECE_SWARM,   360,   8 },
+    { 40800, EV_PIECE,  PIECE_SILENCE, 440,   3 },
+    { 42000, EV_BEAT,   0,   0,   0 },
+    { 42000, EV_BOSS,   1,   0,   0 },
 
-    /* === SECTION 2 STUB: FARMLAND (dist 21600..26400) ================== */
-    { 21600, EV_BANNER, 2,   0,   0 },
-    { 21800, EV_BEAT,   0,   0,   0 },
-    { 21800, EV_GROUND, 1, 140,   0 },
-    { 22200, EV_STRUCT, GST_AIRSTRIP, 100, -40 },
-    { 22200, EV_PIECE,  PIECE_COLUMN_G, 120,  3 },
-    { 22600, EV_FLAK,   90, 220,   60 },   /* AA flak over the airstrip */
-    { 23500, EV_STRUCT, GST_BRIDGE,     160, -40 },
-    { 23000, EV_PIECE,  PIECE_PINCER,    36,  2 },
-    { 23800, EV_PIECE,  PIECE_CURTAIN,  200,  2 },
-    { 24600, EV_PIECE,  PIECE_SILENCE,  220,  3 },
-    { 25200, EV_BEAT,   0,   0,   0 },
-    { 25200, EV_BOSS,   2,   0,   0 },
+    /* === SECTION 2 STUB: FARMLAND (dist 43200..52800) ================== */
+    { 43200, EV_BANNER, 2,   0,   0 },
+    { 43600, EV_BEAT,   0,   0,   0 },
+    { 43600, EV_GROUND, 1, 280,   0 },
+    { 44400, EV_STRUCT, GST_AIRSTRIP, 200, -80 },
+    { 44400, EV_PIECE,  PIECE_COLUMN_G, 240,  3 },
+    { 45200, EV_FLAK,   180, 440,   60 },   /* AA flak over the airstrip */
+    { 47000, EV_STRUCT, GST_BRIDGE,     320, -80 },
+    { 46000, EV_PIECE,  PIECE_PINCER,    72,  2 },
+    { 47600, EV_PIECE,  PIECE_CURTAIN,  400,  2 },
+    { 49200, EV_PIECE,  PIECE_SILENCE,  440,  3 },
+    { 50400, EV_BEAT,   0,   0,   0 },
+    { 50400, EV_BOSS,   2,   0,   0 },
 
-    /* === SECTION 3 STUB: FOREST (dist 26400..31200) ==================== */
-    { 26400, EV_BANNER, 3,   0,   0 },
-    { 26600, EV_BEAT,   0,   0,   0 },
-    { 26600, EV_GROUND, 0, 280,   0 },
-    { 27000, EV_PIECE,  PIECE_NEST,     200,  3 },
-    { 27200, EV_STRUCT, GST_RADAR_BNK, 120, -40 },
-    { 27400, EV_FLAK,   60, 180,   60 },   /* AA flak over radar */
-    { 27800, EV_PIECE,  PIECE_SWEEP,      1, 48 },
-    { 28500, EV_STRUCT, GST_CONVOY,     80, -40 },
-    { 28600, EV_PIECE,  PIECE_MIRROR,   220,  1 },
-    { 28700, EV_FLAK,   240, 380,   60 },  /* AA flak over convoy route */
-    { 29400, EV_PIECE,  PIECE_SILENCE,  220,  3 },
-    { 30000, EV_BEAT,   0,   0,   0 },
-    { 30000, EV_BOSS,   3,   0,   0 },
+    /* === SECTION 3 STUB: FOREST (dist 52800..62400) ==================== */
+    { 52800, EV_BANNER, 3,   0,   0 },
+    { 53200, EV_BEAT,   0,   0,   0 },
+    { 53200, EV_GROUND, 0, 560,   0 },
+    { 54000, EV_PIECE,  PIECE_NEST,     400,  3 },
+    { 54400, EV_STRUCT, GST_RADAR_BNK,  240, -80 },
+    { 54800, EV_FLAK,   120, 360,   60 },   /* AA flak over radar */
+    { 55600, EV_PIECE,  PIECE_SWEEP,      1,  96 },
+    { 57000, EV_STRUCT, GST_CONVOY,     160, -80 },
+    { 57200, EV_PIECE,  PIECE_MIRROR,   440,   1 },
+    { 57400, EV_FLAK,   480, 760,   60 },  /* AA flak over convoy route */
+    { 58800, EV_PIECE,  PIECE_SILENCE,  440,  3 },
+    { 60000, EV_BEAT,   0,   0,   0 },
+    { 60000, EV_BOSS,   3,   0,   0 },
 };
 
 #define LEVEL_N ((int)(sizeof(level) / sizeof(level[0])))
