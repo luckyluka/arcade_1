@@ -749,8 +749,8 @@ static void init_world(void)
     gfx_pal_upload(2 * 256, ship8_008_pal_main, 256);     /* bank 2: ship8_008 enemy */
     gfx_pal_upload(3 * 256, bolt_cyan_pal_main, 256);     /* bank 3: was bolt/needle 4-bpp */
     gfx_pal_upload(4 * 256, ship8_013_pal_main, 256);     /* bank 4: ship8_013 enemy */
-    gfx_pal_upload(5 * 256, boom_small_pal_main, 256);    /* bank 5: was boom_s 4-bpp */
-    gfx_pal_upload(6 * 256, boom_big_pal_main, 256);      /* bank 6: was boom_b 4-bpp */
+    gfx_pal_upload(5 * 256, boom_small_pal_main, 256);    /* bank 5: boom_small */
+    gfx_pal_upload(6 * 256, boom_big_pal_main, 256);      /* bank 6: boom_big */
     gfx_pal_upload(7 * 256, ship8_009_pal_main, 256);     /* bank 7: ship8_009 enemy */
     gfx_pal_upload(8 * 256, ship8_010_pal_main, 256);     /* bank 8: ship8_010 enemy */
     gfx_pal_upload(9 * 256, ship8_011_pal_main, 256);     /* bank 9: ship8_011 enemy */
@@ -759,8 +759,6 @@ static void init_world(void)
     gfx_pal_upload(12 * 256, ship8_015_pal_main, 256);    /* bank 12: ship8_015 enemy */
     gfx_pal_upload(14 * 256, ship8_016_pal_main, 256);    /* bank 14: ship8_016 enemy */
     gfx_pal_upload(15 * 256, orb_pickup_pal_main, 256);   /* bank 15: pickup orbs (shared) */
-    gfx_pal_upload(5 * 256, boom_small_pal_main, 256);    /* bank 5: was boom_s 4-bpp */
-    gfx_pal_upload(6 * 256, boom_big_pal_main, 256);      /* bank 6: was boom_b 4-bpp */
 
     c_hud    = arcade1_rgb(0x18, 0x1C, 0x28);
     c_score  = arcade1_rgb(0xFF, 0xE0, 0x60);
