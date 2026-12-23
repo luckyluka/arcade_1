@@ -19,6 +19,7 @@
 CC      ?= gcc
 CFLAGS  ?= -std=c11 -Wall -Wextra -O2
 CFLAGS  += -fPIC -Ideps/libretro -Isrc/arcade1
+ZLIB_LIBS := -lz
 LDFLAGS += -shared
 
 TARGET  := arcade1_libretro.so
@@ -44,7 +45,7 @@ PLAY_LIBS   := $(strip $(SDL3_LIBS))
 all: $(TARGET)
 
 $(TARGET): $(SRC)
-	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC)
+	$(CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) $(ZLIB_LIBS)
 
 # --- Android cross-builds (RetroArch on Google TV / Android TV) -------------
 # The desktop rule above targets the host (x86-64 Linux). RetroArch on Android
@@ -77,10 +78,10 @@ android-arm64: $(A64_TARGET)
 android-arm: $(A32_TARGET)
 
 $(A64_TARGET): $(SRC)
-	$(A64_CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC)
+	$(A64_CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) $(ZLIB_LIBS)
 
 $(A32_TARGET): $(SRC)
-	$(A32_CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC)
+	$(A32_CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) $(ZLIB_LIBS)
 
 $(TESTDIR):
 	@mkdir -p $(TESTDIR)
@@ -126,9 +127,41 @@ $(CLI_BIN): $(CLI_SRC) archive/tools/sdk_data.h $(SDK_DATA) \
 	$(CC) $(CFLAGS) $(PLAY_CFLAGS) -DARCADE1_V05 \
 	    -DARCADE1_WIDTH=960 -DARCADE1_HEIGHT=540 \
 	    -Iarchive/tests -Iarchive/tools \
-	    -o $@ $(CLI_SRC) $(SDK_DATA) $(PLAY_LIBS)
+	    -o $@ $(CLI_SRC) $(SDK_DATA) $(PLAY_LIBS) $(ZLIB_LIBS)
 
 cli: $(CLI_BIN)
+
+# M3c: stage 1 bggen demo ROM (dry assets + v2 container)
+bggen-demo: cli build/packarc1
+	cd spritegen && .venv/bin/python -m bggen.cli all stages/stage1.yaml --dry
+	cd spritegen && .venv/bin/python -m bggen.cli pack stages/stage1.yaml --out build/
+	cp spritegen/build/stage1_layers.h games/bggen_demo/stage1_layers.h
+	$(GUEST_CC) $(GUEST_CFLAGS) -fsyntax-only \
+	    -Iarchive/programs -Ispritegen/build -Igames/bggen_demo \
+	    games/bggen_demo/bggen_demo.c
+	build/arcade1 build games/bggen_demo/bggen_demo.c \
+	    games/bggen_demo/bggen_demo.arc1
+	python3 spritegen/build_bggen_demo.py \
+	    games/bggen_demo/bggen_demo.arc1 \
+	    spritegen/build/aset.bin \
+	    games/bggen_demo/demo.arc1
+
+bggen-demo-golden: bggen-demo
+	build/arcade1 run games/bggen_demo/demo.arc1 \
+	    --syms games/bggen_demo/bggen_demo.syms \
+	    --input games/bggen_demo/demo_input.txt --frames 600 \
+	    --vars ship_x,ship_y,far_acc,mid_acc,front_acc \
+	    > build/bggen_demo.run1
+	build/arcade1 run games/bggen_demo/demo.arc1 \
+	    --syms games/bggen_demo/bggen_demo.syms \
+	    --input games/bggen_demo/demo_input.txt --frames 600 \
+	    --vars ship_x,ship_y,far_acc,mid_acc,front_acc \
+	    > build/bggen_demo.run2
+	cmp build/bggen_demo.run1 build/bggen_demo.run2
+
+# v1/v2 ARC1 packer
+build/packarc1: archive/tools/packarc1.c src/arcade1/rom.c src/arcade1/memory.h src/arcade1/rom.h | $(TESTDIR)
+	$(CC) $(CFLAGS) -I src/arcade1 -o $@ archive/tools/packarc1.c src/arcade1/rom.c $(ZLIB_LIBS)
 
 # Legacy v0.4 machine build: 480x270, 256-entry palette, 4-bpp sprites.
 # Kept separate so v0.4 games/goldens can still be built and run.
@@ -136,7 +169,7 @@ CLI_V04_BIN  := $(TESTDIR)/arcade1-v04
 $(CLI_V04_BIN): $(CLI_SRC) archive/tools/sdk_data.h $(SDK_DATA) \
         archive/tests/state_hash.h | $(TESTDIR)
 	$(CC) $(CFLAGS) $(PLAY_CFLAGS) -Iarchive/tests -Iarchive/tools \
-	    -o $@ $(CLI_SRC) $(SDK_DATA) $(PLAY_LIBS)
+	    -o $@ $(CLI_SRC) $(SDK_DATA) $(PLAY_LIBS) $(ZLIB_LIBS)
 
 cli-v04: $(CLI_V04_BIN)
 

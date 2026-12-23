@@ -1,0 +1,129 @@
+[
+ {
+  "rank": 1,
+  "file": "raw_003.png",
+  "fails": [],
+  "score": 100.0,
+  "sym": 0.975,
+  "aspect": 0.63,
+  "fill": 0.5,
+  "floating": 0.0,
+  "dark": 0.206,
+  "white": 0.206,
+  "blue": 0.501,
+  "red": 0.0735,
+  "detail": 0.06
+ },
+ {
+  "rank": 2,
+  "file": "raw_005.png",
+  "fails": [],
+  "score": 100.0,
+  "sym": 0.98,
+  "aspect": 0.9,
+  "fill": 0.36,
+  "floating": 0.0,
+  "dark": 0.199,
+  "white": 0.286,
+  "blue": 0.517,
+  "red": 0.0347,
+  "detail": 0.0976
+ },
+ {
+  "rank": 3,
+  "file": "raw_006.png",
+  "fails": [],
+  "score": 99.0,
+  "sym": 0.967,
+  "aspect": 0.73,
+  "fill": 0.42,
+  "floating": 0.0,
+  "dark": 0.164,
+  "white": 0.135,
+  "blue": 0.515,
+  "red": 0.0342,
+  "detail": 0.0771
+ },
+ {
+  "rank": 4,
+  "file": "raw_001.png",
+  "fails": [],
+  "score": 96.3,
+  "sym": 0.984,
+  "aspect": 0.7,
+  "fill": 0.43,
+  "floating": 0.0,
+  "dark": 0.103,
+  "white": 0.095,
+  "blue": 0.537,
+  "red": 0.0373,
+  "detail": 0.0673
+ },
+ {
+  "rank": 5,
+  "file": "raw_007.png",
+  "fails": [],
+  "score": 91.0,
+  "sym": 0.983,
+  "aspect": 0.92,
+  "fill": 0.31,
+  "floating": 0.0,
+  "dark": 0.165,
+  "white": 0.217,
+  "blue": 0.536,
+  "red": 0.0413,
+  "detail": 0.077
+ },
+ {
+  "rank": 6,
+  "file": "raw_000.png",
+  "fails": [
+   "cropped",
+   "dark_drift"
+  ],
+  "score": 39.0,
+  "sym": 0.069,
+  "aspect": 0.87,
+  "fill": 0.27,
+  "floating": 0.034,
+  "dark": 0.228,
+  "white": 0.239,
+  "blue": 0.625,
+  "red": 0.0216,
+  "detail": 0.0895
+ },
+ {
+  "rank": 7,
+  "file": "raw_002.png",
+  "fails": [
+   "dark_drift"
+  ],
+  "score": 39.0,
+  "sym": 0.979,
+  "aspect": 0.71,
+  "fill": 0.4,
+  "floating": 0.0,
+  "dark": 0.274,
+  "white": 0.145,
+  "blue": 0.674,
+  "red": 0.0315,
+  "detail": 0.0841
+ },
+ {
+  "rank": 8,
+  "file": "raw_004.png",
+  "fails": [
+   "dark_drift"
+  ],
+  "score": 39.0,
+  "sym": 0.94,
+  "aspect": 0.84,
+  "fill": 0.4,
+  "floating": 0.023,
+  "dark": 0.236,
+  "white": 0.185,
+  "blue": 0.547,
+  "red": 0.0358,
+  "detail": 0.0952
+ }
+]

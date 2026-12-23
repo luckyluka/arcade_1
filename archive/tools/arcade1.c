@@ -1648,9 +1648,10 @@ static int cmd_run(int argc, char **argv)
     rom_size = n;
     int      img_have_crc = 0;
     uint32_t img_crc = 0;
+    arcade1_image_t parsed;
+    memset(&parsed, 0, sizeof(parsed));
 
     if (arcade1_image_recognized(img, n)) {
-        arcade1_image_t parsed;
         const arcade1_image_err_t err = arcade1_image_parse(img, n, &parsed);
         if (err != ARCADE1_IMAGE_OK) {
             fprintf(stderr, "arcade1: '%s': %s\n", rom_path,
@@ -1660,8 +1661,11 @@ static int cmd_run(int argc, char **argv)
         rom = parsed.payload;
         rom_size = parsed.payload_size;
         img_have_crc = 1;                   /* header bytes 12..15, LE */
-        img_crc = (uint32_t)img[12] | (uint32_t)img[13] << 8 |
-                  (uint32_t)img[14] << 16 | (uint32_t)img[15] << 24;
+        if (parsed.payload_size)
+            img_crc = arcade1_crc32(parsed.payload, parsed.payload_size);
+        else
+            img_crc = (uint32_t)img[12] | (uint32_t)img[13] << 8 |
+                      (uint32_t)img[14] << 16 | (uint32_t)img[15] << 24;
     }
 
     if (input_path && load_input(input_path) != 0)
@@ -1680,10 +1684,19 @@ static int cmd_run(int argc, char **argv)
 
     arcade1_init(&m);
     arcade1_reset(&m);
-    if (arcade1_load_rom(&m.bus, rom, (uint32_t)rom_size) != rom_size) {
-        fprintf(stderr, "arcade1: ROM did not load\n");
+    arcade1_clear_asset(&m.bus);
+    if (parsed.aset &&
+        arcade1_load_asset(&m.bus, parsed.aset, parsed.aset_size) != parsed.aset_size) {
+        fprintf(stderr, "arcade1: ASET did not load\n");
+        arcade1_image_free(&parsed);
         return 1;
     }
+    if (arcade1_load_rom(&m.bus, rom, (uint32_t)rom_size) != rom_size) {
+        fprintf(stderr, "arcade1: ROM did not load\n");
+        arcade1_image_free(&parsed);
+        return 1;
+    }
+    arcade1_image_free(&parsed);
     arcade1_set_firmware(&m, true);
 
     /* Open the play window last, before the loop: if it cannot open, exit 3
@@ -2744,9 +2757,10 @@ static int cmd_inspect(int argc, char **argv)
     rom_size = n;
     int      img_have_crc = 0;
     uint32_t img_crc = 0;
+    arcade1_image_t parsed;
+    memset(&parsed, 0, sizeof(parsed));
 
     if (arcade1_image_recognized(img, n)) {
-        arcade1_image_t parsed;
         const arcade1_image_err_t err = arcade1_image_parse(img, n, &parsed);
         if (err != ARCADE1_IMAGE_OK) {
             fprintf(stderr, "arcade1: '%s': %s\n", rom_path,
@@ -2756,8 +2770,7 @@ static int cmd_inspect(int argc, char **argv)
         rom = parsed.payload;
         rom_size = parsed.payload_size;
         img_have_crc = 1;                    /* header bytes 12..15, LE */
-        img_crc = (uint32_t)img[12] | (uint32_t)img[13] << 8 |
-                  (uint32_t)img[14] << 16 | (uint32_t)img[15] << 24;
+        img_crc = arcade1_crc32(parsed.payload, parsed.payload_size);
     }
 
     if (input_path && load_input(input_path) != 0)
@@ -2776,8 +2789,16 @@ static int cmd_inspect(int argc, char **argv)
 
     arcade1_init(&m);
     arcade1_reset(&m);
+    arcade1_clear_asset(&m.bus);
+    if (parsed.aset &&
+        arcade1_load_asset(&m.bus, parsed.aset, parsed.aset_size) != parsed.aset_size) {
+        fprintf(stderr, "arcade1: ASET did not load\n");
+        arcade1_image_free(&parsed);
+        return 1;
+    }
     if (arcade1_load_rom(&m.bus, rom, (uint32_t)rom_size) != rom_size) {
         fprintf(stderr, "arcade1: ROM did not load\n");
+        arcade1_image_free(&parsed);
         return 1;
     }
     arcade1_set_firmware(&m, true);
@@ -2951,6 +2972,8 @@ static void info_print_json(void)
     printf("  \"ram_size\": %u,\n", (unsigned)ARCADE1_RAM_SIZE);
     printf("  \"mmio_base\": %u,\n", (unsigned)ARCADE1_MMIO_BASE);
     printf("  \"mmio_size\": %u,\n", (unsigned)ARCADE1_MMIO_SIZE);
+    printf("  \"asset_base\": %u,\n", (unsigned)ARCADE1_ASSET_BASE);
+    printf("  \"asset_size\": %u,\n", (unsigned)ARCADE1_ASSET_SIZE);
     printf("  \"sdk_headers\": [");
     {
         int first = 1;
@@ -2998,6 +3021,8 @@ static void info_print_text(void)
            (unsigned)ARCADE1_RAM_BASE, (unsigned)ARCADE1_RAM_SIZE);
     printf("  mmio             0x%08X  %u bytes\n",
            (unsigned)ARCADE1_MMIO_BASE, (unsigned)ARCADE1_MMIO_SIZE);
+    printf("  asset            0x%08X  %u bytes\n",
+           (unsigned)ARCADE1_ASSET_BASE, (unsigned)ARCADE1_ASSET_SIZE);
     printf("embedded sdk headers:\n");
     for (i = 0; i < sdk_file_count; i++) {
         const char *name = sdk_files[i].name;

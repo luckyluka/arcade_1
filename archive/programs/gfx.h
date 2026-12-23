@@ -69,6 +69,7 @@
 #define GFX_CMD_SPRITE_RGBA       0xBu  /* blit 32-bpp RGBA image at ADDR    */
 #define GFX_CMD_SPRITE8_BATCH     0xCu  /* blit N 8-bit indexed sprites     */
 #define GFX_CMD_SPRITE_RGBA_BATCH 0xDu  /* blit N RGBA sprites              */
+#define GFX_CMD_BITMAP_LAYERS     0xEu  /* composite v0.6 non-overlay bitmap layers */
 
 /* VIDEO_MODE bit0: 1 = v0.4 compositor mode, 0 = legacy RGB565 mode.
  * v0.5 adds bit1: 960x540, 4096-entry palette, 8-bpp/RGBA commands. */
@@ -335,6 +336,12 @@ static inline void gfx_sprite_rgba_batch(const void *table, int count,
     GFX_REG_X    = (unsigned int)count;
     GFX_REG_Y    = (unsigned int)(stride > 0 ? stride : 0);
     gfx_cmd(GFX_CMD_SPRITE_RGBA_BATCH);
+}
+
+/* Composite v0.6 non-overlay bitmap layers onto the back buffer. */
+static inline void gfx_bitmap_layers(void)
+{
+    gfx_cmd(GFX_CMD_BITMAP_LAYERS);
 }
 
 /* Draw a cols x rows tilemap of 4-bit tiles. Each cell supplies its own

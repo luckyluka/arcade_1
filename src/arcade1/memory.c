@@ -8,6 +8,7 @@
 #include "memory.h"
 
 #include <string.h>
+#include <stdlib.h>
 
 /* --- Region resolution --------------------------------------------------- */
 
@@ -17,6 +18,7 @@ typedef enum {
     REGION_ROM,
     REGION_RAM,
     REGION_MMIO,
+    REGION_ASSET,
 } region_t;
 
 /* Decode an address to a region. Callers pass the access width in bytes so we
@@ -40,6 +42,10 @@ static region_t resolve(const arcade1_bus_t *bus, uint32_t addr,
     if (addr - ARCADE1_MMIO_BASE <= ARCADE1_MMIO_SIZE - width)
         return REGION_MMIO;
 
+    if (bus->asset &&
+        addr - ARCADE1_ASSET_BASE <= ARCADE1_ASSET_SIZE - width)
+        return REGION_ASSET;
+
     return REGION_NONE;
 }
 
@@ -48,6 +54,8 @@ static region_t resolve(const arcade1_bus_t *bus, uint32_t addr,
 void arcade1_bus_init(arcade1_bus_t *bus)
 {
     memset(bus, 0, sizeof(*bus));
+    bus->asset = (uint8_t *)calloc(ARCADE1_ASSET_SIZE, 1);
+    bus->asset_size = bus->asset ? ARCADE1_ASSET_SIZE : 0;
 }
 
 void arcade1_bus_reset(arcade1_bus_t *bus)
@@ -56,6 +64,23 @@ void arcade1_bus_reset(arcade1_bus_t *bus)
      * The stray counter is per-run diagnostics, so it resets too. */
     memset(bus->ram, 0, sizeof(bus->ram));
     bus->stray_accesses = 0;
+}
+
+void arcade1_clear_asset(arcade1_bus_t *bus)
+{
+    if (bus->asset)
+        memset(bus->asset, 0, bus->asset_size);
+}
+
+size_t arcade1_load_asset(arcade1_bus_t *bus, const void *data, size_t size)
+{
+    size_t n = size;
+    if (n > ARCADE1_ASSET_SIZE)
+        n = ARCADE1_ASSET_SIZE;
+    arcade1_clear_asset(bus);
+    if (n && data)
+        memcpy(bus->asset, data, n);
+    return n;
 }
 
 void arcade1_set_mmio(arcade1_bus_t *bus,
@@ -113,6 +138,9 @@ uint8_t arcade1_read8(arcade1_bus_t *bus, uint32_t addr)
     case REGION_RAM:
         base = bus->ram + (addr - ARCADE1_RAM_BASE);
         break;
+    case REGION_ASSET:
+        base = bus->asset + (addr - ARCADE1_ASSET_BASE);
+        break;
     case REGION_MMIO:   /* Stray (case 1): sub-word MMIO unsupported -> 0. */
     case REGION_NONE:   /* Stray (case 2): out of range -> 0. */
     default:
@@ -132,6 +160,9 @@ uint16_t arcade1_read16(arcade1_bus_t *bus, uint32_t addr)
         break;
     case REGION_RAM:
         base = bus->ram + (addr - ARCADE1_RAM_BASE);
+        break;
+    case REGION_ASSET:
+        base = bus->asset + (addr - ARCADE1_ASSET_BASE);
         break;
     case REGION_MMIO:   /* Stray (case 1): sub-word MMIO unsupported -> 0. */
     case REGION_NONE:   /* Stray (case 2): out of range -> 0. */
@@ -153,6 +184,9 @@ uint32_t arcade1_read32(arcade1_bus_t *bus, uint32_t addr)
         break;
     case REGION_RAM:
         base = bus->ram + (addr - ARCADE1_RAM_BASE);
+        break;
+    case REGION_ASSET:
+        base = bus->asset + (addr - ARCADE1_ASSET_BASE);
         break;
     case REGION_MMIO:
         /* Dispatch to the registered device; no device (case 4) -> stray 0. */
@@ -177,7 +211,10 @@ void arcade1_write8(arcade1_bus_t *bus, uint32_t addr, uint8_t value)
 {
     /* Only RAM accepts writes: ROM (case 3), a sub-word MMIO write (case 1),
      * and out-of-range writes (case 2) are all ignored — each counts a stray. */
-    if (resolve(bus, addr, 1) != REGION_RAM) {
+    const region_t region = resolve(bus, addr, 1);
+    if (region == REGION_ASSET)
+        return;
+    if (region != REGION_RAM) {
         bus->stray_accesses++;
         return;
     }
@@ -188,8 +225,10 @@ void arcade1_write8(arcade1_bus_t *bus, uint32_t addr, uint8_t value)
 void arcade1_write16(arcade1_bus_t *bus, uint32_t addr, uint16_t value)
 {
     uint8_t *base;
-
-    if (resolve(bus, addr, 2) != REGION_RAM) {
+    const region_t region = resolve(bus, addr, 2);
+    if (region == REGION_ASSET)
+        return;
+    if (region != REGION_RAM) {
         bus->stray_accesses++;   /* Cases 1 (sub-word MMIO), 2, 3. */
         return;
     }
@@ -212,6 +251,8 @@ void arcade1_write32(arcade1_bus_t *bus, uint32_t addr, uint32_t value)
             bus->mmio_write(bus->mmio_ctx, addr - ARCADE1_MMIO_BASE, value);
             return;
         }
+        if (region == REGION_ASSET)
+            return;
         bus->stray_accesses++;
         return;
     }

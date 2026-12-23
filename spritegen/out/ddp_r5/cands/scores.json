@@ -1,0 +1,128 @@
+[
+ {
+  "rank": 1,
+  "file": "raw_006.png",
+  "fails": [],
+  "score": 91.0,
+  "sym": 0.991,
+  "aspect": 0.75,
+  "fill": 0.36,
+  "floating": 0.0,
+  "dark": 0.057,
+  "white": 0.31,
+  "blue": 0.599,
+  "red": 0.0476,
+  "detail": 0.022
+ },
+ {
+  "rank": 2,
+  "file": "raw_007.png",
+  "fails": [],
+  "score": 90.9,
+  "sym": 0.967,
+  "aspect": 0.87,
+  "fill": 0.33,
+  "floating": 0.001,
+  "dark": 0.118,
+  "white": 0.222,
+  "blue": 0.511,
+  "red": 0.0156,
+  "detail": 0.06
+ },
+ {
+  "rank": 3,
+  "file": "raw_001.png",
+  "fails": [],
+  "score": 86.0,
+  "sym": 0.983,
+  "aspect": 0.69,
+  "fill": 0.3,
+  "floating": 0.0,
+  "dark": 0.051,
+  "white": 0.256,
+  "blue": 0.649,
+  "red": 0.0001,
+  "detail": 0.0555
+ },
+ {
+  "rank": 4,
+  "file": "raw_002.png",
+  "fails": [],
+  "score": 85.1,
+  "sym": 0.97,
+  "aspect": 0.76,
+  "fill": 0.27,
+  "floating": 0.0,
+  "dark": 0.102,
+  "white": 0.143,
+  "blue": 0.771,
+  "red": 0.0,
+  "detail": 0.0391
+ },
+ {
+  "rank": 5,
+  "file": "raw_003.png",
+  "fails": [],
+  "score": 82.6,
+  "sym": 0.993,
+  "aspect": 0.72,
+  "fill": 0.39,
+  "floating": 0.0,
+  "dark": 0.0,
+  "white": 0.245,
+  "blue": 0.55,
+  "red": 0.0,
+  "detail": 0.0152
+ },
+ {
+  "rank": 6,
+  "file": "raw_000.png",
+  "fails": [
+   "dark_drift"
+  ],
+  "score": 39.0,
+  "sym": 0.978,
+  "aspect": 0.57,
+  "fill": 0.39,
+  "floating": 0.0,
+  "dark": 0.414,
+  "white": 0.284,
+  "blue": 0.576,
+  "red": 0.0823,
+  "detail": 0.0286
+ },
+ {
+  "rank": 7,
+  "file": "raw_004.png",
+  "fails": [
+   "cropped"
+  ],
+  "score": 39.0,
+  "sym": 0.976,
+  "aspect": 0.87,
+  "fill": 0.28,
+  "floating": 0.0,
+  "dark": 0.085,
+  "white": 0.307,
+  "blue": 0.534,
+  "red": 0.0466,
+  "detail": 0.055
+ },
+ {
+  "rank": 8,
+  "file": "raw_005.png",
+  "fails": [
+   "dark_drift"
+  ],
+  "score": 39.0,
+  "sym": 0.994,
+  "aspect": 0.88,
+  "fill": 0.39,
+  "floating": 0.0,
+  "dark": 0.604,
+  "white": 0.378,
+  "blue": 0.591,
+  "red": 0.0,
+  "detail": 0.0245
+ }
+]

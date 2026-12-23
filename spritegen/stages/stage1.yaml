@@ -1,0 +1,64 @@
+name: stage1
+title: High Sky
+seed: 1001
+style: "painted, soft clean shapes, top-down aerial view, game background, no text"
+negative: "text, ui, characters, photo, frame, border, noise, horizon, perspective"
+palette: ["#1b2a49", "#3b5b92", "#8fb3d9", "#f2f7ff", "#5d7a4a", "#2f4a2a"]
+
+layers:
+  - name: far
+    kind: loop
+    width: 960
+    height: 540
+    format: rgba32
+    palette_bank: 12
+    speed: 0.6
+    master_scale: 4
+    alpha: 255
+    overlay: false
+    regions:
+      - len: 1.0
+        kind: clouds
+        density: 0.35
+        colors: [3, 2]
+        coverage_alpha: false
+    prompts:
+      clouds: "open sky with distant soft clouds seen from above"
+
+  - name: mid
+    kind: loop
+    width: 960
+    height: 540
+    format: rgba32
+    palette_bank: 13
+    speed: 1.0
+    master_scale: 4
+    alpha: 140
+    overlay: false
+    regions:
+      - len: 1.0
+        kind: clouds
+        density: 0.25
+        colors: [3, 2]
+        coverage_alpha: true
+    prompts:
+      clouds: "thin wispy clouds seen from above, soft edges"
+
+  - name: front
+    kind: loop
+    width: 960
+    height: 540
+    format: rgba32
+    palette_bank: 14
+    speed: 1.4
+    master_scale: 4
+    alpha: 140
+    overlay: true
+    regions:
+      - len: 1.0
+        kind: clouds
+        density: 0.15
+        colors: [3, 2]
+        coverage_alpha: true
+    prompts:
+      clouds: "overlay wisps of clouds seen from above, soft translucent edges"

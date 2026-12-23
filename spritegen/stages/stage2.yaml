@@ -1,0 +1,64 @@
+name: stage2
+title: Cloud Sea
+seed: 2002
+style: "painted, soft clean shapes, top-down aerial view, game background, stormy sky, no text"
+negative: "text, ui, characters, photo, frame, border, noise, horizon, perspective, sun"
+palette: ["#0f172a", "#2a2a4a", "#5a5a7a", "#9aa0c0", "#1a1a2a", "#05050a"]
+
+layers:
+  - name: far
+    kind: loop
+    width: 960
+    height: 540
+    format: rgba32
+    palette_bank: 13
+    speed: 0.5
+    master_scale: 4
+    alpha: 255
+    overlay: false
+    regions:
+      - len: 1.0
+        kind: clouds
+        density: 0.30
+        colors: [1, 3]
+        coverage_alpha: false
+    prompts:
+      clouds: "stormy sky with distant soft clouds seen from above"
+
+  - name: mid
+    kind: loop
+    width: 960
+    height: 540
+    format: rgba32
+    palette_bank: 15
+    speed: 1.0
+    master_scale: 4
+    alpha: 170
+    overlay: false
+    regions:
+      - len: 1.0
+        kind: clouds
+        density: 0.55
+        colors: [1, 3]
+        coverage_alpha: true
+    prompts:
+      clouds: "dense storm clouds seen from above, soft edges"
+
+  - name: front
+    kind: loop
+    width: 960
+    height: 540
+    format: rgba32
+    palette_bank: 13
+    speed: 1.4
+    master_scale: 4
+    alpha: 170
+    overlay: true
+    regions:
+      - len: 1.0
+        kind: clouds
+        density: 0.25
+        colors: [1, 3]
+        coverage_alpha: true
+    prompts:
+      clouds: "overlay storm wisps seen from above, soft translucent edges"

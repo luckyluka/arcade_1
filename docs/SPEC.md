@@ -1,8 +1,12 @@
-# SPEC — ARCADE-1 machine contract, v0.5 (architecture revision M30)
+# SPEC — ARCADE-1 machine contract, v0.6 (architecture revision M31)
 
 This document is the normative machine contract. It replaces SPEC v0.4.
 `arcade1 info` prints the constants compiled from the same macros as the VM
 and is authoritative where this document and the implementation differ.
+
+**v0.6 changes.** The machine gains a read-only ASSET window loaded from a
+new `.arc1` v2 `ASET` section, with bitmap scroll layers and command `0xE`
+defined as v0.6 increments. Existing v0.4 and v0.5 images remain compatible.
 
 **v0.5 changes.** The machine gains a 960×540 logical mode, 8-bit indexed
 sprites with a 16-bank × 256-entry palette, and 32-bit RGBA sprites with
@@ -15,6 +19,9 @@ goldens must be rebuilt/migrated (§10–§11).
 ## 1. Overview
 
 v0.5 upgrades the fixed-function 2D arcade compositor:
+
+- **v0.6 additions**: read-only ASSET window, bitmap scroll layers and
+  `.arc1` v2.
 
 - **960×540 logical mode** (v0.5), shown at 2× integer scale on 1080p;
   v0.4 remains 480×270.
@@ -54,6 +61,7 @@ redrawn at 960×540.
 | `0x00000000`–`0x003FFFFF` | ROM | 4 MiB | guest program image |
 | `0x20000000`–`0x2007FFFF` | RAM | 512 KiB | zeroed at reset; stack grows down from top |
 | `0x40000000`–`0x40000FFF` | MMIO | 4 KiB | timer / video / input / audio |
+| `0x60000000`–`0x67FFFFFF` | ASSET | 128 MiB | read-only, zero-filled without an ASET section |
 | everything else | — | — | reads 0, writes ignored |
 
 The framebuffer is **device-internal** and is not mapped into the guest
@@ -152,7 +160,7 @@ Each layer `N` (0..3) occupies 20 bytes:
 | `0x14C + N×20` | `LAYER_N_XOFF` | R/W | layer scroll X, signed pixels |
 | `0x150 + N×20` | `LAYER_N_YOFF` | R/W | layer scroll Y, signed pixels |
 | `0x154 + N×20` | `LAYER_N_ALPHA` | R/W | layer global alpha 0..255 (0 = fully transparent) |
-| `0x158 + N×20` | `LAYER_N_CTRL` | R/W | bit0 = enable; bits 1–3 = priority 0..3; other bits ignored |
+| `0x158 + N×20` | `LAYER_N_CTRL` | R/W | bit0 enable; bits 1–3 priority 0..3; bit4 BITMAP; bit5 OVERLAY; others ignored |
 
 Layer 0 is the background floor; higher-priority layers draw on top. The
 compositor scans each output line front-to-back (highest priority first): for
@@ -160,8 +168,10 @@ each pixel it fetches the topmost enabled layer with a non-transparent texel,
 blends with layers below using per-layer alpha, and writes the result to the
 back buffer.
 
-Layer `BASE` points into guest RAM; tilemaps and sprite lists live in RAM,
-not in the framebuffer.
+In legacy and v0.5 mode, layer `BASE` points into guest RAM for tilemaps and
+sprite lists. In v0.6 mode, bit4 makes `BASE` point to a 32-byte bitmap
+descriptor. Bit5 marks a bitmap layer for the overlay pass. Bits4–5 are
+ignored and read as 0 outside v0.6 mode.
 
 ### 5.4 OAM sprite table
 
@@ -224,6 +234,7 @@ new commands/batches below and do not use OAM tiles.
 | B | `SPRITE_RGBA` | blit 32-bit RGBA image at `ADDR` (4 bytes/pixel, memory order R,G,B,A), `W`×`H`, at (`X`,`Y`), flips from `FLAGS`; per-pixel alpha source-over onto the back buffer; optional instance/global alpha not used by this single command; compositor mode only |
 | C | `SPRITE8_BATCH` | like 9 but 8-bit indexed sprites; instance 16 bytes with the same layout, `+12` alpha is a 0..255 global multiplier (0 = skip, 255 = opaque), applied with source-over; compositor mode only |
 | D | `SPRITE_RGBA_BATCH` | like B but N sprites from the instance table; `+12` alpha is a 0..255 global multiplier applied to each pixel's alpha; compositor mode only |
+| E | `BITMAP_LAYERS` | composite enabled non-overlay bitmap layers onto the back buffer, ascending priority then slot; v0.6 mode only |
 
 World-space vs screen-space: `SPRITE`, `SPRITE4`, `SPRITE8`, `SPRITE_RGBA`
 and the TILEMAP commands draw at (`X − CAM_X`, `Y − CAM_Y`). `CLEAR`,
@@ -269,7 +280,7 @@ all entries black except bank 0 entries 1..15 = the fixed 16-colour default;
 v0.4: entry 0 = black, entries 1..15 = the fixed default, 16..255 = black.
 
 Invalid sizes: zero `W` or `H` draws nothing; odd `W` for 4-bpp draws nothing;
-source address outside ROM/RAM draws nothing with no side effects.
+source address outside ROM/RAM/ASSET draws nothing with no side effects.
 
 Power-on: all parameters zeroed, `STATUS` = 0, palette at default.
 
@@ -279,6 +290,27 @@ The presented frame is the **front-buffer contents at the end of the frame**
 (§8 "Frame boundaries"). `PRESENT` swaps buffers and increments `STATUS`. How
 an implementation double-buffers or scans out is not specified, as long as the
 viewer sees the front buffer at frame end.
+
+### 5.9 Bitmap layers
+
+A 32-byte bitmap descriptor has this little-endian layout:
+
+| offset | field |
+|---|---|
+| +0 | u8 format (1 = INDEXED8, 2 = RGBA32) |
+| +1 | u8 flags (bit0 = loop_y, bit1 = loop_x) |
+| +2 | u16 width 1..4096 |
+| +4 | u16 height 1..65535 |
+| +6 | u16 palette bank (INDEXED8) |
+| +8 | u32 data address |
+| +12 | u32 stride (0 = width × bytes/pixel) |
+| +16 | 16 reserved bytes |
+
+The data range must be wholly within ROM, RAM or ASSET. INDEXED8 index 0 is
+transparent; RGBA32 bytes are R,G,B,A and use straight-alpha source-over.
+Sampling uses signed layer X/Y offsets and wraps floor-modulo when a loop flag
+is set. `0xE` composites non-overlay bitmap layers in priority order. `PRESENT`
+composites overlay bitmap layers over sprites before the buffer swap.
 
 ## 6. Audio
 
@@ -349,12 +381,44 @@ The **`.arc1` v1** container:
 | 4 | 1 | version (1) |
 | 5 | 1 | reserved, must be 0 |
 | 6 | 2 | reserved, must be 0 |
-| 8 | 4 | payload_size (LE u32, 1..4096) |
+| 8 | 4 | payload_size (LE u32, 1..4 MiB) |
 | 12 | 4 | payload_crc32 (LE u32, IEEE CRC-32) |
 | 16 | N | payload (flat RV32IM ROM image) |
 
 CRC-32 covers payload only; IEEE poly `0xEDB88320`. Raw flat `.bin` remains
 accepted for backward compatibility.
+
+### 9.1 `.arc1` v2
+
+The v2 container is a table of named sections followed by contiguous section
+data:
+
+| offset | size | field |
+|---|---|---|
+| 0 | 4 | magic `"ARC1"` |
+| 4 | 1 | version = 2 |
+| 5 | 1 | reserved = 0 |
+| 6 | 2 | section_count (LE u16, 1..8) |
+| 8 | 4 | table_crc32 (IEEE CRC-32 over section table bytes) |
+| 12 | 4 | reserved = 0 |
+| 16 | 20 × n | section table |
+| ... | ... | section data in table order |
+
+Each section table entry is 20 bytes:
+
+| offset | field |
+|---|---|
+| +0 | fourcc (four ASCII bytes) |
+| +4 | u32 flags (bit0 = zlib compressed) |
+| +8 | u32 stored_size |
+| +12 | u32 raw_size |
+| +16 | u32 raw_crc32 over decompressed bytes |
+
+`ROM ` is required exactly once and contains 1..4 MiB loaded at
+`0x00000000`. `ASET` is optional at most once and contains up to 128 MiB
+loaded at `0x60000000`. Unknown fourcc values are ignored. Invalid sizes,
+duplicates, CRCs or decompression reject the whole image. Raw `.bin` images
+and v1 containers remain accepted.
 
 ## 10. Compatibility rules (v0.4 contract)
 

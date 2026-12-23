@@ -1,0 +1,134 @@
+[
+ {
+  "rank": 1,
+  "file": "raw_001.png",
+  "fails": [],
+  "score": 86.0,
+  "sym": 0.985,
+  "aspect": 0.78,
+  "fill": 0.32,
+  "floating": 0.0,
+  "dark": 0.206,
+  "white": 0.273,
+  "blue": 0.727,
+  "red": 0.0,
+  "detail": 0.0572
+ },
+ {
+  "rank": 2,
+  "file": "raw_006.png",
+  "fails": [],
+  "score": 76.6,
+  "sym": 0.984,
+  "aspect": 0.62,
+  "fill": 0.28,
+  "floating": 0.0,
+  "dark": 0.004,
+  "white": 0.132,
+  "blue": 0.852,
+  "red": 0.0,
+  "detail": 0.0237
+ },
+ {
+  "rank": 3,
+  "file": "raw_002.png",
+  "fails": [],
+  "score": 74.3,
+  "sym": 0.986,
+  "aspect": 1.06,
+  "fill": 0.22,
+  "floating": 0.0,
+  "dark": 0.0,
+  "white": 0.227,
+  "blue": 0.775,
+  "red": 0.0,
+  "detail": 0.0165
+ },
+ {
+  "rank": 4,
+  "file": "raw_000.png",
+  "fails": [
+   "cropped"
+  ],
+  "score": 39.0,
+  "sym": 0.568,
+  "aspect": 1.02,
+  "fill": 0.22,
+  "floating": 0.0,
+  "dark": 0.035,
+  "white": 0.056,
+  "blue": 0.897,
+  "red": 0.0,
+  "detail": 0.0224
+ },
+ {
+  "rank": 5,
+  "file": "raw_003.png",
+  "fails": [
+   "cropped",
+   "dark_drift",
+   "bad_aspect"
+  ],
+  "score": 39.0,
+  "sym": 0.978,
+  "aspect": 0.52,
+  "fill": 0.34,
+  "floating": 0.0,
+  "dark": 0.222,
+  "white": 0.148,
+  "blue": 0.739,
+  "red": 0.0,
+  "detail": 0.0507
+ },
+ {
+  "rank": 6,
+  "file": "raw_004.png",
+  "fails": [
+   "colour_missing"
+  ],
+  "score": 39.0,
+  "sym": 0.981,
+  "aspect": 0.96,
+  "fill": 0.24,
+  "floating": 0.0,
+  "dark": 0.044,
+  "white": 0.048,
+  "blue": 0.807,
+  "red": 0.0,
+  "detail": 0.0204
+ },
+ {
+  "rank": 7,
+  "file": "raw_005.png",
+  "fails": [
+   "floating_parts"
+  ],
+  "score": 39.0,
+  "sym": 0.967,
+  "aspect": 0.88,
+  "fill": 0.21,
+  "floating": 0.051,
+  "dark": 0.117,
+  "white": 0.305,
+  "blue": 0.354,
+  "red": 0.0,
+  "detail": 0.0441
+ },
+ {
+  "rank": 8,
+  "file": "raw_007.png",
+  "fails": [
+   "colour_missing"
+  ],
+  "score": 39.0,
+  "sym": 0.983,
+  "aspect": 0.98,
+  "fill": 0.21,
+  "floating": 0.0,
+  "dark": 0.081,
+  "white": 0.002,
+  "blue": 0.519,
+  "red": 0.0097,
+  "detail": 0.0234
+ }
+]

@@ -1,0 +1,11 @@
+# arc1-syms crc32=0xfe0070dd
+20001014 B _ebss
+20000000 D _edata
+20000008 b far_acc
+20000010 b front_acc
+2000000c b mid_acc
+20000000 B _sbss
+20000000 D _sdata
+20000014 b ship_rgba
+20000000 b ship_x
+20000004 b ship_y

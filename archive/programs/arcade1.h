@@ -143,6 +143,7 @@ static inline void arcade1_sprite8(int x,int y,const void *img,int w,int h,unsig
 static inline void arcade1_sprite_rgba(int x,int y,const void *img,int w,int h,unsigned flags){ gfx_sprite_rgba(x,y,img,w,h,flags); }
 static inline void arcade1_sprite8_batch(const void *table,int count,int stride){ gfx_sprite8_batch(table,count,stride); }
 static inline void arcade1_sprite_rgba_batch(const void *table,int count,int stride){ gfx_sprite_rgba_batch(table,count,stride); }
+static inline void arcade1_bitmap_layers(void){ gfx_bitmap_layers(); }
 
 /* 1-bit tilemap: cols*rows 32-bit cells; cell [15:0] = tile index (0 = empty,
  * background shows through), cell [31:16] = RGB565 tint for set bits. Tile

@@ -46,6 +46,8 @@
 #define ARCADE1_RAM_SIZE  0x00080000u       /* 512 KiB */
 #define ARCADE1_MMIO_BASE 0x40000000u
 #define ARCADE1_MMIO_SIZE 0x00001000u       /* 4 KiB device-register window */
+#define ARCADE1_ASSET_BASE 0x60000000u
+#define ARCADE1_ASSET_SIZE 0x08000000u       /* 128 MiB */
 
 /* --- MMIO handlers ------------------------------------------------------- *
  * The bus routes the MMIO region to a host-registered handler so devices can
@@ -63,6 +65,8 @@ typedef void     (*arcade1_mmio_write_fn)(void *ctx, uint32_t offset,
 typedef struct arcade1_bus {
     uint8_t rom[ARCADE1_ROM_SIZE];
     uint8_t ram[ARCADE1_RAM_SIZE];
+    uint8_t *asset;
+    size_t asset_size;
 
     /* MMIO device handler (registered after init; cleared by init, kept by
      * reset). NULL = no device attached. */
@@ -102,6 +106,11 @@ void arcade1_set_mmio(arcade1_bus_t *bus,
 /* Copy a program image into ROM. Truncates if the image is larger than ROM,
  * leaves the remainder zeroed. Returns the number of bytes loaded. */
 size_t arcade1_load_rom(arcade1_bus_t *bus, const void *data, size_t size);
+
+/* Load the read-only ASSET window. The window is zero-filled first; a size
+ * larger than ASSET_SIZE is truncated. */
+size_t arcade1_load_asset(arcade1_bus_t *bus, const void *data, size_t size);
+void arcade1_clear_asset(arcade1_bus_t *bus);
 
 /* --- Bus accesses (the one clear interface) ------------------------------ *
  * Widths: 8, 16, and 32 bits, little-endian (RV32I loads/stores need all

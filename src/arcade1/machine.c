@@ -249,6 +249,7 @@ void arcade1_init(arcade1_machine_t *m)
     m->video.fb_back     = m->fb_back;
     m->video.rom         = m->bus.rom;
     m->video.ram         = m->bus.ram;
+    m->video.asset       = m->bus.asset;
     /* B2 (ROADMAP_V3 §5): expose the PC of the executing store to the video
      * hook. It is the STORE's own PC because exec.c commits cpu->pc only
      * after an instruction retires, so during a command write cpu->pc still

@@ -211,9 +211,10 @@ bool retro_load_game(const struct retro_game_info *game)
     if (game && game->data && game->size > 0) {
         const uint8_t *rom = (const uint8_t *)game->data;
         size_t rom_size = game->size;
+        arcade1_image_t img;
+        memset(&img, 0, sizeof(img));
 
         if (arcade1_image_recognized(game->data, game->size)) {
-            arcade1_image_t img;
             arcade1_image_err_t err =
                 arcade1_image_parse(game->data, game->size, &img);
             if (err != ARCADE1_IMAGE_OK)
@@ -224,10 +225,14 @@ bool retro_load_game(const struct retro_game_info *game)
 
         if (rom_size > ARCADE1_ROM_SIZE)
             return false;   /* content larger than the ROM */
+        arcade1_clear_asset(&machine.bus);
+        if (img.aset)
+            arcade1_load_asset(&machine.bus, img.aset, img.aset_size);
         if (arcade1_load_rom(&machine.bus, rom, (uint32_t)rom_size) !=
             rom_size)
             return false;
         arcade1_set_firmware(&machine, true);
+        arcade1_image_free(&img);
     }
 
     return true;

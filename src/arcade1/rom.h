@@ -35,6 +35,9 @@
 #define ARCADE1_IMAGE_MAGIC_SIZE   4u
 #define ARCADE1_IMAGE_VERSION      1u
 #define ARCADE1_IMAGE_HEADER_SIZE  16u
+#define ARCADE1_IMAGE_V2_VERSION   2u
+#define ARCADE1_IMAGE_V2_HEADER_SIZE 16u
+#define ARCADE1_IMAGE_SECTION_HEADER_SIZE 20u
 
 /* Parsed image: points INTO the caller's buffer (no copy, no allocation). */
 typedef enum arcade1_image_err {
@@ -44,12 +47,19 @@ typedef enum arcade1_image_err {
     ARCADE1_IMAGE_ERR_VERSION,  /* unknown format version               */
     ARCADE1_IMAGE_ERR_SIZE,     /* declared size 0, > ROM, or disagrees
                                    with the actual file length          */
-    ARCADE1_IMAGE_ERR_CRC       /* payload does not match its checksum  */
+    ARCADE1_IMAGE_ERR_CRC,      /* payload does not match its checksum  */
+    ARCADE1_IMAGE_ERR_TABLE_CRC,
+    ARCADE1_IMAGE_ERR_SECTION,
+    ARCADE1_IMAGE_ERR_DECOMPRESS
 } arcade1_image_err_t;
 
 typedef struct arcade1_image {
     const uint8_t *payload;      /* -> byte 16 of the input buffer      */
     uint32_t       payload_size; /* == header's payload_size            */
+    const uint8_t *aset;
+    uint32_t       aset_size;
+    uint8_t       *owned_rom;
+    uint8_t       *owned_aset;
 } arcade1_image_t;
 
 /* 1 if the buffer starts with the ARC1 magic (size >= 4), else 0.
@@ -67,6 +77,7 @@ const char *arcade1_image_strerror(arcade1_image_err_t err);
 /* IEEE CRC-32 (poly 0xEDB88320, reflected), the checksum the format
  * uses. Known vector: crc32("123456789") == 0xCBF43926. */
 uint32_t arcade1_crc32(const void *data, size_t size);
+void arcade1_image_free(arcade1_image_t *image);
 
 /* Write a 16-byte header (used by the host packer and by tests). */
 void arcade1_image_header(uint8_t out[ARCADE1_IMAGE_HEADER_SIZE],

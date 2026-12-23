@@ -1,0 +1,137 @@
+[
+ {
+  "rank": 1,
+  "file": "raw_003.png",
+  "fails": [],
+  "score": 95.0,
+  "sym": 0.989,
+  "aspect": 0.79,
+  "fill": 0.46,
+  "floating": 0.0,
+  "dark": 0.079,
+  "white": 0.296,
+  "blue": 0.614,
+  "red": 0.0,
+  "detail": 0.0417
+ },
+ {
+  "rank": 2,
+  "file": "raw_007.png",
+  "fails": [],
+  "score": 95.0,
+  "sym": 0.981,
+  "aspect": 0.63,
+  "fill": 0.44,
+  "floating": 0.0,
+  "dark": 0.176,
+  "white": 0.342,
+  "blue": 0.385,
+  "red": 0.0,
+  "detail": 0.0594
+ },
+ {
+  "rank": 3,
+  "file": "raw_000.png",
+  "fails": [
+   "cropped",
+   "floating_parts",
+   "dark_drift",
+   "colour_missing"
+  ],
+  "score": 39.0,
+  "sym": 0.978,
+  "aspect": 0.6,
+  "fill": 0.44,
+  "floating": 0.151,
+  "dark": 0.594,
+  "white": 0.264,
+  "blue": 0.019,
+  "red": 0.0191,
+  "detail": 0.033
+ },
+ {
+  "rank": 4,
+  "file": "raw_001.png",
+  "fails": [
+   "dark_drift"
+  ],
+  "score": 39.0,
+  "sym": 0.984,
+  "aspect": 0.57,
+  "fill": 0.47,
+  "floating": 0.0,
+  "dark": 0.532,
+  "white": 0.414,
+  "blue": 0.19,
+  "red": 0.0177,
+  "detail": 0.0386
+ },
+ {
+  "rank": 5,
+  "file": "raw_002.png",
+  "fails": [
+   "dark_drift"
+  ],
+  "score": 39.0,
+  "sym": 0.98,
+  "aspect": 0.57,
+  "fill": 0.45,
+  "floating": 0.0,
+  "dark": 0.259,
+  "white": 0.323,
+  "blue": 0.331,
+  "red": 0.0003,
+  "detail": 0.0471
+ },
+ {
+  "rank": 6,
+  "file": "raw_004.png",
+  "fails": [
+   "floating_parts"
+  ],
+  "score": 39.0,
+  "sym": 0.968,
+  "aspect": 0.76,
+  "fill": 0.37,
+  "floating": 0.358,
+  "dark": 0.001,
+  "white": 0.479,
+  "blue": 0.497,
+  "red": 0.0013,
+  "detail": 0.0135
+ },
+ {
+  "rank": 7,
+  "file": "raw_005.png",
+  "fails": [
+   "dark_drift"
+  ],
+  "score": 39.0,
+  "sym": 0.982,
+  "aspect": 0.86,
+  "fill": 0.34,
+  "floating": 0.0,
+  "dark": 0.235,
+  "white": 0.211,
+  "blue": 0.561,
+  "red": 0.0055,
+  "detail": 0.0378
+ },
+ {
+  "rank": 8,
+  "file": "raw_006.png",
+  "fails": [
+   "dark_drift"
+  ],
+  "score": 39.0,
+  "sym": 0.978,
+  "aspect": 0.74,
+  "fill": 0.37,
+  "floating": 0.0,
+  "dark": 0.321,
+  "white": 0.34,
+  "blue": 0.51,
+  "red": 0.0093,
+  "detail": 0.0315
+ }
+]

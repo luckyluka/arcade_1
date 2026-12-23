@@ -1,0 +1,48 @@
+name: stage3
+title: Thunder Ridge
+seed: 3003
+style: "painted, soft clean shapes, top-down aerial view, game background, mountain ridge, no text"
+negative: "text, ui, characters, photo, frame, border, noise, horizon, perspective, sun"
+palette: ["#1a1a1a", "#4a4a4a", "#8a8a8a", "#d0d0d0", "#2a2a2a", "#5a5a5a"]
+
+layers:
+  - name: ground
+    kind: scroll
+    width: 320
+    height: 7000
+    format: indexed8
+    palette_bank: 13
+    speed: 0.9
+    master_scale: 2
+    alpha: 255
+    overlay: false
+    regions:
+      - len: 0.35
+        kind: clouds
+        density: 0.40
+        colors: [3, 4]
+        coverage_alpha: false
+      - len: 0.65
+        kind: mountains
+        ridges: 4
+        colors: [1, 3]
+        snow: false
+
+  - name: mid
+    kind: loop
+    width: 960
+    height: 540
+    format: rgba32
+    palette_bank: 15
+    speed: 1.0
+    master_scale: 4
+    alpha: 150
+    overlay: false
+    regions:
+      - len: 1.0
+        kind: clouds
+        density: 0.25
+        colors: [3, 2]
+        coverage_alpha: true
+    prompts:
+      clouds: "wisps of clouds seen from above, soft edges"

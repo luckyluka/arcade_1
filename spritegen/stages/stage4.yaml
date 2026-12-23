@@ -1,0 +1,47 @@
+name: stage4
+title: Green Valley
+seed: 4004
+style: "painted, soft clean shapes, top-down aerial view, game background, green valley with river, no text"
+negative: "text, ui, characters, photo, frame, border, noise, horizon, perspective, sun"
+palette: ["#1a2a1a", "#3a5a3a", "#6a8a6a", "#a0c0a0", "#1a2a3a", "#3a5a7a"]
+
+layers:
+  - name: ground
+    kind: scroll
+    width: 320
+    height: 7500
+    format: indexed8
+    palette_bank: 15
+    speed: 1.0
+    master_scale: 2
+    alpha: 255
+    overlay: false
+    regions:
+      - len: 0.30
+        kind: clouds
+        density: 0.40
+        colors: [3, 2]
+        coverage_alpha: false
+      - len: 0.70
+        kind: valley
+        density: 0.50
+        colors: [1, 3]
+
+  - name: mid
+    kind: loop
+    width: 960
+    height: 540
+    format: rgba32
+    palette_bank: 13
+    speed: 1.1
+    master_scale: 4
+    alpha: 150
+    overlay: false
+    regions:
+      - len: 1.0
+        kind: clouds
+        density: 0.25
+        colors: [3, 2]
+        coverage_alpha: true
+    prompts:
+      clouds: "wisps of clouds seen from above, soft edges"

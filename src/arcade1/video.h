@@ -140,6 +140,8 @@ typedef struct arcade1_fifo_entry {
 #define ARCADE1_LAYER_CTRL_ENABLE   0x1u  /* bit0: layer enabled           */
 #define ARCADE1_LAYER_CTRL_PRI_SHIFT 1    /* bits 1-3: priority 0..3       */
 #define ARCADE1_LAYER_CTRL_PRI_MASK   0xEu
+#define ARCADE1_LAYER_CTRL_BITMAP     0x10u
+#define ARCADE1_LAYER_CTRL_OVERLAY    0x20u
 
 /* OAM sprite entry flags (stored at OAM entry offset +8). */
 #define ARCADE1_OAM_FLAG_HFLIP      0x1u   /* bit0: flip X                 */
@@ -169,6 +171,7 @@ typedef struct arcade1_fifo_entry {
 #define ARCADE1_VIDEO_CMD_SPRITE_RGBA     0xBu /* blit 32-bpp RGBA image at ADDR    */
 #define ARCADE1_VIDEO_CMD_SPRITE8_BATCH   0xCu /* blit N 8-bit indexed sprites     */
 #define ARCADE1_VIDEO_CMD_SPRITE_RGBA_BATCH 0xDu /* blit N RGBA sprites           */
+#define ARCADE1_VIDEO_CMD_BITMAP_LAYERS 0xEu /* composite non-overlay bitmap layers */
 
 /* --- Host-side work counters (DEVICE_BUDGET.md, BEFORE_M25 task C) --------- *
  *
@@ -277,6 +280,7 @@ typedef struct arcade1_video {
     const uint8_t *rom;      /* guest ROM/RAM, borrowed the same way; the
                               * SPRITE/TILEMAP commands fetch bytes here    */
     uint8_t *ram;
+    const uint8_t *asset;
     uint32_t x, y;           /* parameter registers                       */
     uint32_t color;          /* RGB565, kept masked to 16 bits            */
     uint32_t addr;           /* image data address (SPRITE source)        */

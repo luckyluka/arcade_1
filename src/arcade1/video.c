@@ -26,7 +26,9 @@ static int video_src_ok(uint64_t addr)
 {
     return (addr < (uint64_t)ARCADE1_ROM_SIZE) ||
            (addr >= (uint64_t)ARCADE1_RAM_BASE &&
-            addr < (uint64_t)ARCADE1_RAM_BASE + (uint64_t)ARCADE1_RAM_SIZE);
+            addr < (uint64_t)ARCADE1_RAM_BASE + (uint64_t)ARCADE1_RAM_SIZE) ||
+           (addr >= (uint64_t)ARCADE1_ASSET_BASE &&
+            addr < (uint64_t)ARCADE1_ASSET_BASE + (uint64_t)ARCADE1_ASSET_SIZE);
 }
 
 /* M27/M30: power-on palette ------------------------------------------------ *
@@ -312,6 +314,9 @@ static uint8_t video_fetch_byte(const arcade1_video_t *v, uint64_t addr)
     if (addr >= (uint32_t)ARCADE1_RAM_BASE &&
         addr < (uint32_t)(ARCADE1_RAM_BASE + ARCADE1_RAM_SIZE))
         return v->ram[addr - ARCADE1_RAM_BASE];
+    if (addr >= (uint32_t)ARCADE1_ASSET_BASE &&
+        addr < (uint32_t)(ARCADE1_ASSET_BASE + ARCADE1_ASSET_SIZE))
+        return v->asset ? v->asset[addr - ARCADE1_ASSET_BASE] : 0u;
     return 0u;
 }
 
@@ -685,6 +690,187 @@ static uint32_t video_alpha_blend(uint32_t src, uint32_t dst, uint8_t alpha)
     unsigned g = (xr_get_g(src) * sa + xr_get_g(dst) * da) / 255u;
     unsigned b = (xr_get_b(src) * sa + xr_get_b(dst) * da) / 255u;
     return pack_xrgb8888(r, g, b);
+}
+
+/* --- v0.6: bitmap scroll layers ---------------------------------------- */
+
+static int video_v06_active(const arcade1_video_t *v)
+{
+#ifdef ARCADE1_V05
+    return (v->video_mode & 0x3u) == 0x3u;
+#else
+    return 0;
+#endif
+}
+
+static int video_address_range_ok(uint64_t addr, uint64_t size)
+{
+    if (size == 0)
+        return 0;
+    if (addr > UINT64_MAX - size)
+        return 0;
+    const uint64_t end = addr + size;
+    if (addr < (uint64_t)ARCADE1_ROM_SIZE)
+        return end <= (uint64_t)ARCADE1_ROM_SIZE;
+    if (addr >= (uint64_t)ARCADE1_RAM_BASE &&
+        addr < (uint64_t)ARCADE1_RAM_BASE + (uint64_t)ARCADE1_RAM_SIZE)
+        return end <= (uint64_t)ARCADE1_RAM_BASE +
+                     (uint64_t)ARCADE1_RAM_SIZE;
+    if (addr >= (uint64_t)ARCADE1_ASSET_BASE &&
+        addr < (uint64_t)ARCADE1_ASSET_BASE + (uint64_t)ARCADE1_ASSET_SIZE)
+        return end <= (uint64_t)ARCADE1_ASSET_BASE +
+                     (uint64_t)ARCADE1_ASSET_SIZE;
+    return 0;
+}
+
+static uint16_t video_fetch_u16(const arcade1_video_t *v, uint64_t addr)
+{
+    return (uint16_t)video_fetch_byte(v, addr) |
+           ((uint16_t)video_fetch_byte(v, addr + 1u) << 8);
+}
+
+static uint32_t video_fetch_u32(const arcade1_video_t *v, uint64_t addr)
+{
+    return (uint32_t)video_fetch_byte(v, addr) |
+           ((uint32_t)video_fetch_byte(v, addr + 1u) << 8) |
+           ((uint32_t)video_fetch_byte(v, addr + 2u) << 16) |
+           ((uint32_t)video_fetch_byte(v, addr + 3u) << 24);
+}
+
+static uint64_t video_floor_mod64(int64_t value, uint64_t size)
+{
+    if (size == 0)
+        return 0;
+    int64_t m = value % (int64_t)size;
+    if (m < 0)
+        m += (int64_t)size;
+    return (uint64_t)m;
+}
+
+static void video_composite_bitmap_layer(arcade1_video_t *v, int slot,
+                                         uint32_t *target)
+{
+    const uint32_t ctrl = v->layer_ctrl[slot];
+    const uint32_t alpha = v->layer_alpha[slot];
+    if ((ctrl & ARCADE1_LAYER_CTRL_ENABLE) == 0u ||
+        (ctrl & ARCADE1_LAYER_CTRL_BITMAP) == 0u ||
+        alpha == 0u)
+        return;
+
+    const uint64_t desc_addr = v->layer_base[slot];
+    if (!video_address_range_ok(desc_addr, 32u))
+        return;
+
+    const uint8_t format = video_fetch_byte(v, desc_addr);
+    const uint8_t flags = video_fetch_byte(v, desc_addr + 1u);
+    const uint16_t width = video_fetch_u16(v, desc_addr + 2u);
+    const uint16_t height = video_fetch_u16(v, desc_addr + 4u);
+    if (width == 0u || height == 0u)
+        return;
+    if (format != 1u && format != 2u)
+        return;
+
+    const uint16_t palette_bank = video_fetch_u16(v, desc_addr + 6u);
+    const uint32_t data_addr = video_fetch_u32(v, desc_addr + 8u);
+    const uint32_t stride32 = video_fetch_u32(v, desc_addr + 12u);
+    const uint64_t bpp = format == 1u ? 1u : 4u;
+    const uint64_t stride = stride32 == 0u ? (uint64_t)width * bpp
+                                           : (uint64_t)stride32;
+    if (stride == 0u ||
+        ((uint64_t)height != 0u &&
+         stride > UINT64_MAX / (uint64_t)height))
+        return;
+    const uint64_t range_size = stride * (uint64_t)height;
+    if (!video_address_range_ok((uint64_t)data_addr, range_size))
+        return;
+
+    const int loop_y = (flags & 1u) != 0u;
+    const int loop_x = (flags & 2u) != 0u;
+    const int32_t xoff = v->layer_xoff[slot];
+    const int32_t yoff = v->layer_yoff[slot];
+
+    for (int64_t sy = 0; sy < (int64_t)ARCADE1_HEIGHT; sy++) {
+        const int64_t ly_signed = sy + (int64_t)yoff;
+        uint64_t ly;
+        if (loop_y) {
+            ly = video_floor_mod64(ly_signed, height);
+        } else {
+            if (ly_signed < 0 || ly_signed >= (int64_t)height)
+                continue;
+            ly = (uint64_t)ly_signed;
+        }
+
+        for (int64_t sx = 0; sx < (int64_t)ARCADE1_WIDTH; sx++) {
+            const int64_t lx_signed = sx + (int64_t)xoff;
+            uint64_t lx;
+            if (loop_x) {
+                lx = video_floor_mod64(lx_signed, width);
+            } else {
+                if (lx_signed < 0 || lx_signed >= (int64_t)width)
+                    continue;
+                lx = (uint64_t)lx_signed;
+            }
+
+            const uint64_t pa =
+                (uint64_t)data_addr + ly * stride + lx * bpp;
+            uint32_t src;
+            if (format == 1u) {
+                const uint8_t px = video_fetch_byte(v, pa);
+                v->stats.bytes_fetched++;
+                if (px == 0u)
+                    continue;
+                src = v->palette[((uint32_t)palette_bank & 0xFu) * 256u + px];
+                if (alpha == 255u) {
+                    target[(uint64_t)sy * ARCADE1_WIDTH + (uint64_t)sx] = src;
+                    v->stats.pixels_written++;
+                } else {
+                    const uint64_t pix =
+                        (uint64_t)sy * ARCADE1_WIDTH + (uint64_t)sx;
+                    target[pix] =
+                        video_alpha_blend(src, target[pix],
+                                          (uint8_t)alpha);
+                    v->stats.pixels_written++;
+                }
+            } else {
+                const uint8_t r = video_fetch_byte(v, pa);
+                const uint8_t g = video_fetch_byte(v, pa + 1u);
+                const uint8_t b = video_fetch_byte(v, pa + 2u);
+                const uint8_t pixel_alpha = video_fetch_byte(v, pa + 3u);
+                v->stats.bytes_fetched += 4u;
+                if (pixel_alpha == 0u)
+                    continue;
+                const uint8_t effective =
+                    (uint8_t)((unsigned)pixel_alpha * alpha / 255u);
+                if (effective == 0u)
+                    continue;
+                src = pack_xrgb8888(r, g, b);
+                const uint64_t pix =
+                    (uint64_t)sy * ARCADE1_WIDTH + (uint64_t)sx;
+                target[pix] = effective == 255u
+                    ? src
+                    : video_alpha_blend(src, target[pix], effective);
+                v->stats.pixels_written++;
+            }
+        }
+    }
+}
+
+static void video_composite_bitmap_pass(arcade1_video_t *v, int overlay,
+                                        uint32_t *target)
+{
+    if (!video_v06_active(v))
+        return;
+    for (uint32_t priority = 0u; priority <= 3u; priority++) {
+        for (int slot = 0; slot < 4; slot++) {
+            const uint32_t ctrl = v->layer_ctrl[slot];
+            if ((ctrl & 0xEu) != (priority << 1))
+                continue;
+            const int is_overlay =
+                (ctrl & ARCADE1_LAYER_CTRL_OVERLAY) != 0u;
+            if (is_overlay == overlay)
+                video_composite_bitmap_layer(v, slot, target);
+        }
+    }
 }
 
 /* Clip a signed block to the screen, 64-bit safe. */
@@ -1232,6 +1418,9 @@ void arcade1_video_drain_fifo(arcade1_video_t *v)
                 (v->flags & 1u) != 0u, (v->flags & 2u) != 0u);
             break;
         case ARCADE1_VIDEO_CMD_TILEMAP4:  /* handled inline below */ break;
+        case ARCADE1_VIDEO_CMD_BITMAP_LAYERS:
+            video_composite_bitmap_pass(v, 0, v->fb_back);
+            break;
         case ARCADE1_VIDEO_CMD_PRESENT:   /* no-op in drain (PRESENT ends) */ break;
         default:                          break;   /* ignored */
         }
@@ -1258,6 +1447,8 @@ void arcade1_video_composite(arcade1_video_t *v)
      * = on top). Simple bubble: draw layer 1, then 2, then 3. */
     for (int layer = 1; layer < 4; layer++) {
         if ((v->layer_ctrl[layer] & ARCADE1_LAYER_CTRL_ENABLE) == 0u)
+            continue;
+        if ((v->layer_ctrl[layer] & ARCADE1_LAYER_CTRL_BITMAP) != 0u)
             continue;
         uint8_t a = (uint8_t)v->layer_alpha[layer];
         if (a == 0u)
@@ -1335,6 +1526,9 @@ void arcade1_video_composite(arcade1_video_t *v)
         }
     }
 
+    /* v0.6 overlay bitmap pass: over immediate sprites and OAM, before swap. */
+    video_composite_bitmap_pass(v, 1, v->fb_back);
+
     /* Swap front/back. */
     uint32_t *tmp = v->fb_front;
     v->fb_front = v->fb_back;
@@ -1403,6 +1597,7 @@ static arcade1_video_cmd_t *video_rec_begin(arcade1_video_t *v, uint32_t cmd,
     case ARCADE1_VIDEO_CMD_SPRITE:   case ARCADE1_VIDEO_CMD_TILEMAP:
     case ARCADE1_VIDEO_CMD_SPRITE4:  case ARCADE1_VIDEO_CMD_TILEMAP4:
     case ARCADE1_VIDEO_CMD_SPRITE8:  case ARCADE1_VIDEO_CMD_SPRITE_RGBA:
+    case ARCADE1_VIDEO_CMD_BITMAP_LAYERS:
         break;
     default:
         return NULL;                   /* unknown command: ignored, no record */
@@ -1632,22 +1827,34 @@ void arcade1_video_mmio_write(void *ctx, uint32_t offset, uint32_t value)
     case ARCADE1_VIDEO_REG_LAYER_XOFF(0):  v->layer_xoff[0]  = (int32_t)value; return;
     case ARCADE1_VIDEO_REG_LAYER_YOFF(0):  v->layer_yoff[0]  = (int32_t)value; return;
     case ARCADE1_VIDEO_REG_LAYER_ALPHA(0): v->layer_alpha[0] = value & 0xFFu; return;
-    case ARCADE1_VIDEO_REG_LAYER_CTRL(0):  v->layer_ctrl[0]  = value; return;
+    case ARCADE1_VIDEO_REG_LAYER_CTRL(0):
+        v->layer_ctrl[0] = video_v06_active(v)
+            ? value & 0x3Fu : value & 0x0Fu;
+        return;
     case ARCADE1_VIDEO_REG_LAYER_BASE(1):  v->layer_base[1]  = value; return;
     case ARCADE1_VIDEO_REG_LAYER_XOFF(1):  v->layer_xoff[1]  = (int32_t)value; return;
     case ARCADE1_VIDEO_REG_LAYER_YOFF(1):  v->layer_yoff[1]  = (int32_t)value; return;
     case ARCADE1_VIDEO_REG_LAYER_ALPHA(1): v->layer_alpha[1] = value & 0xFFu; return;
-    case ARCADE1_VIDEO_REG_LAYER_CTRL(1):  v->layer_ctrl[1]  = value; return;
+    case ARCADE1_VIDEO_REG_LAYER_CTRL(1):
+        v->layer_ctrl[1] = video_v06_active(v)
+            ? value & 0x3Fu : value & 0x0Fu;
+        return;
     case ARCADE1_VIDEO_REG_LAYER_BASE(2):  v->layer_base[2]  = value; return;
     case ARCADE1_VIDEO_REG_LAYER_XOFF(2):  v->layer_xoff[2]  = (int32_t)value; return;
     case ARCADE1_VIDEO_REG_LAYER_YOFF(2):  v->layer_yoff[2]  = (int32_t)value; return;
     case ARCADE1_VIDEO_REG_LAYER_ALPHA(2): v->layer_alpha[2] = value & 0xFFu; return;
-    case ARCADE1_VIDEO_REG_LAYER_CTRL(2):  v->layer_ctrl[2]  = value; return;
+    case ARCADE1_VIDEO_REG_LAYER_CTRL(2):
+        v->layer_ctrl[2] = video_v06_active(v)
+            ? value & 0x3Fu : value & 0x0Fu;
+        return;
     case ARCADE1_VIDEO_REG_LAYER_BASE(3):  v->layer_base[3]  = value; return;
     case ARCADE1_VIDEO_REG_LAYER_XOFF(3):  v->layer_xoff[3]  = (int32_t)value; return;
     case ARCADE1_VIDEO_REG_LAYER_YOFF(3):  v->layer_yoff[3]  = (int32_t)value; return;
     case ARCADE1_VIDEO_REG_LAYER_ALPHA(3): v->layer_alpha[3] = value & 0xFFu; return;
-    case ARCADE1_VIDEO_REG_LAYER_CTRL(3):  v->layer_ctrl[3]  = value; return;
+    case ARCADE1_VIDEO_REG_LAYER_CTRL(3):
+        v->layer_ctrl[3] = video_v06_active(v)
+            ? value & 0x3Fu : value & 0x0Fu;
+        return;
     case ARCADE1_VIDEO_REG_OAM_ADDR:   v->oam_addr = value; return;
     case ARCADE1_VIDEO_REG_OAM_COUNT:  v->oam_count = value & 0xFFu; return;
     case ARCADE1_VIDEO_REG_VIDEO_FIFO:

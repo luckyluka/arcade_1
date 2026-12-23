@@ -88,3 +88,7 @@ spritegen/out/**/*_check*.png
 spritegen/out/**/*preview*.png
 spritegen/out/**/*_2x2*.png
 spritegen/batch.log
+
+# Background generator work and build output
+spritegen/work/
+spritegen/build/
