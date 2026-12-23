@@ -43,16 +43,19 @@ def _median_cut(rgb: np.ndarray, colour_count: int) -> tuple[np.ndarray, np.ndar
         palette[i] = np.rint((colours.astype(np.float64) * weights[:, None]).sum(axis=0)
                              / weights.sum()).astype(np.uint8)
 
-    mapped = np.unique(pixels, axis=0)
-    nearest = np.argmin(
-        ((mapped[:, None, :].astype(np.int32) - palette[None, :, :].astype(np.int32)) ** 2).sum(axis=2),
-        axis=1,
-    )
-    lookup = dict((tuple(colour.tolist()), int(index)) for colour, index in zip(mapped, nearest))
-    indices = np.array([lookup[tuple(p.tolist())] for p in pixels], dtype=np.uint8)
+    # Chunked nearest-colour search using np.unique's inverse.
+    unique, inverse = np.unique(pixels, axis=0, return_inverse=True)
+    n_unique = len(unique)
+    nearest = np.empty(n_unique, dtype=np.int64)
+    chunk = 100000
+    for start in range(0, n_unique, chunk):
+        part = unique[start:start + chunk].astype(np.int32)
+        d = ((part[:, None, :].astype(np.int32) - palette[None, :, :].astype(np.int32)) ** 2).sum(axis=2)
+        nearest[start:start + chunk] = np.argmin(d, axis=1)
+    indices = nearest[inverse].reshape(rgb.shape[:2])
     if palette.shape[0] > 255:
         raise RuntimeError("median-cut produced more than 255 colours")
-    return indices.reshape(rgb.shape[:2]), palette
+    return indices.astype(np.uint8), palette
 
 
 def finish_layer(stage: Stage, root: Path, layer_names: set[str] | None = None) -> list[Path]:
@@ -75,7 +78,6 @@ def finish_layer(stage: Stage, root: Path, layer_names: set[str] | None = None) 
                 raise ValueError(f"{layer.name}: quantize.dither must be none or fs")
             indices, palette = _median_cut(full, colour_count)
             if dither == "fs":
-                # A deterministic nearest-pass Floyd-Steinberg approximation.
                 source = full.astype(np.int32).copy()
                 output = np.zeros(full.shape[:2], dtype=np.uint8)
                 palette_i = palette.astype(np.int32)
@@ -84,7 +86,7 @@ def finish_layer(stage: Stage, root: Path, layer_names: set[str] | None = None) 
                     for x in range(w):
                         old = source[y, x].copy()
                         index = int(np.argmin(((palette_i - old) ** 2).sum(axis=1)))
-                        output[y, x] = index + 1
+                        output[y, x] = index
                         error = old - palette_i[index]
                         if x + 1 < w:
                             source[y, x + 1] += error * 7 // 16
@@ -99,8 +101,7 @@ def finish_layer(stage: Stage, root: Path, layer_names: set[str] | None = None) 
             else:
                 palette_offset = palette
 
-            indices = indices.astype(np.uint8)
-            indices += 1
+            indices = indices.astype(np.uint8) + 1
             data = indices.tobytes(order="C")
             data_path = layer_dir / "final.indexed8.bin"
             data_path.write_bytes(data)
@@ -112,7 +113,6 @@ def finish_layer(stage: Stage, root: Path, layer_names: set[str] | None = None) 
             palette_path.write_bytes(palette_u32.astype("<u4").tobytes())
 
             final_rgb = np.zeros_like(full)
-            final_rgb[indices == 0] = 0
             for i, colour in enumerate(palette_offset, start=1):
                 final_rgb[indices == i] = colour
             final_path = layer_dir / "final.png"
@@ -130,10 +130,10 @@ def finish_layer(stage: Stage, root: Path, layer_names: set[str] | None = None) 
                 alpha = np.full(full.shape[:2], layer.alpha, dtype=np.uint8)
 
             rgba = np.dstack((full, alpha)).astype(np.uint8)
-            # Dilate RGB only into pixels whose alpha is zero.
             rgb = rgba[:, :, :3].copy()
-            mask = rgba[:, :, 3]
-            transparent = mask == 0
+            a_mask = rgba[:, :, 3]
+            transparent = a_mask == 0
+            alpha_padded = np.pad(a_mask, ((1, 1), (1, 1)), mode="edge")
             for _ in range(3):
                 padded = np.pad(rgb, ((1, 1), (1, 1), (0, 0)), mode="edge")
                 neighbour_sum = np.zeros_like(rgb, dtype=np.int32)
@@ -143,13 +143,10 @@ def finish_layer(stage: Stage, root: Path, layer_names: set[str] | None = None) 
                         if dy == 1 and dx == 1:
                             continue
                         candidate = padded[dy:dy + rgb.shape[0], dx:dx + rgb.shape[1]]
-                        candidate_alpha = padded[
-                            dy:dy + rgb.shape[0],
-                            dx:dx + rgb.shape[1],
-                            0,
-                        ] >= 0
-                        neighbour_sum += candidate.astype(np.int32) * candidate_alpha[:, :, None]
-                        neighbour_count += candidate_alpha
+                        candidate_alpha = alpha_padded[dy:dy + rgb.shape[0], dx:dx + rgb.shape[1]]
+                        has_alpha = candidate_alpha > 0
+                        neighbour_sum += candidate.astype(np.int32) * has_alpha[:, :, None]
+                        neighbour_count += has_alpha.astype(np.int32)
                 fill = transparent & (neighbour_count > 0)
                 rgb[fill] = (
                     neighbour_sum[fill] // np.maximum(neighbour_count[fill], 1)[:, None]

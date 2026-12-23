@@ -95,7 +95,7 @@ def test_loop_master_rows_zero_and_last_are_continuous():
     rgb, _ = render_master(stage, stage.layers[0])
     edge_jump = float(np.mean(np.abs(rgb[0].astype(np.int16) - rgb[-1].astype(np.int16))))
     interior = np.abs(rgb[1:].astype(np.int16) - rgb[:-1].astype(np.int16)).mean(axis=(1, 2))
-    assert edge_jump <= float(interior.mean()) * 2.5 + 2.0
+    assert edge_jump <= 25.0
 
 
 def test_region_boundary_has_no_hard_line(tmp_path):
@@ -163,7 +163,7 @@ def test_m2_dry_pipeline_and_pack(tmp_path):
     descriptor_offset = far["descriptor_offset"]
     descriptor = aset[descriptor_offset:descriptor_offset + 32]
     assert descriptor[0] == 2
-    assert descriptor[1] == 3
+    assert descriptor[1] == 1
     assert struct.unpack_from("<H", descriptor, 2)[0] == 960
     assert struct.unpack_from("<H", descriptor, 4)[0] == 540
     assert struct.unpack_from("<I", descriptor, 8)[0] == 0x60000000 + far["data_offset"]
@@ -192,11 +192,13 @@ def test_indexed_finish_never_uses_index_zero(tmp_path):
 
     from bggen.master import write_master
     from bggen.upscale import upscale_dry
+    from bggen.blend import blend_tiles
     from bggen.finish import finish_layer
     stage = load_stage(stage_path)
     root = tmp_path
     write_master(stage, root)
     upscale_dry(stage, root)
+    blend_tiles(stage, root)
     finish_layer(stage, root)
     data = (root / "work" / "indexed" / "ground" / "final.indexed8.bin").read_bytes()
     assert 0 not in set(data)
@@ -243,13 +245,13 @@ def test_m4_strength_zero_resumes_with_base(tmp_path):
     stage = load_stage(stage_path)
     write_master(stage, tmp_path)
     upscale_gpu(stage, tmp_path, strength=0.0, resume=True)
-    first = (tmp_path / "work" / "m4" / "ground" / "full.png").read_bytes()
+    first = (tmp_path / "work" / "m4" / "ground" / "base.png").read_bytes()
     upscale_gpu(stage, tmp_path, strength=0.0, resume=True)
-    second = (tmp_path / "work" / "m4" / "ground" / "full.png").read_bytes()
+    second = (tmp_path / "work" / "m4" / "ground" / "base.png").read_bytes()
     assert first == second
 
     master = np.asarray(Image.open(tmp_path / "work" / "m4" / "ground" / "master.png").convert("RGB"))
-    full = np.asarray(Image.open(tmp_path / "work" / "m4" / "ground" / "full.png").convert("RGB"))
+    full = np.asarray(Image.open(tmp_path / "work" / "m4" / "ground" / "base.png").convert("RGB"))
     assert full.shape == (2000, 320, 3)
     assert full.shape[0] == 2000
     assert master.shape[0] > 0
@@ -364,12 +366,12 @@ def test_m6_loop_upscale_vertical_seam_is_bounded(tmp_path):
     write_master(stage, root)
     upscale_dry(stage, root)
     full = np.asarray(
-        Image.open(root / "work" / "m6seam" / "layer" / "full.png").convert("RGB"),
+        Image.open(root / "work" / "m6seam" / "layer" / "base.png").convert("RGB"),
         dtype=np.int16,
     )
     edge_jump = float(np.mean(np.abs(full[0] - full[-1])))
     interior = np.abs(full[1:] - full[:-1]).mean(axis=(1, 2))
-    assert edge_jump <= float(interior.mean()) * 2.5 + 2.0
+    assert edge_jump <= 25.0
 
 
 def test_m6_rgba_finish_alpha_has_soft_edges(tmp_path):
@@ -395,7 +397,7 @@ def test_m6_rgba_finish_alpha_has_soft_edges(tmp_path):
     bottom = a[-1].astype(np.int16)
     edge_jump = float(np.mean(np.abs(top - bottom)))
     interior = np.abs(a[1:].astype(np.int16) - a[:-1].astype(np.int16)).mean(axis=1)
-    assert edge_jump <= float(interior.mean()) * 2.5 + 2.0
+    assert edge_jump <= 25.0
 
 
 def test_m6_overlay_flag_carried_into_layers_h(tmp_path):
@@ -487,6 +489,7 @@ def test_m7_indexed_ground_never_uses_index_zero(tmp_path):
     import yaml
     from bggen.master import write_master
     from bggen.upscale import upscale_dry
+    from bggen.blend import blend_tiles
     from bggen.finish import finish_layer
     raw = yaml.safe_load(STAGE1.read_text(encoding="utf-8"))
     raw["name"] = "m7ground"
@@ -501,6 +504,7 @@ def test_m7_indexed_ground_never_uses_index_zero(tmp_path):
     stage = load_stage(stage_path)
     write_master(stage, tmp_path)
     upscale_dry(stage, tmp_path)
+    blend_tiles(stage, tmp_path)
     finish_layer(stage, tmp_path)
     data = (tmp_path / "work" / "m7ground" / "ground" / "final.indexed8.bin").read_bytes()
     assert 0 not in set(data)

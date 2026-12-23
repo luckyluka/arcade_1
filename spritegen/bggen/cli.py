@@ -27,6 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
         elif name == "all":
             _stage_argument(command)
             command.add_argument("--dry", action="store_true")
+            command.add_argument("--pack", action="store_true")
         else:
             _stage_argument(command)
             if name == "upscale":
@@ -49,8 +50,13 @@ def main(argv: list[str] | None = None) -> int:
             write_master(stage, root)
             if args.dry:
                 upscale_dry(stage, root)
-                blend_tiles(stage, root)
-                finish_layer(stage, root)
+            else:
+                upscale_gpu(stage, root, strength=0.40, steps=5, guidance=1.5)
+            blend_tiles(stage, root)
+            finish_layer(stage, root)
+            if getattr(args, "pack", False):
+                pack_stages([args.stage], str(root / "build"))
+                print(f"packed {stage.name} to {root / 'build'}")
             print(f"loaded stage {stage.name}: {len(stage.layers)} layers")
             return 0
         if args.command in ("master", "upscale", "blend", "finish"):

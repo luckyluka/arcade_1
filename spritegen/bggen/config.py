@@ -10,11 +10,16 @@ class ConfigError(ValueError):
     pass
 
 
+_MISSING = object()
+
+
 @dataclass
 class Region:
     len: float
     kind: str
     colors: list[int] = field(default_factory=list)
+    cloud: list[int] | None = None
+    sky: list[int] | None = None
     density: float | None = None
     ridges: int | None = None
     snow: bool = False
@@ -140,7 +145,8 @@ def load_stage(path: str | Path) -> Stage:
         region_len_total = 0.0
         allowed_region_kinds = {"clouds", "mountains", "valley", "city"}
         known_region_keys = {
-            "len", "kind", "colors", "density", "ridges", "snow", "coverage_alpha"
+            "len", "kind", "colors", "cloud", "sky", "density", "ridges",
+            "snow", "coverage_alpha"
         }
         for j, raw_region in enumerate(raw_regions):
             rwhere = f"{where}.regions[{j}]"
@@ -163,6 +169,16 @@ def load_stage(path: str | Path) -> Stage:
             colors = region.get("colors", [])
             if not isinstance(colors, list) or not all(isinstance(v, int) and not isinstance(v, bool) for v in colors):
                 raise ConfigError(f"{rwhere}.colors must be a list of integers")
+            cloud = region.get("cloud", None)
+            if cloud is not None and (
+                not isinstance(cloud, list) or not all(isinstance(v, int) and not isinstance(v, bool) for v in cloud)
+            ):
+                raise ConfigError(f"{rwhere}.cloud must be a list of integers")
+            sky = region.get("sky", None)
+            if sky is not None and (
+                not isinstance(sky, list) or not all(isinstance(v, int) and not isinstance(v, bool) for v in sky)
+            ):
+                raise ConfigError(f"{rwhere}.sky must be a list of integers")
 
             density = region.get("density")
             if density is not None and (
@@ -183,6 +199,8 @@ def load_stage(path: str | Path) -> Stage:
                 len=region_len,
                 kind=region_kind,
                 colors=[int(v) for v in colors],
+                cloud=[int(v) for v in cloud] if cloud is not None else None,
+                sky=[int(v) for v in sky] if sky is not None else None,
                 density=float(density) if density is not None else None,
                 ridges=ridges,
                 snow=snow,
@@ -200,7 +218,14 @@ def load_stage(path: str | Path) -> Stage:
         speed = item.get("speed", 1.0)
         if isinstance(speed, bool) or not isinstance(speed, (int, float)):
             raise ConfigError(f"{where}.speed must be a number")
-        x_offset = _require_int(item.get("x_offset", 0), f"{where}.x_offset")
+        x_offset_raw = item.get("x_offset", _MISSING)
+        if x_offset_raw is _MISSING:
+            if kind == "scroll":
+                x_offset = (width - 960) // 2
+            else:
+                x_offset = 0
+        else:
+            x_offset = _require_int(x_offset_raw, f"{where}.x_offset")
         master_scale = _require_int(item.get("master_scale", 1), f"{where}.master_scale")
         if master_scale < 1:
             raise ConfigError(f"{where}.master_scale must be at least 1")

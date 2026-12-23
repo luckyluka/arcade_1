@@ -105,15 +105,15 @@ def blend_tiles(stage: Stage, root: Path, layer_names: set[str] | None = None) -
         if layer_names and layer.name not in layer_names:
             continue
         layer_dir = stage_dir / layer.name
-        full_path = layer_dir / "full.png"
+        base_path = layer_dir / "base.png"
         master_path = layer_dir / "master.png"
-        if not full_path.exists() or not master_path.exists():
+        if not base_path.exists() or not master_path.exists():
             raise FileNotFoundError(
-                f"missing master/full for {stage.name}/{layer.name}; run master/upscale first"
+                f"missing base/master for {stage.name}/{layer.name}; run master/upscale first"
             )
 
         master = np.asarray(Image.open(master_path).convert("RGB"), dtype=np.uint8)
-        base_full = np.asarray(Image.open(full_path).convert("RGB"), dtype=np.uint8)
+        base_full = np.asarray(Image.open(base_path).convert("RGB"), dtype=np.uint8)
         manifest_path = layer_dir / "tiles" / "manifest.json"
 
         if manifest_path.exists():

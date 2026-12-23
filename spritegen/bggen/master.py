@@ -2,7 +2,7 @@ import argparse
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
 from .config import Stage, Layer, load_stage
 from .noise import fbm, ridged
@@ -35,24 +35,22 @@ def _ramp(stage: Stage, indices: list[int], height: int, width: int,
     return shadow * (1.0 - bias) + light * bias
 
 
-def _light(height_field: np.ndarray) -> np.ndarray:
+def _smoothstep(x: np.ndarray) -> np.ndarray:
+    x = np.clip(x, 0.0, 1.0)
+    return x * x * (3.0 - 2.0 * x)
+
+
+def _light(height_field: np.ndarray, scale: float) -> np.ndarray:
     gy, gx = np.gradient(height_field)
-    light = np.clip((-gx - gy) * 0.45 + 0.5, 0.0, 1.0)
+    gain = scale * 2.0
+    light = np.clip((-gx - gy) * 0.45 * gain + 0.5, 0.0, 1.0)
     return light
 
 
-def _blend_boundary(rgb: np.ndarray, start: int, height: int) -> np.ndarray:
-    if height < 2 or start == 0:
-        return rgb
-    blend = min(height, max(1, int(round(height * 0.05))))
-    if start + blend > rgb.shape[0]:
-        return rgb
-    weight = np.linspace(1.0, 0.0, blend, dtype=np.float32)[:, None, None]
-    rgb[start:start + blend] = (
-        rgb[start:start + blend] * weight
-        + rgb[max(0, start - blend):start] .mean(axis=0, keepdims=True) * (1.0 - weight)
-    )
-    return rgb
+def _sky_gradient(height: int, width: int) -> np.ndarray:
+    yy = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None]
+    field = np.repeat(0.35 + 0.65 * yy, width, axis=1)
+    return field
 
 
 def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, int],
@@ -66,31 +64,37 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
         field = fbm(seed, (height, width), octaves=5, persistence=0.52,
                     scale=max(8.0, width / 8.0), periodic_y=periodic_y)
         density = region.density if region.density is not None else 0.5
-        threshold = 1.0 - float(np.clip(density, 0.0, 1.0))
-        coverage = np.clip((field - threshold) / max(0.05, 1.0 - threshold), 0.0, 1.0)
-        if periodic_y:
-            shade = np.clip(0.5 + (field - 0.5) * 0.30, 0.0, 1.0)
-            sky_field = np.full((height, width), 0.55, dtype=np.float32)
+        density = float(np.clip(density, 0.0, 1.0))
+        threshold = float(np.quantile(field, 1.0 - density))
+        soft = 0.08
+        x = np.clip((field - threshold) / soft + 0.5, 0.0, 1.0)
+        coverage = _smoothstep(x)
+        cloud_pair = region.cloud if region.cloud else colours
+        sky_pair = region.sky if region.sky else None
+        cloud_rgb = _ramp(stage, cloud_pair, height, width, field)
+        sky_field = _sky_gradient(height, width)
+        if sky_pair is not None and len(sky_pair) >= 2:
+            sky_rgb = _ramp(stage, sky_pair, height, width, sky_field)
+        elif len(cloud_pair) >= 2:
+            sky_rgb = _ramp(stage, cloud_pair[::-1], height, width, sky_field)
         else:
-            yy = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None]
-            sky_field = 0.35 + 0.65 * yy
-            sky_field = np.repeat(sky_field, width, axis=1)
-            shade = _light(field)
-        rgb = _ramp(stage, colours, height, width, shade)
-        sky = _ramp(stage, colours[::-1] if len(colours) >= 2 else colours,
-                    height, width, sky_field)
-        rgb = sky * (1.0 - coverage[..., None]) + rgb * coverage[..., None]
+            sky_rgb = _ramp(stage, cloud_pair, height, width, sky_field)
+        rgb = sky_rgb * (1.0 - coverage[..., None]) + cloud_rgb * coverage[..., None]
         if region.coverage_alpha:
-            coverage = np.clip(coverage * coverage * (3.0 - 2.0 * coverage), 0.0, 1.0)
-            mask = (coverage * 255.0).astype(np.uint8)
+            mask = np.clip(coverage * 255.0, 0.0, 255.0).astype(np.uint8)
         else:
             mask = np.full((height, width), 255, dtype=np.uint8)
         return np.clip(rgb, 0, 255).astype(np.uint8), mask
 
     if kind == "mountains":
-        field = ridged(seed, (height, width), octaves=5, persistence=0.55,
-                       scale=max(10.0, height / (region.ridges or 3)), periodic_y=periodic_y)
-        shade = _light(field)
+        scale = width / max(1, region.ridges or 3)
+        field = fbm(seed, (height, width), octaves=5, persistence=0.55,
+                    scale=scale, periodic_y=periodic_y)
+        lo_p, hi_p = float(np.percentile(field, 5)), float(np.percentile(field, 95))
+        field = np.clip((field - lo_p) / max(hi_p - lo_p, 1e-6), 0.0, 1.0)
+        ridges = 1.0 - np.abs(field * 2.0 - 1.0)
+        ridges = np.clip(ridges * ridges, 0.0, 1.0)
+        shade = _light(field, scale)
         height_field = np.clip(field * 0.75 + shade * 0.25, 0.0, 1.0)
         rgb = _ramp(stage, colours, height, width, height_field)
         if region.snow:
@@ -100,9 +104,10 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
         return np.clip(rgb, 0, 255).astype(np.uint8), np.full((height, width), 255, dtype=np.uint8)
 
     if kind == "valley":
+        scale = max(10.0, width / 6.0)
         field = fbm(seed, (height, width), octaves=5, persistence=0.5,
-                    scale=max(10.0, width / 6.0), periodic_y=periodic_y)
-        shade = _light(field)
+                    scale=scale, periodic_y=periodic_y)
+        shade = _light(field, scale)
         grass = _ramp(stage, colours, height, width, shade)
         yy = np.arange(height, dtype=np.float32)
         x0 = width * 0.50
@@ -121,28 +126,38 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
 
     if kind == "city":
         n = len(stage.palette) if stage.palette else 1
-        c0 = max(0, min(n - 1, colours[0])) if colours else 0
-        c1 = max(0, min(n - 1, colours[1])) if len(colours) >= 2 else c0
-        csky = max(0, min(n - 1, (c0 + 2) % n))
-        wall = _hex_colour(stage.palette[c0])
-        roof = np.clip(_hex_colour(stage.palette[c1]) * 1.25, 0.0, 255.0)
-        sky = _hex_colour(stage.palette[csky])
-        field = fbm(seed, (height, width), octaves=3, persistence=0.6,
-                    scale=max(8.0, width / 6.0))
-        col_h = np.clip(field.mean(axis=0), 0.0, 1.0)
+        ci = [max(0, min(n - 1, int(c))) for c in colours] if colours else [0]
+        wall = _hex_colour(stage.palette[ci[0]])
+        roof = (_hex_colour(stage.palette[ci[1]]) if len(ci) >= 2 else np.clip(wall * 1.25, 0.0, 255.0))
+        park = (_hex_colour(stage.palette[ci[2]]) if len(ci) >= 3 else np.clip(wall * 0.55 + 0.45 * np.array([34.0, 139.0, 34.0]), 0.0, 255.0))
+        road_colour = wall * 0.55
+        road = wall * 0.55
+
+        yy, xx = np.mgrid[0:height, 0:width]
+        spacing = max(6, width // 10)
+        road_w = max(1, spacing // 5)
+        angle = 0.06
+        ca, sa = float(np.cos(angle)), float(np.sin(angle))
+        xr = xx * ca + yy * sa
+        yr = -xx * sa + yy * ca
+        mx = np.mod(xr, spacing)
+        my = np.mod(yr, spacing)
+        road = ((mx < road_w) | (mx > spacing - road_w) |
+                (my < road_w) | (my > spacing - road_w))
+
+        field = fbm(seed, (height, width), octaves=4, persistence=0.5,
+                    scale=max(8.0, width / 6.0), periodic_y=periodic_y)
+        park_mask = (field > 0.75) & (~road)
+        inner = ((~road) & (mx > road_w + 1) & (mx < spacing - road_w - 1) &
+                 (my > road_w + 1) & (my < spacing - road_w - 1))
+
         rgb = np.empty((height, width, 3), dtype=np.float32)
-        rgb[:] = sky
-        rng = np.random.default_rng(seed)
-        for x in range(width):
-            bh = max(1, int(col_h[x] * height * 0.85))
-            top = height - bh
-            rgb[top:height, x] = wall
-            rgb[top, x] = roof
-            for _ in range(int(rng.integers(0, 4))):
-                wy = int(rng.integers(top + 2, height - 1))
-                if 0 <= wy < height:
-                    rgb[wy, x] = roof * 0.55 + wall * 0.45
-        return np.clip(rgb, 0, 255).astype(np.uint8), np.full((height, width), 255, dtype=np.uint8)
+        rgb[:] = road_colour
+        rgb[~road] = wall
+        rgb[inner] = roof
+        rgb[park_mask] = park
+        mask = np.clip(field * 255.0, 0.0, 255.0).astype(np.uint8)
+        return np.clip(rgb, 0, 255).astype(np.uint8), mask
 
     raise ValueError(f"unsupported master region kind: {kind}")
 
@@ -150,74 +165,84 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
 def render_master(stage: Stage, layer: Layer) -> tuple[np.ndarray, np.ndarray | None]:
     width = max(1, layer.width // layer.master_scale)
     height = max(1, layer.height // layer.master_scale)
-    rgb = np.empty((height, width, 3), dtype=np.uint8)
-    mask = np.empty((height, width), dtype=np.uint8) if any(
-        r.coverage_alpha for r in layer.regions
-    ) else None
+    band = max(2, int(round(height * 0.05)))
+    half = band // 2
 
-    # The stage's first region is at the bottom. Region lengths divide the
-    # master in play order, from bottom to top.
-    spans: list[tuple[int, int, object]] = []
+    rgb_acc = np.zeros((height, width, 3), dtype=np.float64)
+    wsum = np.zeros((height, width, 1), dtype=np.float64)
+    has_alpha = any(r.coverage_alpha for r in layer.regions)
+    mask_acc = None
+    mask_wsum = None
+    if has_alpha:
+        mask_acc = np.zeros((height, width), dtype=np.float64)
+        mask_wsum = np.zeros((height, width), dtype=np.float64)
+
+    # Edges from play-order cumulative lengths; region 0 sits at the BOTTOM rows.
+    edges = [0.0]
     cumulative = 0.0
-    for i, region in enumerate(layer.regions):
-        start = int(round(cumulative * height))
+    for region in layer.regions:
         cumulative += region.len
-        end = height if i == len(layer.regions) - 1 else int(round(cumulative * height))
-        end = max(start + 1, min(height, end))
-        spans.append((start, end, region))
+        edges.append(cumulative)
+    total = edges[-1] if edges[-1] > 0 else 1.0
+    edges = [e / total for e in edges]
 
-    for i, (start, end, region) in enumerate(spans):
-        span_height = end - start
+    base_seed = stage.seed + sum(ord(c) * (j + 1) for j, c in enumerate(layer.name))
+    for i, region in enumerate(layer.regions):
+        lo = edges[i]
+        hi = edges[i + 1]
+        top = height - int(round(hi * height))
+        bottom = height - int(round(lo * height))
+        bottom = max(top + 1, min(height, bottom))
+        top = min(bottom - 1, max(0, top))
+
+        rtop = max(0, top - half)
+        rbottom = min(height, bottom + half)
+        if rbottom <= rtop:
+            rbottom = min(height, rtop + 1)
+
         region_rgb, region_mask = render_region(
             stage,
             layer,
             region,
-            (span_height, width),
-            stage.seed + sum(ord(c) * (j + 1) for j, c in enumerate(layer.name))
-            + i * 100003,
+            (rbottom - rtop, width),
+            base_seed + i * 100003,
         )
-        rgb[start:end] = region_rgb
-        if mask is not None:
-            if region.coverage_alpha:
-                mask[start:end] = region_mask
-            else:
-                mask[start:end] = 255
 
-    # 5% boundary gradient: cross-fade a small overlap across each region join.
-    boundaries = [end for _, end, _ in spans[:-1]]
-    for boundary in boundaries:
-        blend = max(1, int(round(height * 0.05)))
-        lo = max(0, boundary - blend // 2)
-        hi = min(height, boundary + blend // 2)
-        if hi - lo < 2:
-            continue
-        weight = np.linspace(0.0, 1.0, hi - lo, dtype=np.float32)[:, None, None]
-        left = np.repeat(rgb[max(0, lo - 1):lo + 1].mean(axis=0, keepdims=True),
-                         hi - lo, axis=0)
-        right = np.repeat(rgb[max(lo, hi - 1):hi].mean(axis=0, keepdims=True),
-                          hi - lo, axis=0)
-        rgb[lo:hi] = (left * (1.0 - weight) + right * weight).astype(np.uint8)
+        y = np.arange(height, dtype=np.float64)[:, None]
+        if top == 0:
+            up = np.ones((height, 1), dtype=np.float64)
+        else:
+            up = _smoothstep((y - (top - half)) / band)
+        if bottom == height:
+            dn = np.ones((height, 1), dtype=np.float64)
+        else:
+            dn = _smoothstep(((bottom + half) - y) / band)
+        w = up * dn
+        w_region = w[rtop:rbottom, None]
 
-    if mask is not None:
-        for boundary in boundaries:
-            blend = max(1, int(round(height * 0.05)))
-            lo = max(0, boundary - blend // 2)
-            hi = min(height, boundary + blend // 2)
-            if hi - lo < 2:
-                continue
-            weight = np.linspace(0.0, 1.0, hi - lo, dtype=np.float32)[:, None]
-            left = np.repeat(
-                mask[max(0, lo - 1):lo + 1].mean(axis=0, keepdims=True),
-                hi - lo,
-                axis=0,
-            )
-            right = np.repeat(
-                mask[max(lo, hi - 1):hi].mean(axis=0, keepdims=True),
-                hi - lo,
-                axis=0,
-            )
-            mask[lo:hi] = (left * (1.0 - weight) + right * weight).astype(np.uint8)
+        rgb_acc[rtop:rbottom] += region_rgb.astype(np.float64) * w_region
+        wsum[rtop:rbottom] += w_region
+
+        if has_alpha and region_mask is not None:
+            m = region_mask.astype(np.float64)
+            mask_acc[rtop:rbottom] += m * w_region[:, 0]
+            mask_wsum[rtop:rbottom] += w_region[:, 0]
+
+    np.divide(rgb_acc, wsum, out=rgb_acc, where=wsum > 0)
+    rgb = np.clip(rgb_acc, 0, 255).astype(np.uint8)
+
+    mask = None
+    if has_alpha:
+        np.divide(mask_acc, mask_wsum, out=mask_acc, where=mask_wsum > 0)
+        mask = np.clip(mask_acc, 0, 255).astype(np.uint8)
     return rgb, mask
+
+
+def _checkerboard(width: int, height: int, tile: int = 16) -> np.ndarray:
+    yy, xx = np.mgrid[0:height, 0:width]
+    c = ((xx // tile) + (yy // tile)) % 2
+    out = np.where(c[..., None] == 0, 235, 210).astype(np.uint8)
+    return np.broadcast_to(out, (height, width, 3)).copy()
 
 
 def write_master(stage: Stage, root: Path, layer_names: set[str] | None = None) -> list[Path]:
@@ -243,8 +268,17 @@ def write_master(stage: Stage, root: Path, layer_names: set[str] | None = None) 
             if layer_names and layer.name not in layer_names:
                 continue
             master_path = stage_dir / layer.name / "master.png"
-            if master_path.exists():
-                thumbs.append(Image.open(master_path).convert("RGB"))
+            mask_path = stage_dir / layer.name / "mask.png"
+            if not master_path.exists():
+                continue
+            master = Image.open(master_path).convert("RGB")
+            if mask_path.exists():
+                alpha = Image.open(mask_path).convert("L")
+                cb = Image.fromarray(_checkerboard(master.width, master.height), mode="RGB")
+                comp = Image.composite(master, cb, alpha)
+                thumbs.append(comp)
+            else:
+                thumbs.append(master)
         if thumbs:
             max_width = max(image.width for image in thumbs)
             total_height = sum(image.height for image in thumbs)

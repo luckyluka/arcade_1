@@ -77,13 +77,13 @@ def pack_stages(stage_paths: list[str | Path], out_dir: str | Path) -> dict:
             aset.extend(b"\0" * (descriptor_offset - len(aset)))
             descriptor_offset = len(aset)
             stride = layer.width if format_id == 1 else layer.width * 4
-            flags = 3 if layer.kind == "loop" else 0
+            flags = 1 if layer.kind == "loop" else 0
             descriptor = bytearray(32)
             descriptor[0] = format_id
             descriptor[1] = flags
             struct.pack_into("<H", descriptor, 2, layer.width)
             struct.pack_into("<H", descriptor, 4, layer.height)
-            struct.pack_into("<H", descriptor, 6, layer.palette_bank)
+            struct.pack_into("<H", descriptor, 6, layer.palette_bank if format_id == 1 else 0)
             struct.pack_into("<I", descriptor, 8, ASSET_BASE + data_offset)
             struct.pack_into("<I", descriptor, 12, stride)
             aset.extend(descriptor)
@@ -98,16 +98,24 @@ def pack_stages(stage_paths: list[str | Path], out_dir: str | Path) -> dict:
             header_lines.extend([
                 f"#define {symbol}_DESC_OFFSET 0x{descriptor_offset:08X}u",
                 f"#define {symbol}_DESC (0x{ASSET_BASE:08X}u + {symbol}_DESC_OFFSET)",
-                f"#define {symbol}_PAL_OFFSET 0x{palette_offset:08X}u" if palette_offset is not None
-                else f"#define {symbol}_PAL_OFFSET 0u",
+            ])
+            if palette_offset is not None:
+                header_lines.extend([
+                    f"#define {symbol}_PAL_OFFSET 0x{palette_offset:08X}u",
+                    f"#define {symbol}_PAL_ADDR (0x{ASSET_BASE:08X}u + {symbol}_PAL_OFFSET)",
+                ])
+            header_lines.extend([
                 f"#define {symbol}_DATA_OFFSET 0x{data_offset:08X}u",
                 f"#define {symbol}_DATA (0x{ASSET_BASE:08X}u + {symbol}_DATA_OFFSET)",
                 f"#define {symbol}_WIDTH {layer.width}",
                 f"#define {symbol}_HEIGHT {layer.height}",
                 f"#define {symbol}_FORMAT {format_id}",
-                f"#define {symbol}_PAL_BANK {layer.palette_bank}",
+            ])
+            if format_id == 1:
+                header_lines.append(f"#define {symbol}_PAL_BANK {layer.palette_bank}")
+            header_lines.extend([
                 f"#define {symbol}_X_OFFSET {layer.x_offset}",
-                f"#define {symbol}_SPEED {layer.speed:.6f}f",
+                f"#define {symbol}_SPEED_FX {int(round(layer.speed * 65536))}u",
                 f"#define {symbol}_ALPHA {layer.alpha if layer.alpha is not None else 255}",
                 f"#define {symbol}_OVERLAY {'1' if layer.overlay else '0'}",
                 f"#define {symbol}_START_YOFF {start_yoff}",

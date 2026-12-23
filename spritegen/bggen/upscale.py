@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import json
 import time
 from pathlib import Path
@@ -15,20 +16,17 @@ def tile_positions(layer: Layer) -> list[tuple[int, int, int, int]]:
     stride_x = 448 if layer.width > 512 else tile_w
     stride_y = 384
     positions: list[tuple[int, int, int, int]] = []
-
     xs = list(range(0, max(1, layer.width - tile_w + 1), stride_x))
     if xs[-1] + tile_w < layer.width:
         xs.append(layer.width - tile_w)
     if xs[0] != 0:
         xs.insert(0, 0)
-
     height = layer.height
     ys = list(range(0, max(1, height - tile_h + 1), stride_y))
     if ys[-1] + tile_h < height:
         ys.append(height - tile_h)
     if ys[0] != 0:
         ys.insert(0, 0)
-
     for y in ys:
         for x in xs:
             positions.append((x, y, tile_w, tile_h))
@@ -36,10 +34,7 @@ def tile_positions(layer: Layer) -> list[tuple[int, int, int, int]]:
 
 
 def region_prompt(stage: Stage, layer: Layer, center_x: int, center_y: int) -> str:
-    if layer.kind == "loop":
-        fraction = center_y / max(1, layer.height)
-    else:
-        fraction = center_y / max(1, layer.height)
+    fraction = 1.0 - center_y / max(1, layer.height)
     cursor = 0.0
     for region in layer.regions:
         cursor += region.len
@@ -61,14 +56,6 @@ def padded_loop_base(full: Image.Image, overlap: int = 128) -> tuple[Image.Image
 
 def _wrap_upscale(image: Image.Image, out_width: int, out_height: int,
                   master_scale: int) -> Image.Image:
-    """Bicubic upscale with circular (wrap) padding so top and bottom rows match.
-
-    The input image is padded vertically with wrapped copies of its own top/bottom
-    rows, resized to the output size scaled by the pad ratio, then cropped back to
-    the output height so the unpadded content maps exactly onto [0, out_height).
-    The bicubic border taps therefore read wrapped neighbours, which makes the
-    cropped top and bottom rows continuous for loop layers.
-    """
     in_w, in_h = image.size
     pad = max(1, round(128 / max(1, master_scale)))
     padded, _ = padded_loop_base(image, overlap=pad)
@@ -77,6 +64,12 @@ def _wrap_upscale(image: Image.Image, out_width: int, out_height: int,
     upscaled = padded.resize((out_width, target_h), Image.Resampling.BICUBIC)
     start = max(0, int(round(pad * scale_y)))
     return upscaled.crop((0, start, out_width, start + out_height))
+
+
+def _scale_image(image: Image.Image, layer: Layer) -> Image.Image:
+    if layer.kind == "loop":
+        return _wrap_upscale(image, layer.width, layer.height, layer.master_scale)
+    return image.resize((layer.width, layer.height), Image.Resampling.BICUBIC)
 
 
 def upscale_dry(stage: Stage, root: Path, layer_names: set[str] | None = None) -> list[Path]:
@@ -91,25 +84,30 @@ def upscale_dry(stage: Stage, root: Path, layer_names: set[str] | None = None) -
             raise FileNotFoundError(f"missing master: {master_path}")
 
         master = Image.open(master_path).convert("RGB")
-        if layer.kind == "loop":
-            full = _wrap_upscale(master, layer.width, layer.height, layer.master_scale)
-        else:
-            full = master.resize((layer.width, layer.height), Image.Resampling.BICUBIC)
-        full_path = layer_dir / "full.png"
-        full.save(full_path)
-        outputs.append(full_path)
+        base = _scale_image(master, layer)
+        base_path = layer_dir / "base.png"
+        base.save(base_path)
+        outputs.append(base_path)
 
         mask_path = layer_dir / "mask.png"
         if mask_path.exists():
             mask = Image.open(mask_path).convert("L")
-            if layer.kind == "loop":
-                mask_full = _wrap_upscale(mask, layer.width, layer.height, layer.master_scale)
-            else:
-                mask_full = mask.resize((layer.width, layer.height), Image.Resampling.BICUBIC)
+            mask_full = _scale_image(mask, layer)
             mask_full_path = layer_dir / "full_mask.png"
             mask_full.save(mask_full_path)
             outputs.append(mask_full_path)
     return outputs
+
+
+def _params_hash(strength, steps, guidance, seed, model_id, layer, base_size):
+    payload = {
+        "strength": strength, "steps": steps, "guidance": guidance,
+        "seed": seed, "model_id": model_id,
+        "width": layer.width, "height": layer.height,
+        "kind": layer.kind, "master_scale": layer.master_scale,
+        "base_size": base_size,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16]
 
 
 def upscale_gpu(
@@ -138,14 +136,25 @@ def upscale_gpu(
             if not master_path.exists():
                 raise FileNotFoundError(f"missing master: {master_path}")
             master = Image.open(master_path).convert("RGB")
-            full = master.resize((layer.width, layer.height), Image.Resampling.BICUBIC)
-            full_path = layer_dir / "full.png"
+            base = _scale_image(master, layer)
+            base_path = layer_dir / "base.png"
+            base.save(base_path)
+            outputs.append(base_path)
 
-            padded, offset = padded_loop_base(full) if layer.kind == "loop" else (full, 0)
+            mask_path = layer_dir / "mask.png"
+            if mask_path.exists():
+                mask = Image.open(mask_path).convert("L")
+                mask_full = _scale_image(mask, layer)
+                mask_full_path = layer_dir / "full_mask.png"
+                mask_full.save(mask_full_path)
+                outputs.append(mask_full_path)
+
+            padded, offset = padded_loop_base(base) if layer.kind == "loop" else (base, 0)
             padded_height = padded.height
             tile_dir = layer_dir / "tiles"
             tile_dir.mkdir(parents=True, exist_ok=True)
             manifest_path = tile_dir / "manifest.json"
+            params_hash = _params_hash(strength, steps, guidance, stage.seed, model_id, layer, base.size)
             tile_manifest = {
                 "stage": stage.name,
                 "layer": layer.name,
@@ -154,8 +163,22 @@ def upscale_gpu(
                 "guidance": guidance,
                 "seed": stage.seed,
                 "loop_offset": offset,
+                "params_hash": params_hash,
                 "tiles": [],
             }
+
+            existing_manifest = None
+            if resume and manifest_path.exists():
+                try:
+                    existing_manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                except (json.JSONDecodeError, OSError):
+                    existing_manifest = None
+            existing_tiles = {}
+            existing_hash = None
+            if existing_manifest is not None:
+                existing_hash = existing_manifest.get("params_hash")
+                for item in existing_manifest.get("tiles", []):
+                    existing_tiles[int(item["index"])] = item
 
             if strength > 0.0:
                 import torch
@@ -164,6 +187,7 @@ def upscale_gpu(
                 pipeline = StableDiffusionImg2ImgPipeline.from_pretrained(
                     model_id,
                     torch_dtype=torch.float16,
+                    variant="fp16",
                     local_files_only=True,
                     safety_checker=None,
                     requires_safety_checker=False,
@@ -175,30 +199,36 @@ def upscale_gpu(
                         local_files_only=True,
                     )
                 except Exception as exc:
-                    print(f"LCM-LoRA unavailable, continuing without it: {exc}")
+                    raise RuntimeError(f"LCM-LoRA load failed: {exc}") from exc
+                lora_path = Path("loras/pixelart.safetensors")
+                if lora_path.exists():
+                    try:
+                        pipeline.load_lora_weights(
+                            str(lora_path.parent), weight_name=lora_path.name,
+                            adapter_name="style",
+                        )
+                        pipeline.set_adapters(["lcm", "style"], [1.0, 0.8])
+                    except Exception as exc:
+                        raise RuntimeError(f"style LoRA load failed: {exc}") from exc
+                else:
+                    pipeline.set_adapters(["lcm"], [1.0])
                 pipeline.enable_attention_slicing()
                 pipeline.enable_vae_tiling()
                 pipeline = pipeline.to("cuda")
 
             tile_positions_for_padded = tile_positions(
-                type("LoopLayer", (), {
-                    "width": padded.width,
-                    "height": padded_height,
-                })()
+                type("LoopLayer", (), {"width": padded.width, "height": padded_height})()
             )
             tile_index = 0
             for x, y, tile_w, tile_h in tile_positions_for_padded:
                 crop = padded.crop((x, y, x + tile_w, y + tile_h)).convert("RGB")
                 tile_name = f"tile_{tile_index:04d}_{y:04d}_{x:04d}.png"
                 tile_path = tile_dir / tile_name
-                if resume and tile_path.exists():
+                skip = False
+                if resume and tile_path.exists() and existing_hash == params_hash and tile_index in existing_tiles:
                     tile_manifest["tiles"].append({
-                        "index": tile_index,
-                        "x": x,
-                        "y": y,
-                        "width": tile_w,
-                        "height": tile_h,
-                        "file": tile_name,
+                        "index": tile_index, "x": x, "y": y,
+                        "width": tile_w, "height": tile_h, "file": tile_name,
                     })
                     tile_index += 1
                     continue
@@ -234,11 +264,8 @@ def upscale_gpu(
                     f"at {x},{y} {elapsed:.3f}s"
                 )
                 tile_manifest["tiles"].append({
-                    "index": tile_index,
-                    "x": x,
-                    "y": y,
-                    "width": tile_w,
-                    "height": tile_h,
+                    "index": tile_index, "x": x, "y": y,
+                    "width": tile_w, "height": tile_h,
                     "file": tile_name,
                     "seed": stage.seed + tile_index,
                 })
@@ -249,8 +276,7 @@ def upscale_gpu(
                 encoding="utf-8",
             )
 
-            # For the dry/strength-zero path, assemble a deterministic full
-            # image from the padded/resumable tile files.
+            # Assemble pasted tile canvas (raw paste, no LAB match).
             canvas = Image.new("RGB", padded.size)
             for item in tile_manifest["tiles"]:
                 canvas.paste(
@@ -259,8 +285,9 @@ def upscale_gpu(
                 )
             if layer.kind == "loop":
                 canvas = canvas.crop((0, offset, layer.width, offset + layer.height))
-            canvas.save(full_path)
-            outputs.append(full_path)
+            pasted_path = layer_dir / "pasted.png"
+            canvas.save(pasted_path)
+            outputs.append(pasted_path)
 
             if pipeline is not None:
                 del pipeline
@@ -286,7 +313,16 @@ def main(argv: list[str] | None = None) -> int:
     stage = load_stage(args.stage)
     names = {args.layer} if args.layer else None
     root = Path(args.stage).resolve().parent.parent
-    if not args.dry:
-        raise SystemExit("only --dry is implemented in M2")
-    upscale_dry(stage, root, names)
+    if args.dry:
+        upscale_dry(stage, root, names)
+    else:
+        upscale_gpu(
+            stage,
+            root,
+            names,
+            resume=args.resume,
+            strength=0.40,
+            steps=5,
+            guidance=1.5,
+        )
     return 0

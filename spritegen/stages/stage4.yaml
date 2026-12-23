@@ -3,7 +3,7 @@ title: Green Valley
 seed: 4004
 style: "painted, soft clean shapes, top-down aerial view, game background, green valley with river, no text"
 negative: "text, ui, characters, photo, frame, border, noise, horizon, perspective, sun"
-palette: ["#1a2a1a", "#3a5a3a", "#6a8a6a", "#a0c0a0", "#1a2a3a", "#3a5a7a"]
+palette: ["#1a2a1a", "#3a5a3a", "#6a8a6a", "#a0c0a0", "#1a2a3a", "#3a5a7a", "#5a9ac0"]
 
 layers:
   - name: ground
@@ -13,20 +13,24 @@ layers:
     format: indexed8
     palette_bank: 15
     speed: 1.0
+    x_offset: -320
     master_scale: 2
     alpha: 255
     overlay: false
+    quantize: { colors: 255, dither: fs }
     regions:
       - len: 0.30
         kind: clouds
         density: 0.40
-        colors: [3, 2]
+        colors: [3, 5]
         coverage_alpha: false
       - len: 0.70
         kind: valley
         density: 0.50
         colors: [1, 3]
-
+    prompts:
+      clouds: "cloud bank seen from above, soft white wisps"
+      valley: "green valley with river and forest seen from above"
   - name: mid
     kind: loop
     width: 960
