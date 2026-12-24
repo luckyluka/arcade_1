@@ -46,17 +46,17 @@ KEY = (255, 0, 255)                             # colors[0]: never drawn
 # tank 052 the heavy multi-engine hull, ace 018 the green/gold rival
 # (42x40, the player's exact size).
 SPRITES = [
-    ("player", "spritegen/out/ships/cutouts/ship_010.png", 1, 40, "ship"),
-    ("foe_a",  "spritegen/out/ships/cutouts/ship_003.png", 1, 36, "ship"),
-    ("foe_b",  "spritegen/out/ships/cutouts/ship_016.png", 1, 36, "ship"),
-    ("sentry", "spritegen/out/ships/cutouts/ship_060.png", 1, 36, "ship"),
-    ("dart",   "spritegen/out/ships/cutouts/ship_045.png", 1, 28, "ship"),
-    ("tank",   "spritegen/out/ships/cutouts/ship_052.png", 1, 48, "ship"),
-    ("ace",    "spritegen/out/ships/cutouts/ship_018.png", 1, 40, "ship"),
-    ("bolt",   "spritegen/out/fx/projectiles/bolt_cyan_strip.png", 4, 20, "bolt"),
-    ("needle", "spritegen/out/fx/projectiles/needle_red_strip.png", 4, 20, "needle"),
-    ("boom_s", "spritegen/out/fx/explosion/boom_small_strip.png", 12, 32, None),
-    ("boom_b", "spritegen/out/fx/explosion/boom_big_strip.png", 12, 64, None),
+    ("player", "spritegen/out/ships/cutouts/ship_010.png", 1, 24, "ship"),
+    ("foe_a",  "spritegen/out/ships/cutouts/ship_003.png", 1, 20, "ship"),
+    ("foe_b",  "spritegen/out/ships/cutouts/ship_016.png", 1, 20, "ship"),
+    ("sentry", "spritegen/out/ships/cutouts/ship_060.png", 1, 20, "ship"),
+    ("dart",   "spritegen/out/ships/cutouts/ship_045.png", 1, 12, "ship"),
+    ("tank",   "spritegen/out/ships/cutouts/ship_052.png", 1, 32, "ship"),
+    ("ace",    "spritegen/out/ships/cutouts/ship_018.png", 1, 28, "ship"),
+    ("bolt",   "spritegen/out/fx/projectiles/bolt_cyan_strip.png", 4, 6, "bolt"),
+    ("needle", "spritegen/out/fx/projectiles/needle_red_strip.png", 4, 6, "needle"),
+    ("boom_s", "spritegen/out/fx/explosion/boom_small_strip.png", 12, 20, None),
+    ("boom_b", "spritegen/out/fx/explosion/boom_big_strip.png", 12, 40, None),
     # the three pickups (card 11.2): the orb strips' colours are the
     # labels -- P green, S cyan, B orange -- at 16x16
     ("orb_p",  "spritegen/out/fx/projectiles/orb_green_strip.png", 4, 16, "bolt"),
@@ -339,6 +339,10 @@ def main():
     for _bank, names in SHARED_BANKS.items():
         shared_names.update(names)
 
+    # Enemy aircraft that spawn from the top and dive toward the player:
+    # flip vertically so their noses point downward (toward the player).
+    FLIP_VERTICAL = {"foe_a", "foe_b", "sentry", "dart", "tank", "ace", "boss"}
+
     # --- Pass 1: load, key, trim, scale, save strips; collect frames -----
     all_frames = {}   # name -> list of PIL frames
     sprite_kind = {}  # name -> kind
@@ -354,6 +358,8 @@ def main():
             keyer = key_ship if is_ship else \
                     key_fx if kind == "gpart" else key_fx
             frames = [keyer(f) for f in frames]
+            if name in FLIP_VERTICAL:
+                frames = [f.transpose(Image.FLIP_TOP_BOTTOM) for f in frames]
         frames = scale(trim(frames), target_h)
         if is_ship:
             frames = [add_outline(f) for f in frames]

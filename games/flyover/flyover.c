@@ -287,10 +287,16 @@ static int snd_timer, snd_len, snd_f0, snd_f1;
 static unsigned c_hud, c_score, c_lives, c_panel, c_edge, c_title, c_sub;
 static unsigned c_warn;        /* the pre-shot tell's red bar            */
 static unsigned c_hp;          /* the hull bar's filled segments         */
-static unsigned c_go[7];       /* ground objects: dark, steel, wall, roof,
+static unsigned c_go[8];       /* ground objects: dark, steel, wall, roof,
                                 * rubble, windows, concrete (runway/bridge) */
 static unsigned c_shield;      /* the ring round a buffered hull         */
 static unsigned ground_col[8];
+static unsigned ground_pal[256];   /* bank 6: gfield/tree + seam entry 16   */
+#define GROUND_BATCH_MAX 4096
+static unsigned char ground_batch[GROUND_BATCH_MAX * 16]; /* SPRITE8_BATCH table */
+static int ground_batch_n;
+static unsigned char ground_seam_v[2 * 48];   /* 2 x max band_h, index 16 */
+static unsigned char ground_seam_h[2 * 384];  /* max 2*field_w x 2, index 16 */
 
 /* t = frames alive (the dart's strafe rhythm, the sentry's shift timer);
  * hold = the sentry's hover line, y. Both set for every kind so spawn
@@ -716,6 +722,10 @@ static void apply_biome(int b)
     band_h    = band_tab[b];
     field_w   = field_tab[b];
     tree_step = tree_tab[b];
+    ground_pal[16] = ((unsigned)ground_tab[b][5][0] << 16) |
+                     ((unsigned)ground_tab[b][5][1] << 8) |
+                     (unsigned)ground_tab[b][5][2];
+    gfx_pal_upload(6 * 256 + 16, &ground_pal[16], 1);
 }
 
 static void init_world(void)
@@ -750,7 +760,22 @@ static void init_world(void)
     gfx_pal_upload(3 * 256, bolt_cyan_pal_main, 256);     /* bank 3: was bolt/needle 4-bpp */
     gfx_pal_upload(4 * 256, ship8_013_pal_main, 256);     /* bank 4: ship8_013 enemy */
     gfx_pal_upload(5 * 256, boom_combined_pal_main, 256);   /* bank 5: boom_s+boom_b (shared) */
-    gfx_pal_upload(6 * 256, ground8_pal_main, 256);         /* bank 6: gfield+tree 8bpp */
+    /* bank 6: gfield+tree 8bpp. The generated ground8_pal_main was built
+     * from the ship8_015 blue palette; the gfield/tree indices are the
+     * original 4-bpp gfield palette (bank_12_palette), so upload that
+     * over the first 16 entries and reserve entry 16 for the seam colour. */
+    for (i = 0; i < 256; i++)
+        ground_pal[i] = 0u;
+    for (i = 0; i < 16; i++)
+        ground_pal[i] = bank_12_palette[i];
+    ground_pal[16] = ((unsigned)ground_tab[0][5][0] << 16) |
+                     ((unsigned)ground_tab[0][5][1] << 8) |
+                     (unsigned)ground_tab[0][5][2];
+    gfx_pal_upload(6 * 256, ground_pal, 256);               /* bank 6: gfield+tree 8bpp */
+    for (i = 0; i < 2 * 48; i++)
+        ground_seam_v[i] = 16u;
+    for (i = 0; i < 2 * 384; i++)
+        ground_seam_h[i] = 16u;
     gfx_pal_upload(7 * 256, ship8_009_pal_main, 256);     /* bank 7: ship8_009 enemy */
     gfx_pal_upload(8 * 256, ship8_010_pal_main, 256);     /* bank 8: ship8_010 enemy */
     gfx_pal_upload(9 * 256, ship8_011_pal_main, 256);     /* bank 9: ship8_011 enemy */
@@ -778,6 +803,8 @@ static void init_world(void)
     c_go[4]  = arcade1_rgb(0x3A, 0x33, 0x2D);   /* rubble             */
     c_go[5]  = arcade1_rgb(0x20, 0x28, 0x38);   /* windows            */
     c_go[6]  = arcade1_rgb(0x9A, 0x9E, 0xA6);   /* concrete: runway / bridge spans */
+c_go[7]  = arcade1_rgb(0x18, 0x1C, 0x24);   /* shadow / grounding pad */
+
     /* the shield ring: brighter than the lives cyan, one step the HUD
      * never uses, so it reads as a bubble, not as a number */
     c_shield = arcade1_rgb(0x8C, 0xF0, 0xFF);
@@ -1136,7 +1163,7 @@ static void spawn_foe(int s, int k, int x, int y, int unit_idx)
     f->ay = 0;                                    /* fall remainder */
     f->path = PATH_NONE;
     f->unit_idx = unit_idx;
-    f->fire = 40 + unit_idx * 12;                 /* deterministic first shot */
+    f->fire = 28 + unit_idx * 10;                 /* deterministic first shot */
     f->hold = HUD_H + 14 + (unit_idx & 3) * 16;   /* sentry hover line   */
     switch (k) {
     case FOE_BOSS:                       /* overrides the defaults above */
@@ -1472,9 +1499,14 @@ static void gstructs_draw(void)
             struct gpart *pt = &gs->parts[p];
             if (pt->st != 1)
                 continue;
+            /* grounding: dark shadow pad under each structure part */
+            if (pt->role != GP_RUNWAY)
+                arcade1_rect(pt->x - 2, pt->y + pt->h, pt->w + 4, 3, c_go[7]);
             switch (pt->role) {
             case GP_RUNWAY: {
                 int dx;
+                /* apron: darker concrete pad under the runway */
+                arcade1_rect(pt->x - 4, pt->y + pt->h, pt->w + 8, 4, c_go[7]);
                 arcade1_rect(pt->x, pt->y, pt->w, pt->h, c_go[6]);         /* concrete fill */
                 arcade1_rect(pt->x, pt->y, pt->w, 1, c_go[0]);              /* top edge */
                 arcade1_rect(pt->x, pt->y + pt->h - 1, pt->w, 1, c_go[0]);  /* bottom edge */
@@ -1608,13 +1640,17 @@ static void spawn_drop_at(int kind, int x, int y)
 
 static void piece_wall(int gap_x, int gap_w)
 {
-    int x, u = 0;
+    int x, u = 0, row = 0;
     if (gap_w <= 0)
         gap_w = 72;
     for (x = 40; x <= SCREEN_W - 108; x += 96) {
         if (x + 68 > gap_x && x < gap_x + gap_w)
             continue;
-        spawn_foe_at(FOE_DIVER, x, HUD_H - 72, PATH_NONE, 0, u++);
+        /* staggered rows: top/mid/bottom so the wall reads as a
+           formation, not a stamped horizontal line */
+        int y = HUD_H - 72 - (row % 3) * 14;
+        spawn_foe_at(FOE_DIVER, x, y, PATH_NONE, 0, u++);
+        row++;
     }
 }
 
@@ -1622,8 +1658,12 @@ static void piece_rain(int start_x, int end_x)
 {
     int i, n = 6;
     for (i = 0; i < n; i++) {
-        int x = start_x + ((end_x - start_x) * i) / (n - 1);
-        spawn_foe_at(FOE_DIVER, x, HUD_H - 64 - i * 56, PATH_NONE, 0, i);
+        /* non-linear spacing: tighter in the middle, wider at edges (integer) */
+        int t = (i * 1000) / (n - 1);
+        int curved = (t * t * (3000 - 2 * t)) / 1000000;
+        int x = start_x + ((end_x - start_x) * curved) / 1000;
+        int y = HUD_H - 48 - i * 48 - (i & 1) * 16;
+        spawn_foe_at(FOE_DIVER, x, y, PATH_NONE, 0, i);
     }
 }
 
@@ -1633,7 +1673,7 @@ static void piece_pincer(int y_off, int pairs)
     if (pairs <= 0)
         pairs = 2;
     for (i = 0; i < pairs; i++) {
-        int y = HUD_H + y_off + i * 52;
+        int y = HUD_H + y_off + i * 52 + (i & 1) * 12;
         spawn_foe_at(FOE_WEAVER, 8, y, PATH_SWEEP_R, 2, i);
         spawn_foe_at(FOE_WEAVER, SCREEN_W - 88, y, PATH_SWEEP_L, -2, i);
     }
@@ -1670,7 +1710,8 @@ static void piece_curtain(int cx, int tanks)
         int x = cx + (i - tanks / 2) * 168;
         if (x < 48) x = 48;
         if (x > SCREEN_W - 128) x = SCREEN_W - 128;
-        spawn_foe_at(FOE_TANK, x, HUD_H - 96, PATH_NONE, 0, i);
+        int y = HUD_H - 96 - (i & 1) * 24;
+        spawn_foe_at(FOE_TANK, x, y, PATH_NONE, 0, i);
     }
 }
 
@@ -2745,6 +2786,37 @@ static const unsigned char *const gfield8_frames[8] = {
     gfield8_4, gfield8_5, gfield8_6, gfield8_7,
 };
 
+/* Add one 16-byte SPRITE8_BATCH instance to the ground table (bank 6,
+ * opaque, no flips). The table lives in guest RAM: the batch command reads
+ * it from there at PRESENT. */
+static void ground_batch_add(int x, int y, const void *img,
+                             unsigned w, unsigned h, unsigned bank)
+{
+    unsigned char *b;
+    unsigned ux = (unsigned)x, uy = (unsigned)y;
+    unsigned ua = (unsigned)img;
+    if (ground_batch_n >= GROUND_BATCH_MAX)
+        return;
+    b = &ground_batch[ground_batch_n * 16];
+    ground_batch_n++;
+    b[0]  = (unsigned char)(ux & 0xFFu);
+    b[1]  = (unsigned char)((ux >> 8) & 0xFFu);
+    b[2]  = (unsigned char)(uy & 0xFFu);
+    b[3]  = (unsigned char)((uy >> 8) & 0xFFu);
+    b[4]  = (unsigned char)(ua & 0xFFu);
+    b[5]  = (unsigned char)((ua >> 8) & 0xFFu);
+    b[6]  = (unsigned char)((ua >> 16) & 0xFFu);
+    b[7]  = (unsigned char)((ua >> 24) & 0xFFu);
+    b[8]  = (unsigned char)(w & 0xFFu);
+    b[9]  = (unsigned char)(h & 0xFFu);
+    b[10] = (unsigned char)(bank & 0x0Fu);
+    b[11] = 0u;
+    b[12] = 255u;
+    b[13] = 0u;
+    b[14] = 0u;
+    b[15] = 0u;
+}
+
 static void draw_ground(void)
 {
     /* Row r sits at screen y = r*band_h + scroll, so the ground moves DOWN
@@ -2754,42 +2826,50 @@ static void draw_ground(void)
      * covered by a rect, so no arcade1_clear (a whole screen of wasted
      * pixel writes). */
     int i, q = scroll / band_h, m = scroll % band_h;
+    ground_batch_n = 0;
     /* horizon band: a dark stripe at the sky/ground boundary gives depth */
     arcade1_rect(0, HUD_H, SCREEN_W, 4, ground_col[0]);
+    /* horizon glow: a bright 2px band just below the horizon for depth */
+    arcade1_rect(0, HUD_H + 4, SCREEN_W, 2, ground_col[6]);
     for (i = -1; i * band_h + m < SCREEN_H; i++) {
         int y = i * band_h + m;
         unsigned row = (unsigned)(q - i);
         unsigned br = row >> 1;                 /* the patch row */
+        /* depth: foreground (larger i) is brighter */
+        int depth = i + 1;
+        if (depth < 0) depth = 0;
+        if (depth > 6) depth = 6;
         if (!field_w || gdetail == 0) {         /* high / strat: smooth slabs */
-            /* sky gradient: four vertical slabs of slightly different
-             * shades, all from the section's palette, so the sky reads
-             * as atmosphere not a flat panel */
             int s;
-            for (s = 0; s < 4; s++)
+            for (s = 0; s < 4; s++) {
+                unsigned ci = (hash(row * 7u + (unsigned)s) + 2u + (unsigned)depth) & 7u;
                 arcade1_rect(SCREEN_W * s / 4, y, SCREEN_W / 4, band_h,
-                             ground_col[(hash(row * 7u + (unsigned)s) + 2u) & 7u]);
+                             ground_col[ci]);
+            }
             continue;
         }
         {
             int off = (int)(hash(br * 3u + 1u) % (unsigned)field_w);
             int k, x = -off;
             for (k = 0; x < SCREEN_W; k++, x += field_w) {
-                unsigned c = hash(br * 131u + (unsigned)k) & 7u;
+                unsigned c = (hash(br * 131u + (unsigned)k) + (unsigned)depth) & 7u;
                 if (c == 5u)                    /* 5 is the seam colour */
                     c = 4u;
-                /* stamp full-precision gfield sprites across the patch
-                 * instead of a flat RGB565 rect */
                 int tx, ty;
                 for (ty = 0; ty < band_h; ty += GFIELD_0_H)
                     for (tx = 0; tx < field_w; tx += GFIELD_0_W)
-                        gfx_sprite8(x + tx, y + ty, gfield8_frames[c],
-                                      GFIELD_0_W, GFIELD_0_H, 6u, 0u);
-                arcade1_rect(x, y, 2, band_h, ground_col[5]);   /* left seam */
+                        ground_batch_add(x + tx, y + ty, gfield8_frames[c],
+                                         GFIELD_0_W, GFIELD_0_H, 6u);
+                ground_batch_add(x, y, ground_seam_v, 2u,
+                                 (unsigned)band_h, 6u);
                 if (row & 1u)                                   /* patch top */
-                    arcade1_rect(x, y, field_w * 2, 2, ground_col[5]);
+                    ground_batch_add(x, y, ground_seam_h,
+                                     (unsigned)(field_w * 2), 2u, 6u);
             }
         }
     }
+    if (ground_batch_n > 0)
+        gfx_sprite8_batch(ground_batch, ground_batch_n, 16);
 }
 
 /* A tree where the band row's hash lands on one: the canopy is ground
@@ -2812,6 +2892,78 @@ static void draw_trees(void)
             continue;
         x = hash(row * 7u + 3u) % (unsigned)(SCREEN_W - TREE_W + 1);
         gfx_sprite8((int)x, y, tree8, TREE_W, TREE_H, 6u, 0u);
+    }
+}
+
+/* Environmental density motifs: sparse, deterministic, biome-specific
+ * small decorative elements that give the battlefield a sense of place.
+ * All positions derived from scroll + row hash; no RNG, no new assets. */
+static void draw_decorations(void)
+{
+    int i, q = scroll / band_h, m = scroll % band_h;
+    if (biome == 1) {
+        for (i = -1; i * band_h + m < SCREEN_H; i++) {
+            unsigned row = (unsigned)(q - i);
+            int y = i * band_h + m;
+            unsigned scene = hash(row * 97u) % 5u;
+            if (scene == 0) {
+                int rx = 60 + (int)(hash(row * 101u) % 80u);
+                arcade1_rect(rx, y + band_h - 6, 200, 6, c_go[6]);
+                arcade1_rect(rx + 10, y + band_h - 14, 14, 8, c_go[2]);
+                arcade1_rect(rx + 170, y + band_h - 14, 14, 8, c_go[2]);
+                arcade1_rect(rx + 30, y + band_h - 16, 6, 4, c_go[3]);
+                arcade1_rect(rx + 150, y + band_h - 16, 6, 4, c_go[3]);
+            } else if (scene == 1) {
+                int bx = 40 + (int)(hash(row * 103u) % 120u);
+                arcade1_rect(bx, y + band_h - 12, 18, 12, c_go[2]);
+                arcade1_rect(bx + 2, y + band_h - 18, 14, 6, c_go[3]);
+                arcade1_rect(bx + 28, y + band_h - 10, 14, 10, c_go[2]);
+                arcade1_rect(bx - 4, y + band_h - 4, 60, 1, c_go[7]);
+            } else if (scene == 2) {
+                int tx = (int)(hash(row * 107u) % (unsigned)(SCREEN_W - 60)) + 8;
+                gfx_sprite8(tx, y + band_h - TREE_H, tree8, TREE_W, TREE_H, 6u, 0u);
+                gfx_sprite8(tx + 16, y + band_h - TREE_H + 2, tree8, TREE_W, TREE_H, 6u, 0u);
+                gfx_sprite8(tx + 8, y + band_h - TREE_H - 6, tree8, TREE_W, TREE_H, 6u, 0u);
+            } else if (scene == 3) {
+                int rx = (int)(hash(row * 109u) % (unsigned)(SCREEN_W - 40)) + 10;
+                arcade1_rect(rx, y, 3, band_h, c_go[6]);
+                arcade1_rect(rx + 20, y + band_h/2, 40, 2, c_go[5]);
+            }
+        }
+    }
+    if (biome == 2) {
+        for (i = -1; i * band_h + m < SCREEN_H; i++) {
+            unsigned row = (unsigned)(q - i);
+            int y = i * band_h + m;
+            if (hash(row * 113u) % 2u == 0) {
+                int tx = (int)(hash(row * 117u) % (unsigned)(SCREEN_W - 60)) + 4;
+                gfx_sprite8(tx, y + band_h - TREE_H, tree8, TREE_W, TREE_H, 6u, 0u);
+                gfx_sprite8(tx + 14, y + band_h - TREE_H + 2, tree8, TREE_W, TREE_H, 6u, 0u);
+                gfx_sprite8(tx + 6, y + band_h - TREE_H - 8, tree8, TREE_W, TREE_H, 6u, 0u);
+                gfx_sprite8(tx + 22, y + band_h - TREE_H + 4, tree8, TREE_W, TREE_H, 6u, 0u);
+            } else {
+                int cx = (int)(hash(row * 127u) % (unsigned)(SCREEN_W - 40)) + 8;
+                arcade1_rect(cx, y + band_h/3, 30, 10, ground_col[6]);
+            }
+        }
+    }
+    if (biome == 0 || biome == 3) {
+        for (i = -1; i * band_h + m < SCREEN_H; i++) {
+            unsigned row = (unsigned)(q - i);
+            int y = i * band_h + m;
+            if (hash(row * 131u) % 3u == 0) {
+                int x = (int)(hash(row * 137u) % (unsigned)(SCREEN_W / 2));
+                int w = 60 + (int)(hash(row * 139u) % 80u);
+                arcade1_rect(x, y + band_h / 2, w, 2, ground_col[4]);
+                arcade1_rect(x + 10, y + band_h / 2 + 6, w - 20, 1, ground_col[3]);
+            }
+            if (hash(row * 149u) % 5u == 0) {
+                int x = (int)(hash(row * 151u) % (unsigned)(SCREEN_W - 30)) + 8;
+                arcade1_rect(x, y + 4, 8, 6, ground_col[2]);
+                arcade1_rect(x + 10, y + 2, 6, 8, ground_col[2]);
+                arcade1_rect(x + 18, y + 6, 8, 4, ground_col[2]);
+            }
+        }
     }
 }
 
@@ -2978,6 +3130,7 @@ static void draw(void)
 
     draw_ground();
     draw_trees();
+    draw_decorations();
     draw_gobjs();
     gstructs_draw();
 
