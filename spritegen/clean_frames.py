@@ -1,7 +1,8 @@
-import sys, glob
+import glob
 from pathlib import Path
 from PIL import Image, ImageFilter
 import numpy as np
+from patharg import path_arg
 
 def frame(path, size, palette_img, key=(255, 0, 255)):
     im = Image.open(path).convert("RGB")
@@ -18,7 +19,7 @@ def frame(path, size, palette_img, key=(255, 0, 255)):
     return out
 
 if __name__ == "__main__":
-    d, size = sys.argv[1], int(sys.argv[2])
+    d, size = path_arg(1), int(path_arg(2))
     Path(d + "/sprites").mkdir(exist_ok=True)
     for f in sorted(glob.glob(d + "/raw_*.png")):
         frame(f, size, "palette.png").save(f"{d}/sprites/{Path(f).stem.replace('raw', 'spr')}.png")

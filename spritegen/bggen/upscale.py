@@ -7,6 +7,7 @@ from typing import Iterable
 
 from PIL import Image
 
+from . import sd
 from .config import Stage, Layer, load_stage
 
 
@@ -118,19 +119,23 @@ def upscale_gpu(
     strength: float = 0.40,
     steps: int = 5,
     guidance: float = 1.5,
-    model_id: str = "stable-diffusion-v1-5/stable-diffusion-v1-5",
+    model_id: str = sd.MODEL_ID,
 ) -> list[Path]:
     if not 0.0 <= strength <= 1.0:
         raise ValueError("strength must be between 0.0 and 1.0")
 
     outputs: list[Path] = []
     stage_dir = root / "work" / stage.name
+    targets = [
+        layer for layer in stage.layers
+        if not layer_names or layer.name in layer_names
+    ]
     pipeline = None
     try:
-        for layer in stage.layers:
-            if layer_names and layer.name not in layer_names:
-                continue
-
+        # One pipeline per run, not one per layer (M2c A).
+        if strength > 0.0 and targets:
+            pipeline = sd.load_pipeline(model_id=model_id)
+        for layer in targets:
             layer_dir = stage_dir / layer.name
             master_path = layer_dir / "master.png"
             if not master_path.exists():
@@ -179,42 +184,6 @@ def upscale_gpu(
                 existing_hash = existing_manifest.get("params_hash")
                 for item in existing_manifest.get("tiles", []):
                     existing_tiles[int(item["index"])] = item
-
-            if strength > 0.0:
-                import torch
-                from diffusers import LCMScheduler, StableDiffusionImg2ImgPipeline
-
-                pipeline = StableDiffusionImg2ImgPipeline.from_pretrained(
-                    model_id,
-                    torch_dtype=torch.float16,
-                    variant="fp16",
-                    local_files_only=True,
-                    safety_checker=None,
-                    requires_safety_checker=False,
-                )
-                pipeline.scheduler = LCMScheduler.from_config(pipeline.scheduler.config)
-                try:
-                    pipeline.load_lora_weights(
-                        "latent-consistency/lcm-lora-sdv1-5",
-                        local_files_only=True,
-                    )
-                except Exception as exc:
-                    raise RuntimeError(f"LCM-LoRA load failed: {exc}") from exc
-                lora_path = Path("loras/pixelart.safetensors")
-                if lora_path.exists():
-                    try:
-                        pipeline.load_lora_weights(
-                            str(lora_path.parent), weight_name=lora_path.name,
-                            adapter_name="style",
-                        )
-                        pipeline.set_adapters(["lcm", "style"], [1.0, 0.8])
-                    except Exception as exc:
-                        raise RuntimeError(f"style LoRA load failed: {exc}") from exc
-                else:
-                    pipeline.set_adapters(["lcm"], [1.0])
-                pipeline.enable_attention_slicing()
-                pipeline.enable_vae_tiling()
-                pipeline = pipeline.to("cuda")
 
             tile_positions_for_padded = tile_positions(
                 type("LoopLayer", (), {"width": padded.width, "height": padded_height})()
@@ -288,18 +257,10 @@ def upscale_gpu(
             pasted_path = layer_dir / "pasted.png"
             canvas.save(pasted_path)
             outputs.append(pasted_path)
-
-            if pipeline is not None:
-                del pipeline
-                pipeline = None
-                try:
-                    import torch
-                    torch.cuda.empty_cache()
-                except Exception:
-                    pass
     finally:
-        if pipeline is not None:
-            del pipeline
+        # Free the pipeline once per run (M2c A), whatever happened above.
+        pipeline = None
+        sd.free_pipeline()
     return outputs
 
 

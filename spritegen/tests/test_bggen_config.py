@@ -96,6 +96,29 @@ def test_loop_master_rows_zero_and_last_are_continuous():
     edge_jump = float(np.mean(np.abs(rgb[0].astype(np.int16) - rgb[-1].astype(np.int16))))
     interior = np.abs(rgb[1:].astype(np.int16) - rgb[:-1].astype(np.int16)).mean(axis=(1, 2))
     assert edge_jump <= 25.0
+    # The absolute limit alone hides regressions when the palette changes, so
+    # the wrap also has to be no worse than the layer's own row-to-row steps.
+    interior_max = float(interior.max())
+    assert edge_jump <= 1.5 * interior_max, (edge_jump, interior_max)
+
+
+def test_loop_master_mask_png_is_continuous_across_the_wrap(tmp_path):
+    """The coverage_alpha mask wraps with the RGB; a seam here is a flicker."""
+    stage = load_stage(STAGE1)
+    write_master(stage, tmp_path)
+
+    checked = 0
+    for layer in stage.layers:
+        path = tmp_path / "work" / stage.name / layer.name / "mask.png"
+        if not path.exists():
+            continue
+        mask = np.asarray(Image.open(path).convert("L"), dtype=np.int16)
+        edge_jump = float(np.abs(mask[0] - mask[-1]).mean())
+        interior_max = float(np.abs(mask[1:] - mask[:-1]).mean(axis=1).max())
+        assert edge_jump <= 25.0, (layer.name, edge_jump)
+        assert edge_jump <= 1.5 * interior_max, (layer.name, edge_jump, interior_max)
+        checked += 1
+    assert checked >= 2, "expected masks for the mid and front loop layers"
 
 
 def test_region_boundary_has_no_hard_line(tmp_path):

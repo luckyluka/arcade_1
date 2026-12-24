@@ -1,7 +1,8 @@
-import sys, glob, colorsys
+import glob, colorsys
 from pathlib import Path
 from PIL import Image
 import numpy as np
+from patharg import path_arg
 
 def defringe(im, grow=1):
     a = np.array(im.convert("RGBA")).astype(int)
@@ -37,7 +38,7 @@ def hueshift(im, deg):
     out = np.dstack([rgb, a[..., 3]])
     return Image.fromarray((out * 255).astype("uint8"), "RGBA")
 
-src = sys.argv[1]                                   # folder with cutouts/ship_*.png
+src = path_arg(1)                                 # folder with cutouts/ship_*.png
 Path(src + "/final").mkdir(exist_ok=True)
 for f in sorted(glob.glob(src + "/cutouts/ship_*.png")):
     im = defringe(Image.open(f))

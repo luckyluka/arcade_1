@@ -25,7 +25,9 @@ def srgb_to_lab(rgb: np.ndarray) -> np.ndarray:
                  xyz / (3.0 * delta ** 2) + (4.0 / 29.0))
     lab = np.empty_like(f)
     lab[..., 0] = 116.0 * f[..., 1] - 16.0
-    lab[..., 1] = 500.0 * (f[..., 0] - f[..., 2])
+    # a* = 500 (fx - fy). It used to read (fx - fz), which is not what
+    # lab_to_srgb inverts, so the round trip shifted every blended tile.
+    lab[..., 1] = 500.0 * (f[..., 0] - f[..., 1])
     lab[..., 2] = 200.0 * (f[..., 1] - f[..., 2])
     return lab
 

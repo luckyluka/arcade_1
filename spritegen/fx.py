@@ -1,10 +1,21 @@
+import argparse
 import colorsys
-import sys, math
+import math
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageEnhance
 
-OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "out/fx")
+_parser = argparse.ArgumentParser(
+    prog="fx.py",
+    description="generate the projectile, explosion and effect sprite sets",
+)
+_parser.add_argument(
+    "outdir",
+    nargs="?",
+    default="out/fx",
+    help="output directory (default: out/fx); must not start with '-'",
+)
+OUT = Path(_parser.parse_args().outdir)
 
 # ------------------------------------------------------------ helpers
 def fbm(size, seed, octaves=(4, 8, 16, 32), weights=(.5, .3, .15, .05)):

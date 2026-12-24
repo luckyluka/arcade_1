@@ -2,6 +2,7 @@ import argparse
 import sys
 from pathlib import Path
 
+from . import sd
 from .config import ConfigError, load_stage
 from .master import write_master
 from .upscale import upscale_dry, upscale_gpu
@@ -36,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
                 command.add_argument("--strength", type=float, default=0.40)
                 command.add_argument("--steps", type=int, default=5)
                 command.add_argument("--guidance", type=float, default=1.5)
-                command.add_argument("--model", default="stable-diffusion-v1-5/stable-diffusion-v1-5")
+                command.add_argument("--model", default=sd.MODEL_ID)
             command.add_argument("--layer")
     return parser
 

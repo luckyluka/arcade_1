@@ -1,0 +1,54 @@
+name: sdtest
+title: SD Test Strip
+seed: 4242
+style: "painted, soft clean shapes, top-down aerial view, game background, no text"
+negative: "text, ui, characters, photo, frame, border, noise, horizon, perspective, sun"
+palette: ["#1a1a1a", "#4a4a4a", "#8a8a8a", "#d0d0d0", "#2a4a2a", "#5a7a4a", "#f0f0f0"]
+
+layers:
+  - name: ground
+    kind: scroll
+    width: 960
+    height: 2000
+    format: indexed8
+    palette_bank: 13
+    speed: 0.9
+    x_offset: 0
+    master_scale: 2
+    alpha: 255
+    overlay: false
+    quantize: { colors: 255, dither: fs }
+    regions:
+      - len: 0.40
+        kind: clouds
+        density: 0.40
+        colors: [3, 5]
+        coverage_alpha: false
+      - len: 0.60
+        kind: mountains
+        ridges: 4
+        colors: [1, 3]
+        snow: true
+    prompts:
+      clouds: "cloud bank seen from above, soft white wisps"
+      mountains: "rocky mountain ridge seen from above, snow caps"
+
+  - name: wisps
+    kind: loop
+    width: 960
+    height: 540
+    format: rgba32
+    palette_bank: 0
+    speed: 1.0
+    master_scale: 4
+    alpha: 150
+    overlay: false
+    quantize: { colors: 255, dither: none }
+    regions:
+      - len: 1.0
+        kind: clouds
+        density: 0.25
+        colors: [3, 2]
+        coverage_alpha: true
+    prompts:
+      clouds: "wisps of clouds seen from above, soft edges"

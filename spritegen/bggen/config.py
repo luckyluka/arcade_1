@@ -24,6 +24,7 @@ class Region:
     ridges: int | None = None
     snow: bool = False
     coverage_alpha: bool = False
+    river_width: float = 0.06
     extra: dict[str, Any] = field(default_factory=dict)
 
 
@@ -54,6 +55,7 @@ class Stage:
     negative: str
     palette: list[str]
     layers: list[Layer]
+    reserved_banks: list[int] | None = None
 
 
 def _require_mapping(value: Any, where: str) -> dict[str, Any]:
@@ -146,7 +148,7 @@ def load_stage(path: str | Path) -> Stage:
         allowed_region_kinds = {"clouds", "mountains", "valley", "city"}
         known_region_keys = {
             "len", "kind", "colors", "cloud", "sky", "density", "ridges",
-            "snow", "coverage_alpha"
+            "snow", "coverage_alpha", "river_width"
         }
         for j, raw_region in enumerate(raw_regions):
             rwhere = f"{where}.regions[{j}]"
@@ -194,6 +196,12 @@ def load_stage(path: str | Path) -> Stage:
             coverage_alpha = region.get("coverage_alpha", False)
             if not isinstance(coverage_alpha, bool):
                 raise ConfigError(f"{rwhere}.coverage_alpha must be a boolean")
+            river_width = region.get("river_width", 0.06)
+            if isinstance(river_width, bool) or not isinstance(river_width, (int, float)):
+                raise ConfigError(f"{rwhere}.river_width must be a number")
+            river_width = float(river_width)
+            if not math.isfinite(river_width) or not 0.0 < river_width <= 1.0:
+                raise ConfigError(f"{rwhere}.river_width must be in (0, 1]")
 
             regions.append(Region(
                 len=region_len,
@@ -205,6 +213,7 @@ def load_stage(path: str | Path) -> Stage:
                 ridges=ridges,
                 snow=snow,
                 coverage_alpha=coverage_alpha,
+                river_width=river_width,
                 extra={k: v for k, v in region.items() if k not in known_region_keys},
             ))
 
@@ -259,6 +268,17 @@ def load_stage(path: str | Path) -> Stage:
             prompts=dict(prompts),
         ))
 
+    reserved_raw = data.get("reserved_banks")
+    reserved_banks: list[int] | None = None
+    if reserved_raw is not None:
+        if not isinstance(reserved_raw, list) or not all(
+            isinstance(v, int) and not isinstance(v, bool) for v in reserved_raw
+        ):
+            raise ConfigError("reserved_banks must be a list of integers")
+        if any(not 0 <= v <= 15 for v in reserved_raw):
+            raise ConfigError("reserved_banks entries must be between 0 and 15")
+        reserved_banks = [int(v) for v in reserved_raw]
+
     return Stage(
         name=data["name"],
         title=data["title"],
@@ -267,4 +287,5 @@ def load_stage(path: str | Path) -> Stage:
         negative=data["negative"],
         palette=data["palette"],
         layers=layers,
+        reserved_banks=reserved_banks,
     )

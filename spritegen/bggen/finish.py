@@ -119,7 +119,10 @@ def finish_layer(stage: Stage, root: Path, layer_names: set[str] | None = None) 
             Image.fromarray(final_rgb, mode="RGB").save(final_path)
             outputs.extend([data_path, palette_path, final_path])
         else:
-            alpha = 255
+            # Default alpha is a full-height plane: `np.dstack` cannot stack a
+            # scalar, and an RGBA32 layer with no `alpha:` key and no mask
+            # used to crash here.
+            alpha = np.full(full.shape[:2], 255, dtype=np.uint8)
             mask_path = layer_dir / "full_mask.png"
             if mask_path.exists():
                 alpha = np.asarray(

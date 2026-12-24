@@ -8,12 +8,12 @@ palette: ["#1a2a1a", "#3a5a3a", "#6a8a6a", "#a0c0a0", "#1a2a3a", "#3a5a7a", "#5a
 layers:
   - name: ground
     kind: scroll
-    width: 320
+    width: 960
     height: 7500
     format: indexed8
-    palette_bank: 15
+    palette_bank: 13
     speed: 1.0
-    x_offset: -320
+    x_offset: 0
     master_scale: 2
     alpha: 255
     overlay: false

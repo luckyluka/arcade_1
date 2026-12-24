@@ -1,9 +1,19 @@
-import sys
+import argparse
 from pathlib import Path
 import numpy as np
 from PIL import Image
 
-OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "out/bg")
+_parser = argparse.ArgumentParser(
+    prog="clouds.py",
+    description="generate cloud tiles and sky gradients",
+)
+_parser.add_argument(
+    "outdir",
+    nargs="?",
+    default="out/bg",
+    help="output directory (default: out/bg); must not start with '-'",
+)
+OUT = Path(_parser.parse_args().outdir)
 OUT.mkdir(parents=True, exist_ok=True)
 
 def tile_noise(w, h, cells, seed):

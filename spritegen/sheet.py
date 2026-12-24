@@ -1,6 +1,7 @@
-import sys, glob
+import glob
 from PIL import Image
-d, s = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 6
+from patharg import path_arg
+d, s = path_arg(1), int(path_arg(2, "6"))
 files = sorted(glob.glob(d + "/sprites/spr_*.png")) \
     or sorted(glob.glob(d + "/cutouts/ship_*.png"))   # key.py output
 ims = [Image.open(f) for f in files]

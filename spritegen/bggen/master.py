@@ -47,14 +47,41 @@ def _light(height_field: np.ndarray, scale: float) -> np.ndarray:
     return light
 
 
-def _sky_gradient(height: int, width: int) -> np.ndarray:
+def _sky_gradient(height: int, width: int, periodic: bool = False) -> np.ndarray:
     yy = np.linspace(0.0, 1.0, height, dtype=np.float32)[:, None]
-    field = np.repeat(0.35 + 0.65 * yy, width, axis=1)
-    return field
+    if periodic:
+        # A loop layer wraps row_last -> row0, so a monotonic ramp would put a
+        # hard line across the screen every lap.  Keep only a small swing
+        # ( +/-0.10 around the mid value ) so scrolling never drags a bright
+        # band across the view either.
+        field = 0.5 - 0.10 * np.cos(2.0 * np.pi * yy)
+    else:
+        field = 0.35 + 0.65 * yy
+    return np.repeat(field, width, axis=1)
+
+
+def _block_axis(length: int, seed: int, base: float) -> np.ndarray:
+    """Boundaries of variable-size blocks covering [0, length] along one axis.
+
+    The sizes come from a 1-D fbm run, so every block gets its own footprint
+    instead of one fixed spacing (M8 problem list item 3).
+    """
+    field = fbm(seed, (1, 4096), octaves=3, persistence=0.5, scale=64.0).reshape(-1)
+    bounds = [0.0]
+    index = 0
+    while bounds[-1] < float(length):
+        size = base * (0.70 + 0.90 * float(field[index % field.size]))
+        bounds.append(bounds[-1] + max(2.0, size))
+        index += 1
+        if index > 100000:
+            break
+    bounds.append(bounds[-1] + base * 2.0)
+    return np.array(bounds, dtype=np.float64)
 
 
 def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, int],
-                  seed: int) -> tuple[np.ndarray, np.ndarray]:
+                  seed: int, row0: int = 0,
+                  layer_height: int | None = None) -> tuple[np.ndarray, np.ndarray]:
     height, width = shape
     periodic_y = layer.kind == "loop"
     kind = region.kind
@@ -72,7 +99,7 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
         cloud_pair = region.cloud if region.cloud else colours
         sky_pair = region.sky if region.sky else None
         cloud_rgb = _ramp(stage, cloud_pair, height, width, field)
-        sky_field = _sky_gradient(height, width)
+        sky_field = _sky_gradient(height, width, periodic=periodic_y)
         if sky_pair is not None and len(sky_pair) >= 2:
             sky_rgb = _ramp(stage, sky_pair, height, width, sky_field)
         elif len(cloud_pair) >= 2:
@@ -97,8 +124,17 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
         shade = _light(field, scale)
         height_field = np.clip(field * 0.75 + shade * 0.25, 0.0, 1.0)
         rgb = _ramp(stage, colours, height, width, height_field)
+        # Green band on the lowest slopes: the third tone, so the quantiser has
+        # to keep rock, green and snow apart instead of blending greys.
+        green = _smoothstep(np.clip((0.30 - height_field) / 0.30, 0.0, 1.0)) * 0.9
+        green_colour = np.array([42.0, 74.0, 42.0], dtype=np.float32)
+        rgb = rgb * (1.0 - green[..., None]) + green_colour * green[..., None]
         if region.snow:
             snow = np.clip((height_field - 0.72) / 0.28, 0.0, 1.0)
+            if layer_height is not None:
+                # Snow only in the last third of the scroll (the top of the layer).
+                rows = np.arange(row0, row0 + height, dtype=np.float32)
+                snow = snow * (rows < layer_height / 3.0)[:, None]
             snow_colour = np.array([235.0, 242.0, 248.0], dtype=np.float32)
             rgb = rgb * (1.0 - snow[..., None]) + snow_colour * snow[..., None]
         return np.clip(rgb, 0, 255).astype(np.uint8), np.full((height, width), 255, dtype=np.uint8)
@@ -110,13 +146,18 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
         shade = _light(field, scale)
         grass = _ramp(stage, colours, height, width, shade)
         yy = np.arange(height, dtype=np.float32)
+        # river_width is a fraction of the layer width, so the river and its
+        # meander both follow the layer when it grows (0.06 -> ~58 px at 960).
+        river_width = float(region.river_width)
+        river_span = river_width * width
         x0 = width * 0.50
-        river_x = x0 + np.sin(yy / max(height / 5.0, 1.0) * np.pi) * width * 0.12
+        river_x = x0 + np.sin(yy / max(height / 5.0, 1.0) * np.pi) * river_span * 2.0
         river_x += (fbm(seed + 300, (height, 1), scale=max(10.0, height / 4.0),
-                         periodic_y=periodic_y).reshape(-1) - 0.5) * width * 0.15
+                         periodic_y=periodic_y).reshape(-1) - 0.5) * river_span * 2.5
         xx = np.arange(width, dtype=np.float32)[None, :]
         distance = np.abs(xx - river_x[:, None])
-        river = np.clip((width * 0.10 - distance) / max(width * 0.04, 1.0), 0.0, 1.0)
+        half = river_span * 0.5
+        river = np.clip((half - distance) / max(half * 0.4, 1.0), 0.0, 1.0)
         forest = np.clip((field - 0.58) / 0.30, 0.0, 1.0)
         forest_colour = np.array([35.0, 75.0, 40.0], dtype=np.float32)
         river_colour = np.array([65.0, 125.0, 170.0], dtype=np.float32)
@@ -130,34 +171,55 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
         wall = _hex_colour(stage.palette[ci[0]])
         roof = (_hex_colour(stage.palette[ci[1]]) if len(ci) >= 2 else np.clip(wall * 1.25, 0.0, 255.0))
         park = (_hex_colour(stage.palette[ci[2]]) if len(ci) >= 3 else np.clip(wall * 0.55 + 0.45 * np.array([34.0, 139.0, 34.0]), 0.0, 255.0))
-        road_colour = wall * 0.55
-        road = wall * 0.55
+        # Roads are light lines between the blocks, not dark gutters.
+        road_colour = np.clip(wall + (255.0 - wall) * 0.35, 0.0, 255.0)
+        roof_dark = np.clip(roof * 0.78, 0.0, 255.0)
+        roof_light = np.clip(roof * 1.20 + 20.0, 0.0, 255.0)
 
         yy, xx = np.mgrid[0:height, 0:width]
-        spacing = max(6, width // 10)
-        road_w = max(1, spacing // 5)
+        base = max(6.0, width / 10.0)
         angle = 0.06
         ca, sa = float(np.cos(angle)), float(np.sin(angle))
-        xr = xx * ca + yy * sa
-        yr = -xx * sa + yy * ca
-        mx = np.mod(xr, spacing)
-        my = np.mod(yr, spacing)
-        road = ((mx < road_w) | (mx > spacing - road_w) |
-                (my < road_w) | (my > spacing - road_w))
+        # Jitter the grid so the roads wander instead of ruling straight lines.
+        jitter_scale = max(8.0, width / 3.0)
+        jx = (fbm(seed + 41, (height, width), octaves=3, persistence=0.5,
+                  scale=jitter_scale, periodic_y=periodic_y) - 0.5) * base * 0.5
+        jy = (fbm(seed + 42, (height, width), octaves=3, persistence=0.5,
+                  scale=jitter_scale, periodic_y=periodic_y) - 0.5) * base * 0.5
+        xr = xx * ca + yy * sa + jx
+        yr = -xx * sa + yy * ca + jy
 
-        field = fbm(seed, (height, width), octaves=4, persistence=0.5,
-                    scale=max(8.0, width / 6.0), periodic_y=periodic_y)
-        park_mask = (field > 0.75) & (~road)
-        inner = ((~road) & (mx > road_w + 1) & (mx < spacing - road_w - 1) &
-                 (my > road_w + 1) & (my < spacing - road_w - 1))
+        x_bounds = _block_axis(width, seed + 43, base)
+        y_bounds = _block_axis(height, seed + 44, base)
+        ix = np.clip(np.searchsorted(x_bounds, xr) - 1, 0, len(x_bounds) - 2)
+        iy = np.clip(np.searchsorted(y_bounds, yr) - 1, 0, len(y_bounds) - 2)
+
+        dx = np.minimum(xr - x_bounds[ix], x_bounds[ix + 1] - xr)
+        dy = np.minimum(yr - y_bounds[iy], y_bounds[iy + 1] - yr)
+        dist = np.minimum(dx, dy)
+        road_w = max(1.0, base / 8.0)
+        road = dist < road_w
+
+        nb_x = max(2, len(x_bounds) - 1)
+        nb_y = max(2, len(y_bounds) - 1)
+        roof_field = fbm(seed + 45, (nb_y, nb_x), octaves=3, persistence=0.5, scale=1.5)
+        park_field = fbm(seed + 46, (nb_y, nb_x), octaves=3, persistence=0.5, scale=1.5)
+        tone = roof_field[iy, ix]
+        block_w = np.minimum(
+            x_bounds[ix + 1] - x_bounds[ix],
+            y_bounds[iy + 1] - y_bounds[iy],
+        )
+        # Per-block margin: the footprint shrinks and grows block by block.
+        footprint = dist >= (road_w + 0.5 + tone * block_w * 0.15)
+        roof_rgb = roof_dark + (roof_light - roof_dark) * tone[..., None]
+        park_mask = (park_field[iy, ix] > 0.62) & (~road)
 
         rgb = np.empty((height, width, 3), dtype=np.float32)
         rgb[:] = road_colour
         rgb[~road] = wall
-        rgb[inner] = roof
+        rgb[footprint] = roof_rgb[footprint]
         rgb[park_mask] = park
-        mask = np.clip(field * 255.0, 0.0, 255.0).astype(np.uint8)
-        return np.clip(rgb, 0, 255).astype(np.uint8), mask
+        return np.clip(rgb, 0, 255).astype(np.uint8), np.full((height, width), 255, dtype=np.uint8)
 
     raise ValueError(f"unsupported master region kind: {kind}")
 
@@ -206,6 +268,8 @@ def render_master(stage: Stage, layer: Layer) -> tuple[np.ndarray, np.ndarray | 
             region,
             (rbottom - rtop, width),
             base_seed + i * 100003,
+            row0=rtop,
+            layer_height=height,
         )
 
         y = np.arange(height, dtype=np.float64)[:, None]

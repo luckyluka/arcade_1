@@ -1,9 +1,10 @@
-import sys, glob
+import glob
 from pathlib import Path
 from PIL import Image, ImageFilter
 import numpy as np
+from patharg import path_arg
 
-d, size = sys.argv[1], int(sys.argv[2])          # e.g. out/ship_vector 128
+d, size = path_arg(1), int(path_arg(2))          # e.g. out/ship_vector 128
 Path(d + "/cutouts").mkdir(exist_ok=True)
 for f in sorted(glob.glob(d + "/raw_*.png")):
     im = Image.open(f).convert("RGB")

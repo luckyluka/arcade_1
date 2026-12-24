@@ -21,8 +21,8 @@ layers:
         kind: clouds
         density: 0.30
         colors: [3, 2]
-        sky: [0, 1]
-        cloud: [3, 2]
+        sky: [1, 2]
+        cloud: [3, 3]
         coverage_alpha: false
     prompts:
       clouds: "high sky with soft far clouds seen from above"
@@ -42,8 +42,8 @@ layers:
         kind: clouds
         density: 0.25
         colors: [3, 2]
-        sky: [0, 1]
-        cloud: [3, 2]
+        sky: [1, 2]
+        cloud: [3, 3]
         coverage_alpha: true
     prompts:
       clouds: "soft wisps of clouds seen from above"
@@ -63,8 +63,8 @@ layers:
         kind: clouds
         density: 0.15
         colors: [3, 2]
-        sky: [0, 1]
-        cloud: [3, 2]
+        sky: [1, 2]
+        cloud: [3, 3]
         coverage_alpha: true
     prompts:
       clouds: "overlay wisps of clouds seen from above, translucent edges"
