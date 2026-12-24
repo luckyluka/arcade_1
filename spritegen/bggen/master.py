@@ -40,8 +40,19 @@ def _smoothstep(x: np.ndarray) -> np.ndarray:
     return x * x * (3.0 - 2.0 * x)
 
 
-def _light(height_field: np.ndarray, scale: float) -> np.ndarray:
-    gy, gx = np.gradient(height_field)
+def _light(height_field: np.ndarray, scale: float,
+           periodic_y: bool = False) -> np.ndarray:
+    if periodic_y:
+        # A loop layer wraps row_last -> row0: the one-sided edge gradient
+        # would light the top and bottom rows from different heights and put
+        # a shading seam at the wrap.  Use the wrapped neighbour instead.
+        gy = np.empty_like(height_field)
+        gy[1:-1] = (height_field[2:] - height_field[:-2]) * 0.5
+        gy[0] = (height_field[1] - height_field[-1]) * 0.5
+        gy[-1] = (height_field[0] - height_field[-2]) * 0.5
+        gx = np.gradient(height_field, axis=1)
+    else:
+        gy, gx = np.gradient(height_field)
     gain = scale * 2.0
     light = np.clip((-gx - gy) * 0.45 * gain + 0.5, 0.0, 1.0)
     return light
@@ -60,13 +71,29 @@ def _sky_gradient(height: int, width: int, periodic: bool = False) -> np.ndarray
     return np.repeat(field, width, axis=1)
 
 
-def _block_axis(length: int, seed: int, base: float) -> np.ndarray:
+def _block_axis(length: int, seed: int, base: float,
+                periodic: bool = False) -> np.ndarray:
     """Boundaries of variable-size blocks covering [0, length] along one axis.
 
     The sizes come from a 1-D fbm run, so every block gets its own footprint
     instead of one fixed spacing (M8 problem list item 3).
+
+    With `periodic`, the blocks are sized to close the ring exactly at
+    `length`, so block 0 starts where the last one ends: a loop layer wraps
+    row_last -> row0 with the same street width on both sides.
     """
     field = fbm(seed, (1, 4096), octaves=3, persistence=0.5, scale=64.0).reshape(-1)
+    if periodic:
+        count = max(2, int(round(length / base)))
+        sizes = np.array(
+            [base * (0.70 + 0.90 * float(field[(i * 37) % field.size]))
+             for i in range(count)],
+            dtype=np.float64,
+        )
+        sizes *= float(length) / sizes.sum()
+        bounds = np.concatenate(([0.0], np.cumsum(sizes)))
+        bounds[-1] = float(length)
+        return bounds
     bounds = [0.0]
     index = 0
     while bounds[-1] < float(length):
@@ -121,7 +148,7 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
         field = np.clip((field - lo_p) / max(hi_p - lo_p, 1e-6), 0.0, 1.0)
         ridges = 1.0 - np.abs(field * 2.0 - 1.0)
         ridges = np.clip(ridges * ridges, 0.0, 1.0)
-        shade = _light(field, scale)
+        shade = _light(field, scale, periodic_y=periodic_y)
         height_field = np.clip(field * 0.75 + shade * 0.25, 0.0, 1.0)
         rgb = _ramp(stage, colours, height, width, height_field)
         # Green band on the lowest slopes: the third tone, so the quantiser has
@@ -143,7 +170,7 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
         scale = max(10.0, width / 6.0)
         field = fbm(seed, (height, width), octaves=5, persistence=0.5,
                     scale=scale, periodic_y=periodic_y)
-        shade = _light(field, scale)
+        shade = _light(field, scale, periodic_y=periodic_y)
         grass = _ramp(stage, colours, height, width, shade)
         yy = np.arange(height, dtype=np.float32)
         # river_width is a fraction of the layer width, so the river and its
@@ -151,7 +178,14 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
         river_width = float(region.river_width)
         river_span = river_width * width
         x0 = width * 0.50
-        river_x = x0 + np.sin(yy / max(height / 5.0, 1.0) * np.pi) * river_span * 2.0
+        if periodic_y:
+            # Whole number of meander cycles so the river reaches the wrap
+            # at the same x with the same slope (the old 5*pi / height was
+            # half a wave: same x, flipped slope, a kink at the seam).
+            meander = np.sin(yy / max(height, 1.0) * 2.0 * np.pi * 2.0)
+        else:
+            meander = np.sin(yy / max(height / 5.0, 1.0) * np.pi)
+        river_x = x0 + meander * river_span * 2.0
         river_x += (fbm(seed + 300, (height, 1), scale=max(10.0, height / 4.0),
                          periodic_y=periodic_y).reshape(-1) - 0.5) * river_span * 2.5
         xx = np.arange(width, dtype=np.float32)[None, :]
@@ -178,7 +212,9 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
 
         yy, xx = np.mgrid[0:height, 0:width]
         base = max(6.0, width / 10.0)
-        angle = 0.06
+        # A rotated grid cannot close on a vertical cylinder, so loop layers
+        # stay axis-aligned (still jittered by the periodic fbm warp).
+        angle = 0.0 if periodic_y else 0.06
         ca, sa = float(np.cos(angle)), float(np.sin(angle))
         # Jitter the grid so the roads wander instead of ruling straight lines.
         jitter_scale = max(8.0, width / 3.0)
@@ -190,7 +226,10 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
         yr = -xx * sa + yy * ca + jy
 
         x_bounds = _block_axis(width, seed + 43, base)
-        y_bounds = _block_axis(height, seed + 44, base)
+        y_bounds = _block_axis(height, seed + 44, base, periodic=periodic_y)
+        if periodic_y:
+            xr = np.mod(xr, width)
+            yr = np.mod(yr, height)
         ix = np.clip(np.searchsorted(x_bounds, xr) - 1, 0, len(x_bounds) - 2)
         iy = np.clip(np.searchsorted(y_bounds, yr) - 1, 0, len(y_bounds) - 2)
 
@@ -225,6 +264,10 @@ def render_region(stage: Stage, layer: Layer, region: dict, shape: tuple[int, in
 
 
 def render_master(stage: Stage, layer: Layer) -> tuple[np.ndarray, np.ndarray | None]:
+    if layer.projection == "oblique":
+        from .oblique import render_oblique_layer
+
+        return render_oblique_layer(stage, layer)
     width = max(1, layer.width // layer.master_scale)
     height = max(1, layer.height // layer.master_scale)
     band = max(2, int(round(height * 0.05)))

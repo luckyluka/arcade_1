@@ -44,6 +44,8 @@ class Layer:
     alpha: int | None = None
     overlay: bool = False
     prompts: dict[str, str] = field(default_factory=dict)
+    projection: str = "topdown"
+    sd: bool = True
 
 
 @dataclass
@@ -251,6 +253,13 @@ def load_stage(path: str | Path) -> Stage:
         if not all(isinstance(k, str) and isinstance(v, str) for k, v in prompts.items()):
             raise ConfigError(f"{where}.prompts keys and values must be strings")
 
+        projection = item.get("projection", "topdown")
+        if not isinstance(projection, str) or projection not in ("topdown", "oblique"):
+            raise ConfigError(f"{where}.projection must be 'topdown' or 'oblique'")
+        sd = item.get("sd", True)
+        if not isinstance(sd, bool):
+            raise ConfigError(f"{where}.sd must be a boolean")
+
         layers.append(Layer(
             name=name,
             kind=kind,
@@ -266,6 +275,8 @@ def load_stage(path: str | Path) -> Stage:
             alpha=alpha,
             overlay=overlay,
             prompts=dict(prompts),
+            projection=projection,
+            sd=sd,
         ))
 
     reserved_raw = data.get("reserved_banks")

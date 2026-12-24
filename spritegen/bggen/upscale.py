@@ -84,6 +84,21 @@ def upscale_dry(stage: Stage, root: Path, layer_names: set[str] | None = None) -
         if not master_path.exists():
             raise FileNotFoundError(f"missing master: {master_path}")
 
+        # Oblique layers render directly at final size: upscale is a no-op
+        # copy (no SD pass, no resize).
+        if layer.projection == "oblique":
+            master = Image.open(master_path).convert("RGB")
+            base_path = layer_dir / "base.png"
+            master.save(base_path)
+            outputs.append(base_path)
+            mask_path = layer_dir / "mask.png"
+            if mask_path.exists():
+                mask = Image.open(mask_path).convert("L")
+                mask_full_path = layer_dir / "full_mask.png"
+                mask.save(mask_full_path)
+                outputs.append(mask_full_path)
+            continue
+
         master = Image.open(master_path).convert("RGB")
         base = _scale_image(master, layer)
         base_path = layer_dir / "base.png"
@@ -141,6 +156,21 @@ def upscale_gpu(
             if not master_path.exists():
                 raise FileNotFoundError(f"missing master: {master_path}")
             master = Image.open(master_path).convert("RGB")
+
+            # Oblique layers render directly at final size: upscale is a no-op
+            # copy (no SD pass, no tiles, no manifest).
+            if layer.projection == "oblique":
+                base_path = layer_dir / "base.png"
+                master.save(base_path)
+                outputs.append(base_path)
+                mask_path = layer_dir / "mask.png"
+                if mask_path.exists():
+                    mask = Image.open(mask_path).convert("L")
+                    mask_full_path = layer_dir / "full_mask.png"
+                    mask.save(mask_full_path)
+                    outputs.append(mask_full_path)
+                continue
+
             base = _scale_image(master, layer)
             base_path = layer_dir / "base.png"
             base.save(base_path)
