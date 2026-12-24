@@ -1,6 +1,6 @@
 /* GENERATED: gfield_0-7 (16x16) + tree (40x40) unpacked 4-bpp -> 8-bpp.
- * Shared palette = ship8_015 first 16 entries (current rendered colours),
- * padded to 256. Pure format migration; colours identical to before. */
+ * Shared palette = the 4-bpp gfield palette (bank_12_palette), padded to
+ * 256. Pure format migration; colours identical to before. */
 #define GROUND8_W 16
 #define GROUND8_H 16
 #define TREE8_W 40
@@ -345,8 +345,8 @@ static const unsigned char tree8[1600] = {
 };
 
 static const unsigned int ground8_pal_main[256] = {
-    0x000000, 0x0970d3, 0x0476d9, 0x007ddf, 0x007ef8, 0x0084e3, 0x0085f9, 0x187ef2,
-    0x008ceb, 0x008cfe, 0x776697, 0x0090ff, 0x0094ed, 0x736e8e, 0x0093ff, 0x0094fc,
+    0x00ff00ff, 0x00445f5a, 0x000f3612, 0x00838148, 0x004f3129, 0x0049962e, 0x002e651d, 0x001a2e48,
+    0x00775827, 0x0029426f, 0x00506c34, 0x006e6a60, 0x00164e31, 0x00618846, 0x001f5957, 0x00564c3f,
     0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000,
     0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000,
     0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000, 0x000000,

@@ -291,7 +291,7 @@ static unsigned c_go[8];       /* ground objects: dark, steel, wall, roof,
                                 * rubble, windows, concrete (runway/bridge) */
 static unsigned c_shield;      /* the ring round a buffered hull         */
 static unsigned ground_col[8];
-static unsigned ground_pal[256];   /* bank 6: gfield/tree + seam entry 16   */
+static unsigned ground_seam_col;   /* bank 6 entry 16: current seam colour  */
 #define GROUND_BATCH_MAX 4096
 static unsigned char ground_batch[GROUND_BATCH_MAX * 16]; /* SPRITE8_BATCH table */
 static int ground_batch_n;
@@ -722,10 +722,10 @@ static void apply_biome(int b)
     band_h    = band_tab[b];
     field_w   = field_tab[b];
     tree_step = tree_tab[b];
-    ground_pal[16] = ((unsigned)ground_tab[b][5][0] << 16) |
-                     ((unsigned)ground_tab[b][5][1] << 8) |
-                     (unsigned)ground_tab[b][5][2];
-    gfx_pal_upload(6 * 256 + 16, &ground_pal[16], 1);
+    ground_seam_col = ((unsigned)ground_tab[b][5][0] << 16) |
+                      ((unsigned)ground_tab[b][5][1] << 8) |
+                      (unsigned)ground_tab[b][5][2];
+    gfx_pal_upload(6 * 256 + 16, &ground_seam_col, 1);
 }
 
 static void init_world(void)
@@ -760,18 +760,12 @@ static void init_world(void)
     gfx_pal_upload(3 * 256, bolt_cyan_pal_main, 256);     /* bank 3: was bolt/needle 4-bpp */
     gfx_pal_upload(4 * 256, ship8_013_pal_main, 256);     /* bank 4: ship8_013 enemy */
     gfx_pal_upload(5 * 256, boom_combined_pal_main, 256);   /* bank 5: boom_s+boom_b (shared) */
-    /* bank 6: gfield+tree 8bpp. The generated ground8_pal_main was built
-     * from the ship8_015 blue palette; the gfield/tree indices are the
-     * original 4-bpp gfield palette (bank_12_palette), so upload that
-     * over the first 16 entries and reserve entry 16 for the seam colour. */
-    for (i = 0; i < 256; i++)
-        ground_pal[i] = 0u;
-    for (i = 0; i < 16; i++)
-        ground_pal[i] = bank_12_palette[i];
-    ground_pal[16] = ((unsigned)ground_tab[0][5][0] << 16) |
-                     ((unsigned)ground_tab[0][5][1] << 8) |
-                     (unsigned)ground_tab[0][5][2];
-    gfx_pal_upload(6 * 256, ground_pal, 256);               /* bank 6: gfield+tree 8bpp */
+    /* bank 6: gfield+tree 8bpp; entry 16 is reserved for the seam colour */
+    gfx_pal_upload(6 * 256, ground8_pal_main, 256);
+    ground_seam_col = ((unsigned)ground_tab[0][5][0] << 16) |
+                      ((unsigned)ground_tab[0][5][1] << 8) |
+                      (unsigned)ground_tab[0][5][2];
+    gfx_pal_upload(6 * 256 + 16, &ground_seam_col, 1);
     for (i = 0; i < 2 * 48; i++)
         ground_seam_v[i] = 16u;
     for (i = 0; i < 2 * 384; i++)
