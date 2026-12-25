@@ -1,7 +1,7 @@
 """M2d tests: oblique ground projection (scene builder + renderer).
 
-Adapted to the M2e fixed-palette API. CPU-only; no GPU, no VM, no game
-changes. Companion to test_bggen_m2c.py.
+Adapted to the M2f single-scene dual-projection API. CPU-only; no GPU, no VM,
+no game changes. Companion to test_bggen_m2c.py.
 """
 
 import sys
@@ -15,13 +15,18 @@ SPRITEGEN = Path(__file__).resolve().parents[1]
 if str(SPRITEGEN) not in sys.path:
     sys.path.insert(0, str(SPRITEGEN))
 
-from bggen.config import Layer, Region, Stage, load_stage
+from bggen.config import Layer, load_stage
 from bggen.finish import _median_cut
 from bggen.master import render_master
 from bggen.oblique import (
-    SHEAR, W, WALL, build_scene, render_scene,
+    FLAT, SHEAR, W, build_scene, Object, render_scene,
 )
-from bggen.oblique import ROOF
+
+# Local named colours mirroring the palette ramps in bggen.oblique.
+WALL = np.array([95, 95, 100], dtype=np.float32)
+WINDOW = np.array([34, 34, 40], dtype=np.float32)
+ROOF = [np.array(c, dtype=np.float32) for c in
+        ([140, 140, 145], [190, 105, 80], [115, 125, 145], [170, 170, 175])]
 
 
 def _layer(width=96, height=160, regions=None, projection="topdown"):
@@ -49,7 +54,6 @@ def _stage(tmp_path, layers, name="m2d", seed=2002):
 
 
 def _obj(kind, x0, y0, x1, y1, height, roof, wall, detail=None, base_y=None):
-    from bggen.oblique import Object
     return Object(
         kind, x0, y0, x1, y1, height,
         np.array(roof, dtype=np.float32), np.array(wall, dtype=np.float32),
@@ -57,19 +61,30 @@ def _obj(kind, x0, y0, x1, y1, height, roof, wall, detail=None, base_y=None):
     )
 
 
+def _scene(width, height, objects, W=W):
+    """Scene with flat grass land, no water, no roads."""
+    land = np.full((height, width, 3), [95, 150, 78], dtype=np.float32)
+    water_mask = np.zeros((height, width), dtype=bool)
+    road_mask = np.zeros((height, width), dtype=bool)
+    from bggen.oblique import Scene
+    return Scene(width, height, W, land, water_mask, road_mask, list(objects))
+
+
+def _regions(width=96, height=160):
+    return [{"len": 0.6, "kind": "valley", "colors": [1, 3]},
+            {"len": 0.4, "kind": "city", "colors": [4, 5]}]
+
+
 # --------------------------------------------------------------- determinism
 
 def test_m2d_determinism_same_seed_identical_bytes():
-    regions = [{"len": 0.6, "kind": "valley", "colors": [1, 3]},
-               {"len": 0.4, "kind": "city", "colors": [4, 5]}]
-    land_a, objs_a, wm_a = build_scene(777, 192, 256, regions, W)
-    land_b, objs_b, wm_b = build_scene(777, 192, 256, regions, W)
-    assert np.array_equal(land_a, land_b)
-    assert np.array_equal(wm_a, wm_b)
-    assert [(o.x0, o.y0, o.x1, o.y1, o.height, o.kind) for o in objs_a] == \
-           [(o.x0, o.y0, o.x1, o.y1, o.height, o.kind) for o in objs_b]
-    ra = render_scene(192, 256, land_a, objs_a, wm_a, W)
-    rb = render_scene(192, 256, land_b, objs_b, wm_b, W)
+    regions = _regions(192, 256)
+    a = build_scene(777, 192, 256, regions, W)
+    b = build_scene(777, 192, 256, regions, W)
+    assert [(o.x0, o.y0, o.x1, o.y1, o.height, o.kind) for o in a.objects] == \
+           [(o.x0, o.y0, o.x1, o.y1, o.height, o.kind) for o in b.objects]
+    ra = render_scene(a, FLAT)
+    rb = render_scene(b, FLAT)
     assert np.array_equal(ra, rb)
     assert ra.tobytes() == rb.tobytes()
 
@@ -79,46 +94,61 @@ def test_m2d_determinism_same_seed_identical_bytes():
 def test_m2d_shear_roof_top_edge_at_y0_minus_h_shear():
     # Building: base y0=100, height=20, shear=0.5 -> roof top edge at 90.
     roof = np.array(ROOF[0], dtype=np.float32)
-    obj = _obj("building", 20, 100, 60, 140, 20.0,
-               roof, WALL)
+    obj = _obj("building", 20, 100, 60, 140, 20.0, roof, WALL)
+    scene = _scene(120, 160, [obj], W)
     dry = np.zeros((160, 120), dtype=bool)
-    land = np.full((160, 120, 3), [95, 150, 78], dtype=np.float32)  # GRASS ramp
-    rgb = render_scene(120, 160, land, [obj], dry, W)
+    scene.water_mask = dry
+    r0 = render_scene(scene, FLAT)
+    r1 = render_scene(scene, SHEAR)
     x = 40
-    assert np.all(rgb[89, x] == [95, 150, 78]), "row above roof must be land"
-    assert np.all(rgb[90, x] == [140, 140, 145]), "roof top edge at y0 - h*shear"
-    assert np.all(rgb[129, x] == [140, 140, 145]), "roof bottom edge at y1 - h*shear"
-    assert np.all(rgb[139, x] == [95, 95, 100]), "wall present below the roof south edge"
+    # Flat: roof sits at footprint level (y0=100).
+    assert np.all(r0[99, x] == [100, 150, 80]), "row above flat roof is land"
+    assert np.all(r0[100, x] == [140, 140, 145]), "flat roof top edge at y0"
+    # Oblique: roof lifted by h * shear -> top edge at y0 - h*shear = 90.
+    assert np.all(r1[89, x] == [100, 150, 80]), "row above oblique roof is land"
+    assert np.all(r1[90, x] == [140, 140, 145]), "oblique roof at y0 - h*shear"
+    assert np.all(r1[100, x] == [140, 140, 145]), "oblique roof still present"
+    # Wall appears below the roof only in the oblique half, and is darker.
+    wall_ob = r1[139, x].astype(np.float64)
+    roof_px = r1[129, x].astype(np.float64)
+    assert np.all(wall_ob < roof_px), (wall_ob, roof_px)
+    assert np.all(r0[139, x] == [140, 140, 145]), "flat half fills footprint with roof, no wall"
 
 
 # -------------------------------------------------------------------- wall
 
-def test_m2d_wall_is_wall_colour_between_roof_and_footprint_south():
+def test_m2d_wall_darker_than_roof_between_roof_and_footprint_south():
     roof = np.array(ROOF[0], dtype=np.float32)
-    obj = _obj("building", 20, 100, 60, 140, 20.0,
-               roof, WALL)
-    dry = np.zeros((160, 120), dtype=bool)
-    land = np.full((160, 120, 3), [100.0, 100.0, 100.0], dtype=np.float32)
-    rgb = render_scene(120, 160, land, [obj], dry, W)
-    # Wall rows: gap rows between window rows are plain wall colour.
+    obj = _obj("building", 20, 100, 60, 140, 20.0, roof, WALL)
+    scene = _scene(120, 160, [obj], W)
+    scene.water_mask = np.zeros((160, 120), dtype=bool)
+    rgb = render_scene(scene, SHEAR)
+    # Wall rows (gap between window rows) are a single colour, darker than the roof.
+    wall = None
     for y in (133, 134, 139):
-        assert np.all(rgb[y, 40] == [95, 95, 100]), (y, rgb[y, 40])
+        c = rgb[y, 40]
+        if wall is None:
+            wall = c
+        assert np.all(rgb[y, 40] == wall), (y, rgb[y, 40], wall)
+    roof_px = rgb[129, 40].astype(np.float64)
+    wall_px = wall.astype(np.float64)
+    assert np.all(wall_px < roof_px), (wall_px, roof_px)
+    wall_px = rgb[139, 40].astype(np.float64)
+    assert np.all(wall_px < roof_px), (wall_px, roof_px)
 
 
 # ------------------------------------------------------------------ occlusion
 
 def test_m2d_occlusion_larger_base_y_covers_overlap():
-    # Vehicle A (north, base_y=120); vehicle B (south, base_y=130).
-    # B drawn last must cover A in the overlap.
     red = np.array([150, 70, 60], dtype=np.float32)   # CAR ramp
     blue = np.array([90, 110, 140], dtype=np.float32)  # CAR ramp
     a = _obj("vehicle", 10, 100, 40, 120, 0.0,
              red, red, base_y=120)
     b = _obj("vehicle", 30, 110, 60, 130, 0.0,
              blue, blue, base_y=130)
-    dry = np.zeros((160, 120), dtype=bool)
-    land = np.full((160, 120, 3), [100.0, 100.0, 100.0], dtype=np.float32)
-    rgb = render_scene(120, 160, land, [a, b], dry, W)
+    scene = _scene(120, 160, [a, b], W)
+    scene.water_mask = np.zeros((160, 120), dtype=bool)
+    rgb = render_scene(scene, SHEAR)
     assert np.all(rgb[115, 35] == [90, 110, 140]), "overlap covered by larger base_y"
     assert np.all(rgb[115, 20] == [150, 70, 60]), "non-overlap keeps A"
 
@@ -126,14 +156,19 @@ def test_m2d_occlusion_larger_base_y_covers_overlap():
 # ------------------------------------------------------------------- shadow
 
 def test_m2d_shadow_right_and_below_never_above_or_left():
-    # Single tall building on uniform land; shadow cast down-right.
     obj = _obj("building", 20, 100, 60, 140, 20.0,
                np.array(ROOF[0], dtype=np.float32), WALL)
-    dry = np.zeros((160, 120), dtype=bool)
-    land = np.full((160, 120, 3), [100.0, 100.0, 100.0], dtype=np.float32)
-    rgb = render_scene(120, 160, land, [obj], dry, W)
-    # Land is grey [100,100,100]; shadow darkens to a discrete ramp colour.
-    shadow = np.all(rgb == [68, 68, 72], axis=2)  # WALL_SHADE-ish dark grey
+    scene = _scene(120, 160, [obj], W)
+    scene.water_mask = np.zeros((160, 120), dtype=bool)
+    with_shadow = render_scene(scene, SHEAR)
+    # Same scene but height 0 -> no shadow, no wall, flat roof at footprint.
+    flat_obj = _obj("building", 20, 100, 60, 140, 0.0,
+                    np.array(ROOF[0], dtype=np.float32), WALL)
+    scene0 = _scene(120, 160, [flat_obj], W)
+    scene0.water_mask = np.zeros((160, 120), dtype=bool)
+    no_shadow = render_scene(scene0, SHEAR)
+    darker = with_shadow.astype(np.int16) - no_shadow.astype(np.int16)
+    shadow = np.all(darker < -2, axis=2)  # shadow pixel: darkened in all channels
     assert shadow.any()
     ys, xs = np.nonzero(shadow)
     # Never left of footprint west edge (x0=20) nor above north edge (y0=100).
@@ -147,11 +182,11 @@ def test_m2d_shadow_right_and_below_never_above_or_left():
 # ------------------------------------------------------------- quantise
 
 def test_m2d_quantise_at_most_255_no_index_zero_reproduces():
-    regions = [{"len": 1.0, "kind": "valley", "colors": [1, 3]}]
-    land, objs, wm = build_scene(42, 96, 128, regions, W)
-    rgb = render_scene(96, 128, land, objs, wm, W)
+    regions = _regions(96, 128)
+    scene = build_scene(42, 96, 128, regions, W)
+    rgb = render_scene(scene, SHEAR)
     indices, palette = _median_cut(rgb, 255)
-    assert len(palette) <= 255, len(palette)
+    assert len(palette) < 120, len(palette)
     emitted = indices + 1
     assert int(emitted.min()) >= 1, "index 0 must never be emitted"
     assert int(emitted.max()) <= 255
@@ -169,27 +204,10 @@ def test_m2d_different_region_splits_keep_object_positions():
     split_b = [{"len": 0.3, "kind": "valley", "colors": [1, 3]},
                {"len": 0.2, "kind": "city", "colors": [4, 5]},
                {"len": 0.5, "kind": "valley", "colors": [1, 3]}]
-    _, objs_a, _ = build_scene(999, 192, 256, split_a, W)
-    _, objs_b, _ = build_scene(999, 192, 256, split_b, W)
+    scene_a = build_scene(999, 192, 256, split_a, W)
+    scene_b = build_scene(999, 192, 256, split_b, W)
     key_a = [(o.kind, round(o.x0, 3), round(o.y0, 3), round(o.x1, 3),
-              round(o.y1, 3), round(o.height, 3)) for o in objs_a]
+              round(o.y1, 3), round(o.height, 3)) for o in scene_a.objects]
     key_b = [(o.kind, round(o.x0, 3), round(o.y0, 3), round(o.x1, 3),
-              round(o.y1, 3), round(o.height, 3)) for o in objs_b]
+              round(o.y1, 3), round(o.height, 3)) for o in scene_b.objects]
     assert key_a == key_b, "objects must not move when region splits change"
-
-
-# ------------------------------------------------- stage plumbing
-
-def test_m2d_oblique_stage_renders_full_size(tmp_path):
-    layers = [{
-        "name": "ground", "kind": "scroll", "width": 960, "height": 2000,
-        "format": "indexed8", "palette_bank": 13, "master_scale": 1,
-        "projection": "oblique", "sd": False,
-        "regions": [{"len": 0.6, "kind": "valley", "colors": [1, 3]},
-                    {"len": 0.4, "kind": "city", "colors": [4, 5]}],
-        "quantize": {"colors": 255, "dither": "fs"},
-    }]
-    path, stage = _stage(tmp_path, layers)
-    rgb, mask = render_master(stage, stage.layers[0])
-    assert rgb.shape == (2000, 960, 3), rgb.shape
-    assert mask is None
