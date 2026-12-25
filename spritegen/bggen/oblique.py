@@ -194,21 +194,25 @@ def _region_spans(regions, height):
 
 # ------------------------------------------------------------------ land cover
 
-def _land_cover(seed: int, width: int, height: int, W: int):
+def _land_cover(seed: int, width: int, height: int, W: int,
+                period_y: int | None = None):
     """Textured land cover: per-crown shaded forest (round + palm species),
     grass clearings, sand banks, a meandering river with a stepped darker
     cliff on the south bank, and crown shadows cast down-right.
 
-    Returns (rgb, water_mask, forest_mask)."""
+    Returns (rgb, water_mask, forest_mask).  When `period_y` is set the field
+    and river are periodic with that period so the result tiles vertically."""
     rng = random.Random(seed)
     scale = max(10.0, width / 6.0)
-    field = fbm(seed, (height, width), octaves=5, persistence=0.5, scale=scale)
+    field = fbm(seed, (height, width), octaves=5, persistence=0.5, scale=scale,
+                periodic_y=period_y is not None, period_y=period_y)
     shade = _light(field, scale)  # 0..1 lighting
 
     yy, xx = np.mgrid[0:height, 0:width]
 
     # Base: grass clearings with light dithering.
-    noise = fbm(seed + 11, (height, width), octaves=2, persistence=0.5, scale=20.0)
+    noise = fbm(seed + 11, (height, width), octaves=2, persistence=0.5, scale=20.0,
+                periodic_y=period_y is not None, period_y=period_y)
     grass_tone = np.clip(shade * 0.8 + noise * 0.2, 0.0, 1.0)
     rgb = _lerp(np.array([85, 135, 70], dtype=np.float32),
                 np.array([140, 190, 105], dtype=np.float32),
@@ -219,10 +223,16 @@ def _land_cover(seed: int, width: int, height: int, W: int):
     river_span = float(3.0 * W)
     yf = np.arange(height, dtype=np.float32)
     xc = width * 0.50
-    meander = np.sin(yf / max(height / 5.0, 1.0) * np.pi)
+    if period_y:
+        # Whole meander cycles over the period so the river reaches the wrap
+        # at the same x with the same slope (no kink at the loop seam).
+        meander = np.sin(yf / period_y * 2.0 * np.pi * 2.0)
+    else:
+        meander = np.sin(yf / max(height / 5.0, 1.0) * np.pi)
     river_x = xc + meander * river_span * 1.6
     river_x += (
-        fbm(seed + 300, (height, 1), scale=max(10.0, height / 4.0)).reshape(-1) - 0.5
+        fbm(seed + 300, (height, 1), scale=max(10.0, height / 4.0),
+            periodic_y=period_y is not None, period_y=period_y).reshape(-1) - 0.5
     ) * river_span * 1.8
     xf = np.arange(width, dtype=np.float32)[None, :]
     distance = np.abs(xf - river_x[:, None])
@@ -337,7 +347,8 @@ def _land_cover(seed: int, width: int, height: int, W: int):
     rgb = np.where(crown_shadow[..., None], np.clip(rgb * 0.62, 0, 255), rgb)
 
     # Light dithering on grass/forest so no large flat areas.
-    dith = fbm(seed + 21, (height, width), octaves=2, persistence=0.5, scale=14.0)
+    dith = fbm(seed + 21, (height, width), octaves=2, persistence=0.5, scale=14.0,
+              periodic_y=period_y is not None, period_y=period_y)
     rgb = rgb + (dith - 0.5)[..., None] * TEXTURE * 14.0
 
     return np.clip(rgb, 0, 255).astype(np.float32), water_mask, forest_mask
@@ -384,11 +395,268 @@ class Scene:
     objects: list
     forest_mask: np.ndarray = None
     intersection_boxes: list = None
+    period_y: int | None = None
 
 
-def build_scene(seed: int, width: int, height: int, regions: list, W: int = W) -> Scene:
+def _build_scene_periodic_tall(seed: int, width: int, P: int, W: int) -> Scene:
+    """Build a P-tall scene that is periodic in y (tiles seamlessly).
+
+    The layout is a grid whose pitch divides P, so every cell and street row
+    tiles P exactly and the P boundary falls in a clean margin (no structure
+    is cut at the loop seam).  Roads (avenues + horizontal streets), dense
+    buildings, water towers/chimneys/pylons, forest, trees and cars are all
+    placed within [0, P) with margins at the seam.  Bridges come from road
+    crossing water (both periodic).  Land cover is periodic (see _land_cover).
+    """
+    land, water_mask, forest_mask = _land_cover(seed, width, P, W, period_y=P)
+
+    town_y0 = 0
+    town_y1 = P - 1
+
+    street_w = max(2, int(STREET_W_FRAC * W))
+    block_pitch = max(8, P // max(2, P // (5 * W)))  # divides P
+    # horizontal street rows tile P exactly
+    n_streets = max(1, P // max(1, block_pitch))
+    street_pitch = P // n_streets
+
+    road_mask = np.zeros((P, width), dtype=bool)
+    intersection_boxes: list[tuple[int, int, int, int]] = []
+
+    # vertical avenues (full height) + horizontal streets (periodic rows)
+    avenue_pool = list(range(70, width - 70))
+    n_avenues = 2 + (seed % 3)
+    avenue_rng = random.Random(seed ^ 0xA5E5)
+    avenue_x = sorted(avenue_rng.sample(avenue_pool, min(n_avenues, len(avenue_pool))))
+    avenue_strips = []
+    for ax in avenue_x:
+        x0 = max(0, ax - street_w // 2)
+        x1 = min(width, ax + street_w // 2)
+        road_mask[:, x0:x1] = True
+        avenue_strips.append((x0, x1))
+
+    street_strips = []
+    sy = 0
+    while sy < P:
+        y0 = max(0, int(sy - street_w // 2))
+        y1 = min(P, int(sy + street_w // 2))
+        # Wrap each street row modulo P so the seam is continuous (the row
+        # at sy=0 and the row at sy=P-step are the same torus street).
+        road_mask[y0:y1, :] = True
+        if y0 == 0:
+            road_mask[P - (y1 - y0):P, :] = True
+        if y1 == P:
+            road_mask[0:(y1 - y0), :] = True
+        street_strips.append((y0, y1))
+        sy += street_pitch
+
+    for (ax0, ax1) in avenue_strips:
+        for (sy0, sy1) in street_strips:
+            intersection_boxes.append((ax0, sy0, ax1, sy1))
+
+    objects: list[Object] = []
+    placed: list[tuple[int, int, int, int]] = []
+
+    def _try_place(x0, y0, bw, bd):
+        x0 = int(round(x0)); y0 = int(round(y0))
+        x1 = x0 + int(round(bw)); y1 = y0 + int(round(bd))
+        if x1 > width or y1 > P:
+            return None
+        fp = (x0, y0, x1, y1)
+        for pf in placed:
+            if _rects_overlap(fp, pf):
+                return None
+        placed.append(fp)
+        return fp
+
+    # dense buildings on a grid that tiles P (block_pitch divides P)
+    ny = P // block_pitch
+    nx = width // block_pitch
+    roof_hues = ([140, 140, 145], [190, 105, 80], [115, 125, 145], [170, 170, 175])
+    rng = random.Random(seed ^ 0x5EED)
+    for by in range(ny):
+        for bx in range(nx):
+            cx0 = bx * block_pitch
+            cy0 = by * block_pitch
+            n_bld = 2 + (rng.random() < 0.5)
+            for _ in range(n_bld):
+                block_w = block_pitch - street_w
+                block_h = block_pitch - street_w
+                if block_w < 8 or block_h < 8:
+                    continue
+                bw = min(rng.uniform(1.5, 3.0) * W, block_w * 0.85)
+                bd = min(rng.uniform(1.0, 2.2) * W, block_h * 0.85)
+                margin = street_w * 0.25
+                x0 = cx0 + street_w + margin + rng.uniform(0, max(0, block_w - bw - 2 * margin))
+                y0 = cy0 + street_w + margin + rng.uniform(0, max(0, block_h - bd - 2 * margin))
+                x0 = max(x0, cx0 + street_w)
+                y0 = max(y0, cy0 + street_w)
+                fp = _try_place(x0, y0, bw, bd)
+                if fp is None:
+                    continue
+                x0, y0, x1, y1 = fp
+                lift = rng.uniform(1.0, 2.0) * W
+                h = lift / SHEAR
+                base = roof_hues[rng.randrange(len(roof_hues))]
+                tone = rng.uniform(0.7, 1.0)
+                roof = np.array(base, dtype=np.float32) * tone
+                wall = np.clip(roof * WALL_DARKEN, 0, 255)
+                objects.append(Object(
+                    "building", float(x0), float(y0), float(x1), float(y1), h, roof, wall,
+                    _rooftop_details(rng, x0, y0, x1 - x0, y1 - y0, roof, W), float(y1),
+                ))
+
+    # water towers / chimneys / pylons (tall structures, periodic grid)
+    for _ in range(max(1, (nx * ny) // 6)):
+        bw = 0.5 * W; bd = 0.5 * W
+        x = rng.uniform(120, width - 120 - bw)
+        y = rng.uniform(120, P - 120 - bd)
+        if any(_rects_overlap((int(x), int(y), int(x + bw), int(y + bd)), pf) for pf in placed):
+            continue
+        placed.append((int(x), int(y), int(x + bw), int(y + bd)))
+        h = rng.uniform(1.5, 2.0) * W / SHEAR
+        objects.append(Object(
+            "watertower", x, y, x + bw, y + bd, h,
+            np.array([190, 70, 70], dtype=np.float32),
+            np.array([160, 160, 165], dtype=np.float32), [], y + bd,
+        ))
+    for _ in range(max(1, (nx * ny) // 8)):
+        bw = 0.35 * W; bd = 0.35 * W
+        x = rng.uniform(120, width - 120 - bw)
+        y = rng.uniform(120, P - 120 - bd)
+        if any(_rects_overlap((int(x), int(y), int(x + bw), int(y + bd)), pf) for pf in placed):
+            continue
+        placed.append((int(x), int(y), int(x + bw), int(y + bd)))
+        h = rng.uniform(1.2, 1.8) * W / SHEAR
+        objects.append(Object(
+            "chimney", x, y, x + bw, y + bd, h,
+            np.array([160, 160, 165], dtype=np.float32),
+            np.array([170, 90, 80], dtype=np.float32), [], y + bd,
+        ))
+    for _ in range(max(1, (nx * ny) // 10)):
+        bw = 0.25 * W; bd = 0.25 * W
+        x = rng.uniform(60, width - 60 - bw)
+        y = rng.uniform(60, P - 60 - bd)
+        if any(_rects_overlap((int(x), int(y), int(x + bw), int(y + bd)), pf) for pf in placed):
+            continue
+        placed.append((int(x), int(y), int(x + bw), int(y + bd)))
+        h = rng.uniform(1.4, 2.0) * W / SHEAR
+        objects.append(Object(
+            "pylon", x, y, x + bw, y + bd, h,
+            np.array([130, 130, 135], dtype=np.float32),
+            np.array([130, 130, 135], dtype=np.float32), [], y + bd,
+        ))
+
+    # sparse trees on grass (periodic, away from the seam margin)
+    grass_mask = (~water_mask) & (~forest_mask)
+    gy_, gx_ = np.nonzero(grass_mask)
+    margin = int(2 * W)
+    for _ in range(2 + (seed % 5)):
+        if len(gy_) == 0:
+            break
+        # pick a grass pixel away from the seam
+        cand = np.where((gy_ > margin) & (gy_ < P - margin))[0]
+        if len(cand) == 0:
+            cand = np.arange(len(gy_))
+        i = rng.choice(cand)
+        cy = int(gy_[i]); cx = int(gx_[i])
+        r = rng.uniform(0.2, 0.3) * W
+        trunk_len = rng.uniform(0.15, 0.25) * W
+        trunk_w = rng.uniform(0.08, 0.14) * W
+        h = rng.uniform(0.8, 1.4) * W / SHEAR
+        tfp = (int(round(cx - r)), int(round(cy - r)),
+               int(round(cx + r)), int(round(cy + r)))
+        if any(_rects_overlap(tfp, pf) for pf in placed):
+            continue
+        placed.append(tfp)
+        objects.append(Object(
+            "tree", cx - r, cy - r, cx + r, cy + r, h,
+            np.array([60, 120, 65], dtype=np.float32),
+            np.array([70, 50, 40], dtype=np.float32), [], cy + r,
+            radius=r, trunk_len=trunk_len, trunk_w=trunk_w,
+            trunk_colour=np.array([70, 50, 40], dtype=np.float32),
+            canopy_colour=np.array([40, 90, 50], dtype=np.float32),
+        ))
+
+    # cars on roads (within the tiled region, away from the seam)
+    n_cars = 8 + (seed % 9)
+    cw = 0.3 * W; ch = 0.22 * W
+    placed_cars = 0; attempts = 0
+    while placed_cars < n_cars and attempts < n_cars * 6:
+        attempts += 1
+        ys, xs = np.nonzero(road_mask)
+        if len(ys) == 0:
+            break
+        i = rng.randrange(len(ys))
+        y = int(ys[i]); x = int(xs[i])
+        x = min(max(x, 10), width - int(cw) - 10)
+        y = min(max(y, margin), P - int(ch) - margin)
+        x1 = x + cw; y1 = y + ch
+        if any(_rects_overlap((int(x), int(y), int(x1), int(y1)), pf) for pf in placed):
+            continue
+        placed.append((int(x), int(y), int(x1), int(y1)))
+        base = ([150, 70, 60], [90, 110, 140], [132, 132, 138])[rng.randrange(3)]
+        tone = rng.uniform(0.85, 1.0)
+        colour = np.array(base, dtype=np.float32) * tone
+        objects.append(Object("vehicle", x, y, x1, y1, 0.0,
+                              colour, colour, [], y1))
+        placed_cars += 1
+
+    # Keep every drawn extent inside a clean margin at the loop seam so the
+    # base tiles without clipping: wrap the streets above, and drop any
+    # structure whose roof/canopy/shadow would cross [0, P].
+    margin = int(3.5 * W)
+
+    def _extent(o: "Object"):
+        if o.kind in ("building", "hangar", "watertower", "chimney", "pylon"):
+            return o.y0 - o.height * SHEAR, o.y1
+        if o.kind == "tree":
+            cy = (o.y0 + o.y1) / 2.0
+            return cy - o.height * SHEAR, cy + o.radius + o.trunk_len
+        return o.y0, o.y1
+
+    objects = [o for o in objects
+               if _extent(o)[0] >= margin and _extent(o)[1] <= P - margin]
+
+    return Scene(width, P, W, land, water_mask, road_mask, objects,
+                 forest_mask=forest_mask, intersection_boxes=intersection_boxes,
+                 period_y=P)
+
+
+def build_scene(seed: int, width: int, height: int, regions: list, W: int = W,
+                period_y: int | None = None) -> Scene:
     """Build one scene: land cover + road network + buildings + trees + cars +
-    special structures.  Placement depends on `seed` only."""
+    special structures.  Placement depends on `seed` only.
+
+    When `period_y` is set the result is periodic with that period (tiles
+    seamlessly vertically); `height` must be a multiple of `period_y` and the
+    scene is the P-tall periodic scene tiled up to `height`."""
+    if period_y is not None:
+        if height % period_y != 0:
+            raise ValueError("height must be a multiple of period_y")
+        base = _build_scene_periodic_tall(seed, width, period_y, W)
+        n = height // period_y
+        if n == 1:
+            return base
+        land = np.tile(base.land_cover, (n, 1, 1))
+        water = np.tile(base.water_mask, (n, 1))
+        road = np.tile(base.road_mask, (n, 1))
+        forest = (np.tile(base.forest_mask, (n, 1))
+                  if base.forest_mask is not None else None)
+        objects = list(base.objects)
+        boxes = list(base.intersection_boxes or [])
+        for t in range(1, n):
+            off = t * period_y
+            for o in base.objects:
+                objects.append(Object(
+                    o.kind, o.x0, o.y0 + off, o.x1, o.y1 + off, o.height,
+                    o.roof, o.wall, list(o.detail), o.base_y + off,
+                    o.radius, o.trunk_len, o.trunk_w, o.trunk_colour, o.canopy_colour))
+            for (x0, y0, x1, y1) in (base.intersection_boxes or []):
+                boxes.append((x0, y0 + off, x1, y1 + off))
+        return Scene(width, height, W, land, water, road, objects,
+                     forest_mask=forest, intersection_boxes=boxes,
+                     period_y=period_y)
+    # ---- non-periodic path (unchanged) ----
     rng = random.Random(seed)
     water_mask = np.zeros((height, width), dtype=bool)
     land, water_mask, forest_mask = _land_cover(seed, width, height, W)
@@ -830,7 +1098,7 @@ def _window_rows(rgb, x0, x1, y_top, y_bottom, W):
         y = y1 + gap
 
 
-def render_scene(scene: Scene, shear: float) -> np.ndarray:
+def _render_scene_impl(scene: Scene, shear: float) -> np.ndarray:
     """Paint the scene with the given shear.  shear=0 -> flat roofs, no walls.
     Returns uint8 RGB already snapped to the explicit palette."""
     W = scene.W
@@ -841,7 +1109,8 @@ def render_scene(scene: Scene, shear: float) -> np.ndarray:
     boxes = scene.intersection_boxes or []
 
     # ---- roads: asphalt + edge + centre lines --------------------------
-    noise = fbm(12345, (h, w), octaves=2, persistence=0.5, scale=max(8.0, w / 4.0))
+    noise = fbm(12345, (h, w), octaves=2, persistence=0.5, scale=max(8.0, w / 4.0),
+                periodic_y=scene.period_y is not None, period_y=scene.period_y)
     a1 = np.array([82, 80, 86], dtype=np.float32)
     a2 = np.array([100, 98, 104], dtype=np.float32)
     asphalt = _lerp(a1, a2, np.clip(noise, 0, 1)[..., None])
@@ -853,11 +1122,22 @@ def render_scene(scene: Scene, shear: float) -> np.ndarray:
     rgb[bridge_mask] = deck_col
 
     # edge lines (light grey), excluded from intersection boxes
-    inner = np.zeros_like(scene.road_mask)
-    inner[1:-1, 1:-1] = (
-        scene.road_mask[2:, 1:-1] & scene.road_mask[:-2, 1:-1] &
-        scene.road_mask[1:-1, 2:] & scene.road_mask[1:-1, :-2])
-    border = scene.road_mask & ~inner
+    rm = scene.road_mask
+    if scene.period_y is not None:
+        # cyclic in y so the loop seam is a normal interior row (non-cyclic
+        # shifts would treat y=0/height-1 as edges and break the tile);
+        # x stays non-cyclic (the loop axis is y).
+        up = np.roll(rm, 1, axis=0)
+        down = np.roll(rm, -1, axis=0)
+        left = np.zeros_like(rm); left[:, 1:] = rm[:, :-1]
+        right = np.zeros_like(rm); right[:, :-1] = rm[:, 1:]
+        inner = up & down & left & right
+    else:
+        inner = np.zeros_like(rm)
+        inner[1:-1, 1:-1] = (
+            rm[2:, 1:-1] & rm[:-2, 1:-1] &
+            rm[1:-1, 2:] & rm[1:-1, :-2])
+    border = rm & ~inner
     for (x0, y0, x1, y1) in boxes:
         border[max(0, y0):min(h, y1), max(0, x0):min(w, x1)] = False
     rgb[border] = np.array([205, 205, 205], dtype=np.float32)
@@ -899,7 +1179,13 @@ def render_scene(scene: Scene, shear: float) -> np.ndarray:
                 continue
             if is_vertical:
                 ys = np.arange(s0, s1 + 1)
-                dash = (ys % period) < step
+                # Dash phase must repeat at the loop seam: anchor it to period_y
+                # when the scene is periodic (absolute ys % 16 would not tile if
+                # period_y is not a multiple of the dash period).
+                if scene.period_y is not None:
+                    dash = ((ys % scene.period_y) % period) < step
+                else:
+                    dash = (ys % period) < step
                 for ccx in (fixed - 1, fixed):
                     if 0 <= ccx < w:
                         col = rgb[s0:s1 + 1, ccx].copy()
@@ -940,8 +1226,9 @@ def render_scene(scene: Scene, shear: float) -> np.ndarray:
                 if len(runs):
                     _draw_centre_on_line(ccy, int(runs[0]), int(runs[-1]), False)
 
-    # ---- stop lines at intersection edges (span road width) --------------
-    stop_col = np.array([90, 90, 96], dtype=np.float32)
+    # Stop lines are optional markings and are drawn as absolute rects that
+    # would cross the loop seam, so they are skipped on periodic scenes
+    # (roads/edge/centre lines/bridges are periodic; stop lines are not).
     street_w = max(2, int(0.8 * W))
     hw = street_w // 2
     avenue_strips = []  # (x0, x1)
@@ -956,40 +1243,45 @@ def render_scene(scene: Scene, shear: float) -> np.ndarray:
         rmax = int(row_road.max())
         for cy in np.where(row_road > rmax * 0.8)[0]:
             street_strips.append((max(0, cy - hw), min(h, cy + hw)))
-    t = 2
-    for (ax0, ax1) in avenue_strips:
-        for (sy0, sy1) in street_strips:
-            _fill_rect(rgb, ax0, max(0, sy0 - t - 1), ax1, sy0, stop_col)     # north
-            _fill_rect(rgb, ax0, sy1, ax1, min(h, sy1 + t + 1), stop_col)     # south
-    for (sy0, sy1) in street_strips:
+    if scene.period_y is None:
+        stop_col = np.array([90, 90, 96], dtype=np.float32)
+        t = 2
         for (ax0, ax1) in avenue_strips:
-            _fill_rect(rgb, max(0, ax0 - t - 1), sy0, ax0, sy1, stop_col)     # west
-            _fill_rect(rgb, ax1, sy0, min(w, ax1 + t + 1), sy1, stop_col)     # east
+            for (sy0, sy1) in street_strips:
+                _fill_rect(rgb, ax0, max(0, sy0 - t - 1), ax1, sy0, stop_col)     # north
+                _fill_rect(rgb, ax0, sy1, ax1, min(h, sy1 + t + 1), stop_col)     # south
+        for (sy0, sy1) in street_strips:
+            for (ax0, ax1) in avenue_strips:
+                _fill_rect(rgb, max(0, ax0 - t - 1), sy0, ax0, sy1, stop_col)     # west
+                _fill_rect(rgb, ax1, sy0, min(w, ax1 + t + 1), sy1, stop_col)     # east
 
     # ---- bridge railings: thin dark lines on both road edges, 1W beyond bank
-    railing_col = np.array([45, 45, 48], dtype=np.float32)
-    rail_extend = W
-    for (ax0, ax1) in avenue_strips:
-        # sample water at the centre of the avenue strip
-        cx = (ax0 + ax1) // 2
-        col_water = scene.water_mask[:, cx]
-        runs = np.where(col_water)[0]
-        if len(runs) == 0:
-            continue
-        groups = []
-        g0 = runs[0]; g1 = runs[0]
-        for y in runs[1:]:
-            if y == g1 + 1:
-                g1 = y
-            else:
-                groups.append((g0, g1)); g0 = y; g1 = y
-        groups.append((g0, g1))
-        for (gy0, gy1) in groups:
-            ry0 = max(0, gy0 - rail_extend)
-            ry1 = min(h - 1, gy1 + rail_extend)
-            for rx in (ax0, ax1 - 1):
-                if 0 <= rx < w:
-                    rgb[ry0:ry1 + 1, rx] = railing_col
+    # They extend W past the bank and would not tile, so they are skipped on
+    # periodic scenes (the deck and bridge shadow remain).
+    if scene.period_y is None:
+        railing_col = np.array([45, 45, 48], dtype=np.float32)
+        rail_extend = W
+        for (ax0, ax1) in avenue_strips:
+            # sample water at the centre of the avenue strip
+            cx = (ax0 + ax1) // 2
+            col_water = scene.water_mask[:, cx]
+            runs = np.where(col_water)[0]
+            if len(runs) == 0:
+                continue
+            groups = []
+            g0 = runs[0]; g1 = runs[0]
+            for y in runs[1:]:
+                if y == g1 + 1:
+                    g1 = y
+                else:
+                    groups.append((g0, g1)); g0 = y; g1 = y
+            groups.append((g0, g1))
+            for (gy0, gy1) in groups:
+                ry0 = max(0, gy0 - rail_extend)
+                ry1 = min(h - 1, gy1 + rail_extend)
+                for rx in (ax0, ax1 - 1):
+                    if 0 <= rx < w:
+                        rgb[ry0:ry1 + 1, rx] = railing_col
 
     # ---- bridge shadow on water down-right (offset = lift) -------------
     shadow_offset_x = int(round(lift * SHADOW[0]))
@@ -1052,6 +1344,29 @@ def render_scene(scene: Scene, shear: float) -> np.ndarray:
     return snap_to_palette(rgb)
 
 
+def render_scene(scene: Scene, shear: float) -> np.ndarray:
+    """Render a scene.  When `scene.period_y` is set, the result is tiled
+    from the periodic base (first `period_y` rows) so the output is byte-
+    identical across its vertical period."""
+    if scene.period_y is not None:
+        P = scene.period_y
+        base_objs = [o for o in scene.objects if o.y0 < P]
+        base_boxes = [b for b in (scene.intersection_boxes or []) if b[1] < P]
+        base_forest = (scene.forest_mask[:P]
+                       if scene.forest_mask is not None else None)
+        base_scene = Scene(scene.width, P, scene.W,
+                           scene.land_cover[:P], scene.water_mask[:P],
+                           scene.road_mask[:P], base_objs,
+                           forest_mask=base_forest,
+                           intersection_boxes=base_boxes, period_y=P)
+        base_img = _render_scene_impl(base_scene, shear)
+        n = scene.height // P
+        if n <= 1:
+            return base_img
+        return np.tile(base_img, (n, 1, 1))
+    return _render_scene_impl(scene, shear)
+
+
 def render_flat(scene: Scene) -> np.ndarray:
     return render_scene(scene, FLAT)
 
@@ -1065,6 +1380,7 @@ def render_oblique_layer(stage: Stage, layer: Layer) -> tuple[np.ndarray, None]:
     width = max(1, layer.width)
     height = max(1, layer.height)
     seed = _base_seed(stage, layer)
-    scene = build_scene(seed, width, height, layer.regions, W)
+    period_y = layer.height if layer.kind == "loop" else None
+    scene = build_scene(seed, width, height, layer.regions, W, period_y=period_y)
     rgb = render_scene(scene, CARD_SHEAR)
     return rgb, None
