@@ -29,3 +29,15 @@ Layout 16 B/instance (`gfx.h`); batch count passed as int. No documented instanc
 - ROM usage: 1,590,268 B of 4,194,304 B (~38%).
 - ASSET region defined at 0x60000000, size ARCADE1_ASSET_SIZE (`src/arcade1/memory.c:46-47`); bus resolves REGION_ASSET (`memory.c:141-142`), so tile data can live there.
 - SPRITE_RGBA_BATCH address handling: video.c dispatches batch at line 1416; memory bus accepts ASSET addresses.
+
+## T0c additional
+- Scroll speed: `scroll += scroll_v(alt)` at flyover.c:2602; `scroll_v()` at :426 returns 1..3 px/frame depending on altitude.
+- Map is 30x68 tiles (960x2160) wrapping via `% world_h` at draw_ground :2714.
+- Playtest: `games/flyover/playtest/scorecard.py` (options: see README).
+- video.c batch dispatch at :1416; memory bus accepts ASSET addresses (memory.c:46-47).
+
+## Answers (T0c)
+a. Tile count per biome: sky 194, farm 206, forest 86, strat 2 base + 36 cloud = 524 total. Each 32x32 RGBA = 4096 B -> ~2.1 MB.
+b. Host ms/frame: unknown: no timing harness in repo (no frame-time measurement tool).
+c. Playtest rig: biome not selectable (scenario-driven via demo_input.txt); enemies on; scroll speed fixed by scroll_v() 1-3 px/frame; no PNG frame output (uses --capture manually). mapview would need biome select, enemy toggle, fixed scroll, frame dump.
+d. video.c batch validation: instance count loop `for (uint32_t i = 0; i < count; i++)` (line ~1258); table address range check `if (ea + 16u > ram_end)` where `ram_end = ARCADE1_RAM_BASE + ARCADE1_RAM_SIZE` (lines ~1260-1263); alignment none enforced (stride default 16). ASSET-resident tile pixel source accepted via memory bus (memory.c:46-47); no test proves it.
