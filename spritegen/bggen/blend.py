@@ -162,7 +162,26 @@ def blend_tiles(stage: Stage, root: Path, layer_names: set[str] | None = None) -
             else:
                 blended = base_full
             if layer.kind == "loop":
-                blended = blended[loop_offset:loop_offset + layer.height]
+                # Seam closure after tiled SD.  Crop row 0 comes from the
+                # top tile and crop row H-1 from the bottom tile, so their
+                # colours differ slightly even after LAB matching.  The
+                # padded canvas already carries a continuation copy of rows
+                # 0..offset at its bottom (adjacent to row H-1); crossfade
+                # the top `offset` rows from that copy into the main crop
+                # so the loop wraps without a step (128 rows at 960x540).
+                height = layer.height
+                offset = loop_offset
+                main = blended[offset:offset + height].copy()
+                if offset > 0 and offset <= height:
+                    t = (np.arange(offset, dtype=np.float32) /
+                         float(offset))[:, None, None]
+                    continuation = blended[offset + height:
+                                          offset + height + offset]
+                    main[:offset] = np.rint(
+                        continuation.astype(np.float32) * (1.0 - t) +
+                        main[:offset].astype(np.float32) * t
+                    ).astype(np.uint8)
+                blended = main
             elif blended.shape[:2] != (layer.height, layer.width):
                 blended = np.asarray(
                     Image.fromarray(blended).resize(

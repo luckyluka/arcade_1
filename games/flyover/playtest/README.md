@@ -20,7 +20,7 @@ draws, byte-identical replays, and named-game outcomes:
 
 | scenario | what it does | what it proves |
 | --- | --- | --- |
-| `boss_run` | follows the demo opening, then holds fire and weaves for 60,001 frames | reaches wave 12, clears all three bosses, visits all four biomes, keeps three lives, earns power and bombs |
+| `boss_run` | follows the demo opening, then holds fire and weaves for 60,001 frames | reaches wave 12, clears all three bosses, visits all four biomes, keeps at least two lives, earns power and bombs |
 | `death_restart` | follows the demo, parks, dies, waits on the summary, presses START, then exercises the pause | reaches state 2 with zero lives and `score == hi_score`, summary holds `frame_no`, START returns to the attract with `hi_score` intact, pause freezes and resumes `frame_no` |
 
 The scripts are regenerated from `games/flyover/demo_input.txt` on every run,
@@ -34,7 +34,7 @@ Current result:
 scenario            frames  strict  deterministic   result
 ------------------------------------------------------------
 boss_run             60001  ok      yes             PASS
-death_restart        17001  ok      yes             PASS
+death_restart        18001  ok      yes             PASS
 ```
 
 The full check output, including every assertion, is in

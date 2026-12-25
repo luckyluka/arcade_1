@@ -6,7 +6,10 @@
  * pick one of three ships before launch (card 11.8). Every sprite is
  * spritegen art (ships keyed from cutouts, fx from fx.py, ground parts
  * from the SD pack) compiled by arc1-assetc from games/flyover/assets.json
- * — prep_art.py regenerates both that manifest and the art strips.
+ * — prep_art.py regenerates both that manifest and the art strips. The
+ * four background biomes are 30x68 maps of 32x32 32-bit RGBA tiles in
+ * bg_tiles_assets.h, drawn as two software tilemap batches (opaque base
+ * plus stratosphere cloud overlay) through gfx_sprite_rgba_batch().
  *
  * The fleet — kind, behaviour, hit points, score:
  *   0 diver   straight dive, no gun                    1 hp   100
@@ -54,19 +57,16 @@
  *          (absorbs one hit, ring round the hull), B bomb charge.
  *          Which drop is a pure function of the kind + `kills`.
  *
- * Sections and a boss (card 11.3): the world is four sections, one per
- * five waves — biome = ((wave-1)/5) & 3 — sky (the shipped look),
- * farmland (warm, dense), forest (canopy greens + trees), stratosphere
- * (indigo, no fields). Every 10th wave spawns the boss alone
- * instead of the fleet: hp 20+4*wave, descends to a hover line, patrols
- * and fans five needles through the same tell bar every gun foe shows;
- * 2000 points. Killing it detonates a shockwave: every enemy needle
- * and every foe still alive is destroyed (with score and drops), then
- * the spawn clock and a short invulnerability give a breather. No fleet
- * spawns while a boss lives. The look (ground colours, band/field/tree
- * density, the horizon band and the four-slab sky gradient) is a table
- * lookup on `biome` — no timers, no dice. There are no clouds: they
- * were removed in `4fb3af4`.
+ * Sections and a boss (card 11.3): the world is four altitude biomes —
+ * sky, farmland, forest, stratosphere — each with its own generated
+ * 32-bit RGBA tilemap, selected when `biome` changes.
+ * Every 10th wave spawns the boss alone instead of the fleet: hp
+ * 20+4*wave, descends to a hover line, patrols and fans five needles
+ * through the same tell bar every gun foe shows; 2000 points. Killing
+ * it detonates a shockwave: every enemy needle and every foe still
+ * alive is destroyed (with score and drops), then the spawn clock and a
+ * short invulnerability give a breather. No fleet spawns while a boss
+ * lives. The look is a `biome` table lookup — no timers, no dice.
  *
  * Freestanding C for RV32IM: no libc, 32-bit arithmetic only, and fully
  * deterministic — every spawn, drop, structure and shot rhythm is a pure
@@ -87,22 +87,12 @@
 #include "assets.h"
 #include "level.h"
 #include "text.h"
-#include "ship8_007_assets.h"
-#include "ship8_003_assets.h"
-#include "ship8_008_assets.h"
-#include "ship8_009_assets.h"
-#include "ship8_010_assets.h"
-#include "ship8_011_assets.h"
-#include "ship8_012_assets.h"
-#include "ship8_013_assets.h"
-#include "ship8_014_assets.h"
-#include "ship8_015_assets.h"
-#include "ship8_016_assets.h"
+#include "ship8_half_rgba.h"
 #include "orb_pickup_assets.h"
 #include "effects/bolt_cyan/bolt_cyan_assets.h"
 #include "effects/needle_cyan/needle_cyan_assets.h"
 #include "boom_combined_assets.h"
-#include "ground8_assets.h"
+#include "bg_tiles_assets.h"
 
 /* 8-bpp effect frame tables (each _fNN is a separate static array) */
 static const unsigned char *const bolt_cyan_frames[BOLT_CYAN_FRAMES] = {
@@ -125,9 +115,8 @@ static const unsigned char *const boom_small_frames[BOOM_SMALL_FRAMES] = {
 #define SCREEN_W 960
 #define SCREEN_H 540
 #define HUD_H    32
-/* ground geometry is per-biome now (band_h, field_w below): the section
- * tables pick the band height and the field spacing, 0 field_w = no
- * boundary lines at all (the stratosphere has no fields to divide) */
+/* Ground geometry is per-biome now (band_h below): the section table picks
+ * the band height that ground fire and flak bursts stand on. */
 
 #define BTN_UP     0x1u
 #define BTN_DOWN   0x2u
@@ -162,7 +151,6 @@ static const unsigned char *const boom_small_frames[BOOM_SMALL_FRAMES] = {
 #define CLEAR_CHAIN_CAP 3     /* max chain steps from one bomb / shockwave  */
 #define ALT_TOP         1000  /* starting altitude (stratosphere)           */
 #define ALT_GROUND      350   /* below this, shots/bombs hit ground objects */
-#define ALT_FADE        200   /* fade band above ALT_GROUND (350..550)      */
 #define DIST_STEP       2     /* px flown per flying frame (constant rate)  */
 #define GOBJ_MAX        10    /* ground objects alive at once               */
 #define GOBJ_SPACING    80    /* scroll px between ground-object slots      */
@@ -230,8 +218,6 @@ int n_drops = 0;              /* pickups dropped this game           */
  * the rest is the look it selects and the boss fight's state */
 int biome = 0;                /* 0 sky, 1 farmland, 2 forest, 3 strat */
 int band_h = 16;              /* ground band height, px              */
-int field_w = 96;             /* field boundary spacing; 0 = none    */
-int tree_step = 0;            /* band rows between trees; 0 = none   */
 int n_boss = 0;               /* bosses faced this game              */
 int boss_hp = 0;              /* the live boss's hp; 0 = none        */
 int boss_max = 0;             /* hp it entered with — the bar's scale */
@@ -272,7 +258,6 @@ static int flak_timer;        /* frames until next flak burst         */
 static int hit_t;             /* frames left of a non-fatal hit's feedback:
                                * fast flicker, red ring, edge flash       */
 static int alt_flash;         /* HUD flash frames on ALT_GROUND crossing  */
-static int gdetail;           /* 0 smooth slabs, 1 fade band, 2 full      */
 static int px_fp, py_fp;      /* 4.4 fixed-point player position          */
 static int raw_score;         /* unmultiplied score for free-bomb pacing  */
 static int chain_flash;       /* HUD flash frames on new best_chain       */
@@ -290,13 +275,21 @@ static unsigned c_hp;          /* the hull bar's filled segments         */
 static unsigned c_go[8];       /* ground objects: dark, steel, wall, roof,
                                 * rubble, windows, concrete (runway/bridge) */
 static unsigned c_shield;      /* the ring round a buffered hull         */
-static unsigned ground_col[8];
-static unsigned ground_seam_col;   /* bank 6 entry 16: current seam colour  */
-#define GROUND_BATCH_MAX 4096
-static unsigned char ground_batch[GROUND_BATCH_MAX * 16]; /* SPRITE8_BATCH table */
-static int ground_batch_n;
-static unsigned char ground_seam_v[2 * 48];   /* 2 x max band_h, index 16 */
-static unsigned char ground_seam_h[2 * 384];  /* max 2*field_w x 2, index 16 */
+/* Software tilemap for the RGBA biome background.  The batch instance
+ * layout is the 16-byte SPRITE_RGBA_BATCH format from gfx.h (+12 alpha is
+ * 0 = skip, 255 = no change; the per-pixel alpha still blends).  The
+ * visible playfield is 30x18 32px tiles: 960 px wide and enough rows to
+ * cover the 540px screen at any sub-tile scroll offset. */
+#define BG_VIS_ROWS 18
+struct bg_inst {
+    short x, y;
+    unsigned addr;
+    unsigned char w, h, bank, flags, alpha;
+    unsigned char pad[3];
+};
+typedef char bg_inst_layout_check[(sizeof(struct bg_inst) == 16) ? 1 : -1];
+static struct bg_inst bg_base_inst[BG_TILE_COLS * BG_VIS_ROWS];
+static struct bg_inst bg_cloud_inst[BG_TILE_COLS * BG_VIS_ROWS];
 
 /* t = frames alive (the dart's strafe rhythm, the sentry's shift timer);
  * hold = the sentry's hover line, y. Both set for every kind so spawn
@@ -439,23 +432,6 @@ static int scroll_v(int a)
     return 3;
 }
 
-/* Ground visibility fades in: 0 = smooth slabs above ALT_GROUND + ALT_FADE,
- * 1 = fade band (seams + sparse trees), 2 = full detail below ALT_GROUND. */
-static const struct { short min_alt; unsigned char detail; } detail_tab[] = {
-    { ALT_GROUND + ALT_FADE, 0 },
-    { ALT_GROUND,            1 },
-    { 0,                     2 },
-};
-
-static int ground_detail(int a)
-{
-    int i;
-    for (i = 0; i < 3; i++)
-        if (a >= detail_tab[i].min_alt)
-            return detail_tab[i].detail;
-    return 2;
-}
-
 /* per section: the chance (%) a slot holds an object and which kind the
  * slot's hash picks (4 entries, chosen by hash bits) */
 static const unsigned char go_chance[4] = { 0, 50, 65, 0 };
@@ -520,25 +496,32 @@ static const sprite4_ref *foe_ref(int kind)
     }
 }
 
-/* Collision box and size for 8-bpp ship kinds (foe_ref() still returns the
- * old 4-bpp refs for collision metadata; these give the right boxes for the
- * larger 8-bpp ships). */
+/* Collision box and size for the 8-bpp ship kinds.  The legacy gameplay
+ * boxes and full-size reference dimensions stay unchanged so halving the
+ * drawn art does not alter hit detection, wall bounce or blast placement. */
 static void foe_box(int kind, int *cx, int *cy, int *cw, int *ch,
                     int *w, int *h)
 {
+    int x = 0, y = 0, bw = 0, bh = 0, sw = 0, sh = 0;
     switch (kind) {
-    case 0:  *cx=24; *cy=50; *cw=30; *ch=28; *w=SHIP8_003_W;  *h=SHIP8_003_H;  break;
-    case 1:  *cx=32; *cy=50; *cw=40; *ch=28; *w=SHIP8_008_W;  *h=SHIP8_008_H;  break;
-    case 2:  *cx=24; *cy=50; *cw=40; *ch=28; *w=SHIP8_009_W;  *h=SHIP8_009_H;  break;
-    case 3:  *cx=28; *cy=50; *cw=40; *ch=28; *w=SHIP8_010_W;  *h=SHIP8_010_H;  break;
-    case 4:  *cx=33; *cy=50; *cw=40; *ch=28; *w=SHIP8_011_W;  *h=SHIP8_011_H;  break;
-    case 5:  *cx=40; *cy=50; *cw=40; *ch=28; *w=SHIP8_012_W;  *h=SHIP8_012_H;  break;
-    case 6:  *cx=35; *cy=50; *cw=40; *ch=28; *w=SHIP8_014_W;  *h=SHIP8_014_H;  break;
-    case 7:  *cx=55; *cy=50; *cw=40; *ch=28; *w=SHIP8_015_W;  *h=SHIP8_015_H;  break;
-    case 8:  *cx=45; *cy=50; *cw=40; *ch=28; *w=SHIP8_016_W;  *h=SHIP8_016_H;  break;
-    case 9:  *cx=35; *cy=50; *cw=40; *ch=28; *w=SHIP8_013_W;  *h=SHIP8_013_H;  break;
-    default: *cx=0;  *cy=0;  *cw=0;  *ch=0;  *w=0;   *h=0;   break;
+    case 0:  x=24; y=50; bw=30; bh=28; sw=SHIP8_003_W*2; sh=SHIP8_003_H*2; break;
+    case 1:  x=32; y=50; bw=40; bh=28; sw=SHIP8_008_W*2; sh=SHIP8_008_H*2; break;
+    case 2:  x=24; y=50; bw=40; bh=28; sw=SHIP8_009_W*2; sh=SHIP8_009_H*2; break;
+    case 3:  x=28; y=50; bw=40; bh=28; sw=SHIP8_010_W*2; sh=SHIP8_010_H*2; break;
+    case 4:  x=33; y=50; bw=40; bh=28; sw=SHIP8_011_W*2; sh=SHIP8_011_H*2; break;
+    case 5:  x=40; y=50; bw=40; bh=28; sw=SHIP8_012_W*2; sh=SHIP8_012_H*2; break;
+    case 6:  x=35; y=50; bw=40; bh=28; sw=SHIP8_014_W*2; sh=SHIP8_014_H*2; break;
+    case 7:  x=55; y=50; bw=40; bh=28; sw=SHIP8_015_W*2; sh=SHIP8_015_H*2; break;
+    case 8:  x=45; y=50; bw=40; bh=28; sw=SHIP8_016_W*2; sh=SHIP8_016_H*2; break;
+    case 9:  x=35; y=50; bw=40; bh=28; sw=SHIP8_013_W*2; sh=SHIP8_013_H*2; break;
+    default: break;
     }
+    if (cx) *cx = x;
+    if (cy) *cy = y;
+    if (cw) *cw = bw;
+    if (ch) *ch = bh;
+    if (w)  *w = sw;
+    if (h)  *h = sh;
 }
 
 /* One sprite per pickup kind (P green, S cyan, B orange — the orb
@@ -579,11 +562,11 @@ struct ship_def {
 
 static const struct ship_def ships[SHIP_COUNT] = {
     /* Delta: balanced (hull retuned 4 -> 3 in card 11.6) */
-    { "DELTA",   48, 3,  9, 0, 1, 3, 30, 2, 3 },
+    { "DELTA",   255, 3,  9, 0, 1, 3, 30, 2, 3 },
     /* Needle: fast, 2 hull, tight dense volley, weak bomb */
-    { "NEEDLE",  64, 2,  7, 1, 1, 2, 24, 2, 2 },
+    { "NEEDLE",  255, 2,  7, 1, 1, 2, 24, 2, 2 },
     /* Bulwark: slow, 5 hull, wide spread, strong bomb, slower fire */
-    { "BULWARK", 36, 5, 12, 2, 1, 5, 36, 3, 5 },
+    { "BULWARK", 255, 5, 12, 2, 1, 5, 36, 3, 5 },
 };
 static const struct ship_def *sd = &ships[0];
 
@@ -670,8 +653,8 @@ static int overlap(int ax, int ay, int aw, int ah,
     return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 }
 
-/* 32-bit avalanche hash: the ground's field colours come from this, never
- * from a table that could drift between builds. */
+/* 32-bit avalanche hash: ground-object slots derive from this, never from
+ * a table that could drift between builds. */
 static unsigned hash(unsigned x)
 {
     x *= 2654435761u;
@@ -682,50 +665,18 @@ static unsigned hash(unsigned x)
 
 /* --- sections (card 11.3) ------------------------------------------------ */
 /* Four sections, one per five waves: biome = ((wave-1)/5) & 3.
- *
- * Ground and haze colours, with their provenance:
- *   0 SKY          the shipped field palette and haze, unchanged.
- *   1 FARMLAND     the shipped palette warm-shifted x5/4, x9/8, x3/4
- *                  (harvest), denser bands (12 px) and fields (64 px).
- *   2 FOREST       forest_00.png's canopy greens (#08560D #138F12
- *                  #2DA116 #34CA18 #4CCF19 #53E81A) with its near-black
- *                  gap #091313 as the boundary colour and rock grey
- *                  #394445 in the water slot; trees every 2nd row.
- *   3 STRATOSPHERE sky_stratosphere.png's eight vertical slabs, top to
- *                  bottom (#0B1741 .. #254B99): no fields, no clouds.
- * The card's "palette bank" per biome is this table: the ground is
- * rect-drawn (direct 565), so a section costs no palette bank — the
- * last two banks went to the boss and the tree instead. */
-static const unsigned char ground_tab[4][8][3] = {
-    { {0x2E,0x5A,0x28}, {0x3E,0x74,0x33}, {0x55,0x8C,0x3A}, {0x74,0x94,0x40},
-      {0x8C,0x7A,0x3C}, {0x6B,0x53,0x33}, {0x2B,0x4E,0x63}, {0x47,0x6B,0x36} },
-    { {0x3A,0x65,0x1E}, {0x4D,0x82,0x26}, {0x6A,0x9D,0x2B}, {0x91,0xA6,0x30},
-      {0xAF,0x89,0x2D}, {0x86,0x5D,0x26}, {0x36,0x58,0x4A}, {0x59,0x78,0x28} },
-    { {0x08,0x56,0x0D}, {0x13,0x8F,0x12}, {0x2D,0xA1,0x16}, {0x34,0xCA,0x18},
-      {0x4C,0xCF,0x19}, {0x09,0x13,0x13}, {0x39,0x44,0x45}, {0x53,0xE8,0x1A} },
-    { {0x0B,0x17,0x41}, {0x0F,0x1E,0x4E}, {0x12,0x26,0x5A}, {0x16,0x2D,0x67},
-      {0x1A,0x35,0x73}, {0x1E,0x3C,0x80}, {0x21,0x44,0x8C}, {0x25,0x4B,0x99} },
-};
+ *  0 SKY           1 FARMLAND     2 FOREST       3 STRATOSPHERE
+ * Each section has a 30x68 map of 32-bit RGBA 32x32 tiles
+ * (bg_tiles_assets.h), drawn as a vertically wrapping software tilemap.
+ * `band_h` stays: ground fire, flak bursts and ground-gated shots still
+ * use the section's horizon band height. */
 static const unsigned char band_tab[4]  = { 32, 24, 32, 48 };
-static const unsigned char field_tab[4] = { 192, 128, 192, 0 };
-static const unsigned char tree_tab[4]  = { 0, 8, 4, 0 };
 
-/* Load a section's look. Called only when `biome` changes (update()), so
- * the copy cost is once per five waves, not per frame. */
+/* Load a section's look. The background tile tables are selected directly
+ * from `biome` in draw_ground(), so only the ground band changes here. */
 static void apply_biome(int b)
 {
-    int i;
-    for (i = 0; i < 8; i++)
-        ground_col[i] = arcade1_rgb(ground_tab[b][i][0],
-                                    ground_tab[b][i][1],
-                                    ground_tab[b][i][2]);
-    band_h    = band_tab[b];
-    field_w   = field_tab[b];
-    tree_step = tree_tab[b];
-    ground_seam_col = ((unsigned)ground_tab[b][5][0] << 16) |
-                      ((unsigned)ground_tab[b][5][1] << 8) |
-                      (unsigned)ground_tab[b][5][2];
-    gfx_pal_upload(6 * 256 + 16, &ground_seam_col, 1);
+    band_h = band_tab[b];
 }
 
 static void init_world(void)
@@ -752,31 +703,11 @@ static void init_world(void)
     gfx_pal_upload(10 * 256, ace_palette, 16);
     gfx_pal_upload(11 * 256, bank_11_palette, 16);
     gfx_pal_upload(12 * 256, bank_12_palette, 16);
-    gfx_pal_upload(13 * 256, ship8_007_pal_main, 256);
     /* effect palettes: banks freed by replacing 4-bpp bolts/needles/booms */
     gfx_pal_upload(0 * 256, needle_cyan_pal_main, 256);   /* bank 0: was player */
-    gfx_pal_upload(1 * 256, ship8_003_pal_main, 256);     /* bank 1: ship8_003 enemy */
-    gfx_pal_upload(2 * 256, ship8_008_pal_main, 256);     /* bank 2: ship8_008 enemy */
     gfx_pal_upload(3 * 256, bolt_cyan_pal_main, 256);     /* bank 3: was bolt/needle 4-bpp */
-    gfx_pal_upload(4 * 256, ship8_013_pal_main, 256);     /* bank 4: ship8_013 enemy */
     gfx_pal_upload(5 * 256, boom_combined_pal_main, 256);   /* bank 5: boom_s+boom_b (shared) */
-    /* bank 6: gfield+tree 8bpp; entry 16 is reserved for the seam colour */
-    gfx_pal_upload(6 * 256, ground8_pal_main, 256);
-    ground_seam_col = ((unsigned)ground_tab[0][5][0] << 16) |
-                      ((unsigned)ground_tab[0][5][1] << 8) |
-                      (unsigned)ground_tab[0][5][2];
-    gfx_pal_upload(6 * 256 + 16, &ground_seam_col, 1);
-    for (i = 0; i < 2 * 48; i++)
-        ground_seam_v[i] = 16u;
-    for (i = 0; i < 2 * 384; i++)
-        ground_seam_h[i] = 16u;
-    gfx_pal_upload(7 * 256, ship8_009_pal_main, 256);     /* bank 7: ship8_009 enemy */
-    gfx_pal_upload(8 * 256, ship8_010_pal_main, 256);     /* bank 8: ship8_010 enemy */
-    gfx_pal_upload(9 * 256, ship8_011_pal_main, 256);     /* bank 9: ship8_011 enemy */
-    gfx_pal_upload(10 * 256, ship8_012_pal_main, 256);    /* bank 10: ship8_012 enemy */
-    gfx_pal_upload(11 * 256, ship8_014_pal_main, 256);    /* bank 11: ship8_014 enemy */
-    gfx_pal_upload(12 * 256, ship8_015_pal_main, 256);    /* bank 12: ship8_015 enemy */
-    gfx_pal_upload(14 * 256, ship8_016_pal_main, 256);    /* bank 14: ship8_016 enemy */
+    /* bank 6: legacy boom_b palette; RGBA tile backgrounds need no bank */
     gfx_pal_upload(15 * 256, orb_pickup_pal_main, 256);   /* bank 15: pickup orbs (shared) */
 
     c_hud    = arcade1_rgb(0x18, 0x1C, 0x28);
@@ -802,8 +733,7 @@ c_go[7]  = arcade1_rgb(0x18, 0x1C, 0x24);   /* shadow / grounding pad */
     /* the shield ring: brighter than the lives cyan, one step the HUD
      * never uses, so it reads as a bubble, not as a number */
     c_shield = arcade1_rgb(0x8C, 0xF0, 0xFF);
-    /* ground_col and c_haze are the current section's — apply_biome()
-     * loads them (update() calls it before the first draw) */
+    /* update() calls apply_biome() before the first draw */
     for (i = 0; i < FOE_MAX; i++)
         foes[i].hp = 0;
     for (i = 0; i < SH_MAX; i++)
@@ -2020,9 +1950,12 @@ static void foes_update(void)
             break;
         }
         /* fall speed: vy scaled by the kind's percent (and by EASY_PCT in
-         * the opening waves), with the fraction carried in ay. Works for
-         * signed (negative) vy too: C truncation toward zero keeps ay in
-         * (-100, 100). */
+         * the opening waves), with the fraction carried in ay. A diving
+         * foe flies against the ground scroll, so its screen descent adds
+         * scroll_v(alt): relative to the terrain it always moves down
+         * toward the player instead of drifting back up with the ground.
+         * Hover lines (vy == 0) and upward path legs (negative vy) stay
+         * screen-relative. */
         {
             int pct = foe_speed_pct[f->kind];
             if (wave < EASY_WAVES)
@@ -2031,6 +1964,8 @@ static void foes_update(void)
             f->ay += f->vy * pct;
             f->y += f->ay / 100;
             f->ay %= 100;
+            if (f->vy > 0)
+                f->y += scroll_v(alt);
         }
         if ((f->y > SCREEN_H && f->path != PATH_AMBUSH) ||
             f->y < -320 ||
@@ -2580,7 +2515,6 @@ static void update(unsigned host)
             applied = biome;
         }
         altitude = (alt < ALT_GROUND) ? 1 : 0;
-        gdetail = ground_detail(alt);
         scroll += 1;                        /* the menu drift */
         booms_update();
         if ((host & BTN_LEFT) && !(prev_host & BTN_LEFT)) {
@@ -2663,7 +2597,6 @@ static void flight(unsigned pad)
         alt_flash = 24;
     else if (alt_flash > 0)
         alt_flash--;
-    gdetail = ground_detail(alt);
     step = scroll_v(alt);
 
     scroll += step;                 /* every ground-locked layer uses step */
@@ -2765,206 +2698,77 @@ static void flight(unsigned pad)
 
 /* --- drawing ------------------------------------------------------------- */
 
-/* One sprite4_ref per ground-field shade index (0..7). draw_ground() picks
- * one by hash, same index it used for ground_col[] — the sprite stamps
- * full-precision 32-bit palette colours instead of a flat RGB565 rect. */
-static const sprite4_ref *const gfield_sprites[8] = {
-    &gfield_0_frames[0], &gfield_1_frames[0], &gfield_2_frames[0],
-    &gfield_3_frames[0], &gfield_4_frames[0], &gfield_5_frames[0],
-    &gfield_6_frames[0], &gfield_7_frames[0],
-};
-
-/* 8-bpp ground field + tree (bank 6), unpacked from the 4-bpp sheets */
-static const unsigned char *const gfield8_frames[8] = {
-    gfield8_0, gfield8_1, gfield8_2, gfield8_3,
-    gfield8_4, gfield8_5, gfield8_6, gfield8_7,
-};
-
-/* Add one 16-byte SPRITE8_BATCH instance to the ground table (bank 6,
- * opaque, no flips). The table lives in guest RAM: the batch command reads
- * it from there at PRESENT. */
-static void ground_batch_add(int x, int y, const void *img,
-                             unsigned w, unsigned h, unsigned bank)
-{
-    unsigned char *b;
-    unsigned ux = (unsigned)x, uy = (unsigned)y;
-    unsigned ua = (unsigned)img;
-    if (ground_batch_n >= GROUND_BATCH_MAX)
-        return;
-    b = &ground_batch[ground_batch_n * 16];
-    ground_batch_n++;
-    b[0]  = (unsigned char)(ux & 0xFFu);
-    b[1]  = (unsigned char)((ux >> 8) & 0xFFu);
-    b[2]  = (unsigned char)(uy & 0xFFu);
-    b[3]  = (unsigned char)((uy >> 8) & 0xFFu);
-    b[4]  = (unsigned char)(ua & 0xFFu);
-    b[5]  = (unsigned char)((ua >> 8) & 0xFFu);
-    b[6]  = (unsigned char)((ua >> 16) & 0xFFu);
-    b[7]  = (unsigned char)((ua >> 24) & 0xFFu);
-    b[8]  = (unsigned char)(w & 0xFFu);
-    b[9]  = (unsigned char)(h & 0xFFu);
-    b[10] = (unsigned char)(bank & 0x0Fu);
-    b[11] = 0u;
-    b[12] = 255u;
-    b[13] = 0u;
-    b[14] = 0u;
-    b[15] = 0u;
-}
-
 static void draw_ground(void)
 {
-    /* Row r sits at screen y = r*band_h + scroll, so the ground moves DOWN
-     * as scroll grows. Two band rows form one patch; a patch's column
-     * edges are offset by a hash of the patch row, so the seams do not
-     * line up from row to row — fields, not stripes. Every pixel is
-     * covered by a rect, so no arcade1_clear (a whole screen of wasted
-     * pixel writes). */
-    int i, q = scroll / band_h, m = scroll % band_h;
-    ground_batch_n = 0;
-    /* horizon band: a dark stripe at the sky/ground boundary gives depth */
-    arcade1_rect(0, HUD_H, SCREEN_W, 4, ground_col[0]);
-    /* horizon glow: a bright 2px band just below the horizon for depth */
-    arcade1_rect(0, HUD_H + 4, SCREEN_W, 2, ground_col[6]);
-    for (i = -1; i * band_h + m < SCREEN_H; i++) {
-        int y = i * band_h + m;
-        unsigned row = (unsigned)(q - i);
-        unsigned br = row >> 1;                 /* the patch row */
-        /* depth: foreground (larger i) is brighter */
-        int depth = i + 1;
-        if (depth < 0) depth = 0;
-        if (depth > 6) depth = 6;
-        if (!field_w || gdetail == 0) {         /* high / strat: smooth slabs */
-            int s;
-            for (s = 0; s < 4; s++) {
-                unsigned ci = (hash(row * 7u + (unsigned)s) + 2u + (unsigned)depth) & 7u;
-                arcade1_rect(SCREEN_W * s / 4, y, SCREEN_W / 4, band_h,
-                             ground_col[ci]);
-            }
-            continue;
-        }
-        {
-            int off = (int)(hash(br * 3u + 1u) % (unsigned)field_w);
-            int k, x = -off;
-            for (k = 0; x < SCREEN_W; k++, x += field_w) {
-                unsigned c = (hash(br * 131u + (unsigned)k) + (unsigned)depth) & 7u;
-                if (c == 5u)                    /* 5 is the seam colour */
-                    c = 4u;
-                int tx, ty;
-                for (ty = 0; ty < band_h; ty += GFIELD_0_H)
-                    for (tx = 0; tx < field_w; tx += GFIELD_0_W)
-                        ground_batch_add(x + tx, y + ty, gfield8_frames[c],
-                                         GFIELD_0_W, GFIELD_0_H, 6u);
-                ground_batch_add(x, y, ground_seam_v, 2u,
-                                 (unsigned)band_h, 6u);
-                if (row & 1u)                                   /* patch top */
-                    ground_batch_add(x, y, ground_seam_h,
-                                     (unsigned)(field_w * 2), 2u, 6u);
-            }
-        }
-    }
-    if (ground_batch_n > 0)
-        gfx_sprite8_batch(ground_batch, ground_batch_n, 16);
-}
+    /* Software tilemap: draw the visible 30x18 32px RGBA tiles as one
+     * SPRITE_RGBA_BATCH.  scroll grows downward, so each world tile row r
+     * sits at screen y = r*32 + scroll (mod the 68-row map); the top
+     * partial row is included, which is why 18 rows cover 540px.  Base
+     * tiles are opaque so they cover the back buffer like the old layer;
+     * the stratosphere's cloud tiles are a second alpha-blended batch. */
+    const unsigned int *const *tiles = bg_tile_tables[biome];
+    const unsigned char *map = bg_tile_maps[biome];
+    const unsigned int *const *cloud_tiles = bg_cloud_tables[biome];
+    const unsigned char *cloud_map = bg_cloud_maps[biome];
+    int world_h = BG_TILE_ROWS * BG_TILE_TS;
+    int sc = scroll % world_h;
+    int b = sc / BG_TILE_TS;
+    int off = sc - b * BG_TILE_TS;
+    int k, c, n;
 
-/* A tree where the band row's hash lands on one: the canopy is ground
- * decoration (drawn under everything that flies), so the same hash that
- * picks a field's colour also places the trees — no extra state, and a
- * pure function of `scroll`. Farmland gets one per 4 rows, forest one
- * per 2; sky and stratosphere have tree_step 0. */
-static void draw_trees(void)
-{
-    int i, q = scroll / band_h, m = scroll % band_h;
-    int eff_step;
-    if (!tree_step || gdetail == 0)
-        return;
-    eff_step = (gdetail == 1) ? tree_step * 2 : tree_step;
-    for (i = -1; i * band_h + m < SCREEN_H; i++) {
-        int y = i * band_h + m;
-        unsigned row = (unsigned)(q - i);
-        unsigned x;
-        if (hash(row) % (unsigned)eff_step)
-            continue;
-        x = hash(row * 7u + 3u) % (unsigned)(SCREEN_W - TREE_W + 1);
-        gfx_sprite8((int)x, y, tree8, TREE_W, TREE_H, 6u, 0u);
+    for (k = 0; k < BG_VIS_ROWS; k++) {
+        int r = (k - 1 - b) % BG_TILE_ROWS;
+        int y = off + (k - 1) * BG_TILE_TS;
+        if (r < 0)
+            r += BG_TILE_ROWS;
+        for (c = 0; c < BG_TILE_COLS; c++) {
+            struct bg_inst *in = &bg_base_inst[k * BG_TILE_COLS + c];
+            unsigned char tid = map[r * BG_TILE_COLS + c];
+            in->x = (short)(c * BG_TILE_TS);
+            in->y = (short)y;
+            in->addr = (unsigned)tiles[tid];
+            in->w = (unsigned char)BG_TILE_TS;
+            in->h = (unsigned char)BG_TILE_TS;
+            in->bank = 0u;
+            in->flags = 0u;
+            in->alpha = 255u;
+        }
     }
-}
+    gfx_sprite_rgba_batch(bg_base_inst, BG_TILE_COLS * BG_VIS_ROWS,
+                          (int)sizeof(bg_base_inst[0]));
 
-/* Environmental density motifs: sparse, deterministic, biome-specific
- * small decorative elements that give the battlefield a sense of place.
- * All positions derived from scroll + row hash; no RNG, no new assets. */
-static void draw_decorations(void)
-{
-    int i, q = scroll / band_h, m = scroll % band_h;
-    if (biome == 1) {
-        for (i = -1; i * band_h + m < SCREEN_H; i++) {
-            unsigned row = (unsigned)(q - i);
-            int y = i * band_h + m;
-            unsigned scene = hash(row * 97u) % 5u;
-            if (scene == 0) {
-                int rx = 60 + (int)(hash(row * 101u) % 80u);
-                arcade1_rect(rx, y + band_h - 6, 200, 6, c_go[6]);
-                arcade1_rect(rx + 10, y + band_h - 14, 14, 8, c_go[2]);
-                arcade1_rect(rx + 170, y + band_h - 14, 14, 8, c_go[2]);
-                arcade1_rect(rx + 30, y + band_h - 16, 6, 4, c_go[3]);
-                arcade1_rect(rx + 150, y + band_h - 16, 6, 4, c_go[3]);
-            } else if (scene == 1) {
-                int bx = 40 + (int)(hash(row * 103u) % 120u);
-                arcade1_rect(bx, y + band_h - 12, 18, 12, c_go[2]);
-                arcade1_rect(bx + 2, y + band_h - 18, 14, 6, c_go[3]);
-                arcade1_rect(bx + 28, y + band_h - 10, 14, 10, c_go[2]);
-                arcade1_rect(bx - 4, y + band_h - 4, 60, 1, c_go[7]);
-            } else if (scene == 2) {
-                int tx = (int)(hash(row * 107u) % (unsigned)(SCREEN_W - 60)) + 8;
-                gfx_sprite8(tx, y + band_h - TREE_H, tree8, TREE_W, TREE_H, 6u, 0u);
-                gfx_sprite8(tx + 16, y + band_h - TREE_H + 2, tree8, TREE_W, TREE_H, 6u, 0u);
-                gfx_sprite8(tx + 8, y + band_h - TREE_H - 6, tree8, TREE_W, TREE_H, 6u, 0u);
-            } else if (scene == 3) {
-                int rx = (int)(hash(row * 109u) % (unsigned)(SCREEN_W - 40)) + 10;
-                arcade1_rect(rx, y, 3, band_h, c_go[6]);
-                arcade1_rect(rx + 20, y + band_h/2, 40, 2, c_go[5]);
+    if (cloud_tiles && cloud_map) {
+        n = 0;
+        for (k = 0; k < BG_VIS_ROWS; k++) {
+            int r = (k - 1 - b) % BG_TILE_ROWS;
+            int y = off + (k - 1) * BG_TILE_TS;
+            if (r < 0)
+                r += BG_TILE_ROWS;
+            for (c = 0; c < BG_TILE_COLS; c++) {
+                unsigned char cid = cloud_map[r * BG_TILE_COLS + c];
+                struct bg_inst *in;
+                if (cid == 0u)
+                    continue;
+                in = &bg_cloud_inst[n++];
+                in->x = (short)(c * BG_TILE_TS);
+                in->y = (short)y;
+                in->addr = (unsigned)cloud_tiles[cid - 1u];
+                in->w = (unsigned char)BG_TILE_TS;
+                in->h = (unsigned char)BG_TILE_TS;
+                in->bank = 0u;
+                in->flags = 0u;
+                in->alpha = 255u;
             }
         }
-    }
-    if (biome == 2) {
-        for (i = -1; i * band_h + m < SCREEN_H; i++) {
-            unsigned row = (unsigned)(q - i);
-            int y = i * band_h + m;
-            if (hash(row * 113u) % 2u == 0) {
-                int tx = (int)(hash(row * 117u) % (unsigned)(SCREEN_W - 60)) + 4;
-                gfx_sprite8(tx, y + band_h - TREE_H, tree8, TREE_W, TREE_H, 6u, 0u);
-                gfx_sprite8(tx + 14, y + band_h - TREE_H + 2, tree8, TREE_W, TREE_H, 6u, 0u);
-                gfx_sprite8(tx + 6, y + band_h - TREE_H - 8, tree8, TREE_W, TREE_H, 6u, 0u);
-                gfx_sprite8(tx + 22, y + band_h - TREE_H + 4, tree8, TREE_W, TREE_H, 6u, 0u);
-            } else {
-                int cx = (int)(hash(row * 127u) % (unsigned)(SCREEN_W - 40)) + 8;
-                arcade1_rect(cx, y + band_h/3, 30, 10, ground_col[6]);
-            }
-        }
-    }
-    if (biome == 0 || biome == 3) {
-        for (i = -1; i * band_h + m < SCREEN_H; i++) {
-            unsigned row = (unsigned)(q - i);
-            int y = i * band_h + m;
-            if (hash(row * 131u) % 3u == 0) {
-                int x = (int)(hash(row * 137u) % (unsigned)(SCREEN_W / 2));
-                int w = 60 + (int)(hash(row * 139u) % 80u);
-                arcade1_rect(x, y + band_h / 2, w, 2, ground_col[4]);
-                arcade1_rect(x + 10, y + band_h / 2 + 6, w - 20, 1, ground_col[3]);
-            }
-            if (hash(row * 149u) % 5u == 0) {
-                int x = (int)(hash(row * 151u) % (unsigned)(SCREEN_W - 30)) + 8;
-                arcade1_rect(x, y + 4, 8, 6, ground_col[2]);
-                arcade1_rect(x + 10, y + 2, 6, 8, ground_col[2]);
-                arcade1_rect(x + 18, y + 6, 8, 4, ground_col[2]);
-            }
-        }
+        gfx_sprite_rgba_batch(bg_cloud_inst, n,
+                              (int)sizeof(bg_cloud_inst[0]));
     }
 }
 
 /* Ground objects are drawn from rects for now (every palette bank is
  * taken): a steel turret on a dark base with a barrel toward you, a
  * barn with a red roof. Rubble is a dark scar. They sit above the
- * terrain and under the clouds and everything that flies. */
+ * terrain and under everything that flies. */
 static void draw_gobjs(void)
 {
     int i;
@@ -3123,8 +2927,6 @@ static void draw(void)
     int i;
 
     draw_ground();
-    draw_trees();
-    draw_decorations();
     draw_gobjs();
     gstructs_draw();
 
@@ -3134,44 +2936,49 @@ static void draw(void)
                      arcade1_rgb(0x40, 0x08, 0x08));
     }
 
-    for (i = 0; i < FOE_MAX; i++) {            /* flag 2 = flip Y: they dive */
+    /* Enemy art is nose-up (like the player); flag 2 flips Y so diving
+     * foes face down toward the player. Paths that climb (loop/ambush)
+     * flip back nose-up so they never fly board-first. */
+    for (i = 0; i < FOE_MAX; i++) {
         struct foe *f = &foes[i];
         const sprite4_ref *r;
+        unsigned fl;
         if (f->hp <= 0)
             continue;
         r = foe_ref(f->kind);
+        fl = (f->vy < 0) ? 0u : 2u;
         if (f->kind == 0)
-            gfx_sprite8(f->x - SHIP8_003_W / 2, f->y - SHIP8_003_H / 2,
-                        ship8_003_c, SHIP8_003_W, SHIP8_003_H, 1u, 0u);
+            gfx_sprite_rgba(f->x - SHIP8_003_W / 2, f->y - SHIP8_003_H / 2,
+                        ship8_003_rgba, SHIP8_003_W, SHIP8_003_H, fl);
         else if (f->kind == 1)
-            gfx_sprite8(f->x - SHIP8_008_W / 2, f->y - SHIP8_008_H / 2,
-                        ship8_008_c, SHIP8_008_W, SHIP8_008_H, 2u, 0u);
+            gfx_sprite_rgba(f->x - SHIP8_008_W / 2, f->y - SHIP8_008_H / 2,
+                        ship8_008_rgba, SHIP8_008_W, SHIP8_008_H, fl);
         else if (f->kind == 2)
-            gfx_sprite8(f->x - SHIP8_009_W / 2, f->y - SHIP8_009_H / 2,
-                        ship8_009_c, SHIP8_009_W, SHIP8_009_H, 7u, 0u);
+            gfx_sprite_rgba(f->x - SHIP8_009_W / 2, f->y - SHIP8_009_H / 2,
+                        ship8_009_rgba, SHIP8_009_W, SHIP8_009_H, fl);
         else if (f->kind == 3)
-            gfx_sprite8(f->x - SHIP8_010_W / 2, f->y - SHIP8_010_H / 2,
-                        ship8_010_c, SHIP8_010_W, SHIP8_010_H, 8u, 0u);
+            gfx_sprite_rgba(f->x - SHIP8_010_W / 2, f->y - SHIP8_010_H / 2,
+                        ship8_010_rgba, SHIP8_010_W, SHIP8_010_H, fl);
         else if (f->kind == 4)
-            gfx_sprite8(f->x - SHIP8_011_W / 2, f->y - SHIP8_011_H / 2,
-                        ship8_011_c, SHIP8_011_W, SHIP8_011_H, 9u, 0u);
+            gfx_sprite_rgba(f->x - SHIP8_011_W / 2, f->y - SHIP8_011_H / 2,
+                        ship8_011_rgba, SHIP8_011_W, SHIP8_011_H, fl);
         else if (f->kind == 5)
-            gfx_sprite8(f->x - SHIP8_012_W / 2, f->y - SHIP8_012_H / 2,
-                        ship8_012_c, SHIP8_012_W, SHIP8_012_H, 10u, 0u);
+            gfx_sprite_rgba(f->x - SHIP8_012_W / 2, f->y - SHIP8_012_H / 2,
+                        ship8_012_rgba, SHIP8_012_W, SHIP8_012_H, fl);
         else if (f->kind == 6)
-            gfx_sprite8(f->x - SHIP8_014_W / 2, f->y - SHIP8_014_H / 2,
-                        ship8_014_c, SHIP8_014_W, SHIP8_014_H, 11u, 0u);
+            gfx_sprite_rgba(f->x - SHIP8_014_W / 2, f->y - SHIP8_014_H / 2,
+                        ship8_014_rgba, SHIP8_014_W, SHIP8_014_H, fl);
         else if (f->kind == 7)
-            gfx_sprite8(f->x - SHIP8_015_W / 2, f->y - SHIP8_015_H / 2,
-                        ship8_015_c, SHIP8_015_W, SHIP8_015_H, 12u, 0u);
+            gfx_sprite_rgba(f->x - SHIP8_015_W / 2, f->y - SHIP8_015_H / 2,
+                        ship8_015_rgba, SHIP8_015_W, SHIP8_015_H, fl);
         else if (f->kind == 8)
-            gfx_sprite8(f->x - SHIP8_016_W / 2, f->y - SHIP8_016_H / 2,
-                        ship8_016_c, SHIP8_016_W, SHIP8_016_H, 14u, 0u);
+            gfx_sprite_rgba(f->x - SHIP8_016_W / 2, f->y - SHIP8_016_H / 2,
+                        ship8_016_rgba, SHIP8_016_W, SHIP8_016_H, fl);
         else if (f->kind == 9)
-            gfx_sprite8(f->x - SHIP8_013_W / 2, f->y - SHIP8_013_H / 2,
-                        ship8_013_c, SHIP8_013_W, SHIP8_013_H, 4u, 0u);
+            gfx_sprite_rgba(f->x - SHIP8_013_W / 2, f->y - SHIP8_013_H / 2,
+                        ship8_013_rgba, SHIP8_013_W, SHIP8_013_H, fl);
         else
-            asset_sprite4(r, f->x, f->y, 2u);
+            asset_sprite4(r, f->x, f->y, f->vy < 0 ? 2u : 0u);
         /* The tell: a gun foe marks itself for the last 0.4 s before it
          * shoots (fire counts down to 0 only when a shot is coming —
          * divers and darts never decrement it, a diving sentry parks it
@@ -3221,9 +3028,9 @@ static void draw(void)
     if (state == 0 || state == 3 ||
         (state == 1 && (!invuln ||
                         (((invuln >> (hit_t > 0 ? 1 : 3)) & 1) == 0))))
-        gfx_sprite8(px + PLAYER_W / 2 - SHIP8_007_W / 2,
+        gfx_sprite_rgba(px + PLAYER_W / 2 - SHIP8_007_W / 2,
                     py + PLAYER_H - SHIP8_007_H,
-                    ship8_007_c, SHIP8_007_W, SHIP8_007_H, 13u, 0u);
+                    ship8_007_rgba, SHIP8_007_W, SHIP8_007_H, 0u);
 
     /* the hit's feedback — only for a non-fatal hit (a death has its big
      * blast): a red ring that widens off the hull for 16 frames, and a

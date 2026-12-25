@@ -1,0 +1,92 @@
+name: flyover_bg
+title: FLYOVER Biomes
+seed: 6101
+style: "painted, soft clean shapes, top-down aerial view, 16-bit game background, no text"
+negative: "text, ui, characters, photo, frame, border, noise, horizon, perspective, sun"
+palette: ["#173a1f", "#3f7a35", "#6f9a3f", "#c9a94a", "#e0c368", "#8a6a3a",
+          "#5a4a2a", "#2c5a24", "#143a18", "#0a1230", "#172554", "#3b5b92",
+          "#9fc4e8", "#eef4ff", "#1f4d45", "#2e6b5a", "#4a6b2e", "#d8b85a"]
+
+layers:
+  - name: sky
+    kind: loop
+    width: 960
+    height: 540
+    format: indexed8
+    palette_bank: 13
+    speed: 1.0
+    x_offset: 0
+    master_scale: 4
+    alpha: 255
+    overlay: false
+    quantize: { colors: 255, dither: fs }
+    regions:
+      - len: 1.0
+        kind: valley
+        colors: [0, 1]
+        river_width: 0.055
+    prompts:
+      valley: "aerial view of a lush river valley with winding blue river, patchwork fields and scattered woodland, seen from high above, painterly 16-bit game background"
+
+  - name: farm
+    kind: loop
+    width: 960
+    height: 540
+    format: indexed8
+    palette_bank: 13
+    speed: 1.0
+    x_offset: 0
+    master_scale: 4
+    alpha: 255
+    overlay: false
+    quantize: { colors: 255, dither: fs }
+    regions:
+      - len: 1.0
+        kind: valley
+        colors: [4, 17]
+        river_width: 0.025
+    prompts:
+      valley: "aerial view of golden farmland, patchwork wheat and green crop fields separated by winding creek and scattered copses, seen from high above, painterly 16-bit game background"
+
+  - name: forest
+    kind: loop
+    width: 960
+    height: 540
+    format: indexed8
+    palette_bank: 13
+    speed: 1.0
+    x_offset: 0
+    master_scale: 4
+    alpha: 255
+    overlay: false
+    quantize: { colors: 255, dither: fs }
+    regions:
+      - len: 1.0
+        kind: valley
+        colors: [8, 7]
+        river_width: 0.035
+    prompts:
+      valley: "dense dark green forest canopy seen from above, thick treetops with a winding river clearing, painterly 16-bit game background"
+
+  - name: strat
+    kind: loop
+    width: 960
+    height: 540
+    format: indexed8
+    palette_bank: 13
+    speed: 1.0
+    x_offset: 0
+    master_scale: 4
+    alpha: 255
+    overlay: false
+    quantize: { colors: 255, dither: fs }
+    regions:
+      - len: 1.0
+        kind: clouds
+        density: 0.16
+        colors: [11, 12]
+        sky: [9, 10]
+        cloud: [11, 12]
+        coverage_alpha: false
+    prompts:
+      clouds: "high stratosphere seen from above, deep indigo atmosphere with bright wispy ice clouds, painterly 16-bit game background"

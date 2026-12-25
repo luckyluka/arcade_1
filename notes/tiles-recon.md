@@ -41,3 +41,8 @@ a. Tile count per biome: sky 194, farm 206, forest 86, strat 2 base + 36 cloud =
 b. Host ms/frame: unknown: no timing harness in repo (no frame-time measurement tool).
 c. Playtest rig: biome not selectable (scenario-driven via demo_input.txt); enemies on; scroll speed fixed by scroll_v() 1-3 px/frame; no PNG frame output (uses --capture manually). mapview would need biome select, enemy toggle, fixed scroll, frame dump.
 d. video.c batch validation: instance count loop `for (uint32_t i = 0; i < count; i++)` (line ~1258); table address range check `if (ea + 16u > ram_end)` where `ram_end = ARCADE1_RAM_BASE + ARCADE1_RAM_SIZE` (lines ~1260-1263); alignment none enforced (stride default 16). ASSET-resident tile pixel source accepted via memory bus (memory.c:46-47); no test proves it.
+
+## T1 step 0: unique tile counts
+- sky: 97 unique of 194 arrays; farm: 103 of 206; forest: 43 of 86; strat: 1 base + 18 cloud unique.
+- Total unique: 262 (244 base + 18 cloud). 262 x 4096 B = ~1.07 MB, consistent with ROM 1.59 MB (code ~0.5 MB).
+- The 524 figure counts array declarations including duplicates; unique tile storage is ~1.07 MB.

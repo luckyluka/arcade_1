@@ -35,6 +35,7 @@ programs/build/
 !/archive/programs/text.h
 arcforge/archive/
 spritegen/archive/
+spritegen/ref/
 # Python bytecode left by running tools/*.py in tests
 __pycache__/
 *.pyc

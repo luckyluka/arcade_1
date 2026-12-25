@@ -12,12 +12,13 @@ def _hash(seed: int, x: int, y: int) -> np.uint32:
 
 
 def lattice(seed: int, width: int, height: int, scale: float,
-            periodic_y: bool = False) -> np.ndarray:
+            periodic_y: bool = False, period_y: int | None = None) -> np.ndarray:
     if scale <= 0:
         raise ValueError("noise scale must be positive")
     if periodic_y:
-        gy = max(2, int(round(height / scale)))
-        effective_y_scale = height / gy
+        per = period_y if period_y else height
+        gy = max(2, int(round(per / scale)))
+        effective_y_scale = per / gy
     else:
         gy = int(np.ceil(height / scale)) + 2
         effective_y_scale = scale
@@ -58,7 +59,7 @@ def lattice(seed: int, width: int, height: int, scale: float,
 
 def fbm(seed: int, shape: tuple[int, int], octaves: int = 5,
         persistence: float = 0.5, scale: float = 64.0,
-        periodic_y: bool = False) -> np.ndarray:
+        periodic_y: bool = False, period_y: int | None = None) -> np.ndarray:
     height, width = shape
     result = np.zeros((height, width), dtype=np.float32)
     amplitude = 1.0
@@ -70,6 +71,7 @@ def fbm(seed: int, shape: tuple[int, int], octaves: int = 5,
             height,
             scale / (2.0 ** octave),
             periodic_y=periodic_y,
+            period_y=period_y,
         ) * amplitude
         total += amplitude
         amplitude *= persistence

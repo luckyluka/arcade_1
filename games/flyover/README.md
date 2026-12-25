@@ -131,43 +131,41 @@ to `0` (treetops), linearly interpolated in integer math from the ROM
 - `altitude` (`0` high, `1` low) flips at `ALT_GROUND = 350`. Below it,
   ground objects spawn, turrets fire, and your shots/bombs hit them.
   The HUD shows `ALT 0350` (flashing on crossing, red below `350`).
-- Ground detail fades in over `ALT_FADE = 200` (`550..350`): smooth slabs
-  above `550`, field seams + sparse trees in the fade band, full detail
-  below `350`.
 - Ground scroll speed `scroll_v(alt)` rises as you descend (`1` at
   `>= 650`, `2` at `350..649`, `3` below `350`). **Rule:** every
-  ground-locked layer (`scroll`, `gobjs_update`, `gstructs_update`)
-  moves with `scroll_v(alt)`.
+  ground-locked layer (`scroll`, `gobjs_update`, `gstructs_update`, and
+  the background layer's Y offset) moves with `scroll_v(alt)`.
 
-| biome | alt band | ground | density |
+| biome | alt band | background tile map | ground band |
 |---|---|---|---|
-| 3 stratosphere | 1000–750 | `sky_stratosphere.png`'s eight indigo slabs | bands 24, no fields, no trees |
-| 0 sky | 749–450 | the shipped palette | bands 16, fields 96, no trees |
-| 1 farmland | 449–200 | shipped palette warm-shifted (harvest) | bands 12, fields 64, trees every 4th band row |
-| 2 forest | 199–0 | `forest_00.png` canopy greens | bands 16, fields 96, trees every 2nd band row |
+| 3 stratosphere | 1000–750 | `strat`: indigo atmosphere with RGBA cloud overlay | 24 px |
+| 0 sky | 749–450 | `sky`: green river valley, woodland and fields | 32 px |
+| 1 farmland | 449–200 | `farm`: golden harvest fields and a winding creek | 24 px |
+| 2 forest | 199–0 | `forest`: dark forest canopy cut by a river | 32 px |
 
 Every 10th wave (10, 20, …) spawns **the boss alone** instead of a
-fleet wave: `ship_072` at 94x96, hp `20+4*wave` (60 at wave 10), 2000
-points. It descends to a hover line (y 56), patrols wall to wall, and
+fleet wave: `ship8_013` at 55x64 (half-size kit; 110×128 source), hp
+`20+4*wave` (60 at wave 10), 2000 points. It descends to a hover line (y 56), patrols wall to wall, and
 fans five needles through the same telegraphed tell bar every gun foe
 shows; ramming it costs 3 hp instead of insta-killing, and its kill
 pays out power (a bomb charge at full power). The HP bar under the HUD
 is scaled to the hp it entered with, so it never rescales mid-fight.
 
-Above the fade band the ground is drawn as a **four-slab vertical sky
-gradient** from the section's own colours (the shade is hash-picked per
-row and slab, so no fixed pattern repeats), with a dark 2 px **horizon
-band** at `HUD_H` for depth; below it, each field patch is tiled with
-16x16 `gfield_*` sprite stamps (bank 12) instead of a flat rect, and the
-seams are 1 px rules. **There are no clouds:** the sprite pass
-(`0fdde19`) and the original rect rows both came out in `4fb3af4`, and
-bank 13 with them — `draw_clouds()`, `cloud_tab` and `c_haze` no longer
-exist.
-
-The look is table lookup on `biome` — the ground colours, band height,
-field spacing and tree step are reloaded only when the section changes
-(`apply_biome`). Section transitions, trees and field placement are all
-pure functions of `scroll` and `wave`.
+The playfield background is a **32-bit RGBA software tilemap** drawn by
+`draw_ground()` before any sprite, ground object or structure. Each biome
+owns a 30×68 map of 32×32 tiles (960×2160 px, vertically wrapping,
+generated into `bg_tiles_assets.h` by `gen_bg_tiles.py`). The visible
+30×18 tiles (960×540 px at any sub-tile scroll offset) are packed into
+the 16-byte `SPRITE_RGBA_BATCH` instance format and submitted through
+`gfx_sprite_rgba_batch()`: an opaque base batch first, then a second
+alpha-blended batch for the stratosphere's clouds. Tiles are procedural
+and deterministic; no palette bank is involved, and `apply_biome()` now
+only changes `band_h`. Terrain scrolls down as `scroll` grows and wraps
+at the 68-row seam; the old bitmap layers, procedural rect ground,
+`gfield`/`tree` sprites and hash-placed decorations are no longer drawn.
+`band_h` remains the horizon height for flak bursts and turret fire
+positions. Section transitions and background placement are pure
+functions of `dist` and `scroll`.
 
 ## Level script & set pieces (card 11.6)
 
@@ -244,32 +242,65 @@ Every sprite is spritegen output compiled by arc1-assetc:
 | foe_b | `.../ship_016.png` | 34x36 | 2 |
 | bolt, needle | `spritegen/out/fx/projectiles/{bolt_cyan,needle_red}_strip.png` | 8x20 x4, 2x20 x4 | 3 (shared) |
 | runway, parked, flank, core, radar_dish, bunker, convoy | `spritegen/out/flyover_pack/ground/*.png` (SD 1.5 + LCM) | 10x8 … 30x30 | 4 (shared, 7 sprites) |
-| boom_s | `spritegen/out/fx/explosion/boom_small_strip.png` | 32x32 x12 | 5 |
-| boom_b | `.../boom_big_strip.png` | 64x64 x12 | 6 |
+| boom_s, boom_b | `spritegen/out/fx/explosion/boom_{small,big}_strip.png` | 32x32 x12, 64x64 x12 | 5 (shared) |
 | sentry | `.../ship_060.png` | 22x36 | 7 |
 | dart | `.../ship_045.png` | 12x28 | 8 |
 | tank | `.../ship_052.png` | 32x48 | 9 |
 | ace | `.../ship_018.png` | 42x40 | 10 |
 | orb_p, orb_s, orb_b | `spritegen/out/fx/projectiles/orb_{green,cyan,orange}_strip.png` | 16x16 x4 | 11 (shared) |
-| gfield_0 … gfield_7 | `spritegen/out/flyover_pack/ground/gfield_*.png` (`gen_gfield.py`) | 16x16 | 12 (shared, 8 sprites) |
+| biome backgrounds (4) | `gen_bg_tiles.py` (procedural RGBA tiles + maps) | 32x32 tiles, 30x68 | none (RGBA batch) |
+| gfield_0 … gfield_7 | `spritegen/out/flyover_pack/ground/gfield_*.png` (`gen_gfield.py`) | 16x16 | 12 (legacy, not drawn) |
 | — | — | — | **13 free** |
 | boss | `.../cutouts/ship_072.png` (widest unused cutout) | 94x96 | 14 |
-| tree | `spritegen/out/terrain/forest_00.png` (canopy disc) | 40x40 | 15 |
+| tree | `spritegen/out/terrain/forest_00.png` (canopy disc) | 40x40 | 15 (legacy, not drawn) |
 
 The fleet's six kinds map to ships by silhouette separation (card 11.1):
 diver = foe_a, weaver = foe_b, plus the four above. The orb strips are
 the pickups (card 11.2); their colour is the label.
+
+**Runtime ships are the half-size 8-bpp kits.** The table above is the
+legacy 4-bpp `assets.h` metadata (still used for a few legacy reference sizes);
+`flyover.c` draws the 8-bpp `ship8_*_c` frames from
+`ship8_half_assets.h`. That header is generated deterministically by
+`gen_ship8_half.py` from the full-size `ship8_*_assets.h` kits (`003`
+and `007`–`016`): each frame is 2x2 box-downsampled to half width and
+height (64 px tall: player `007` 39×64, enemies 38–60×64, boss `013`
+55×64), palette-quantised to the ship's existing 256-colour palette,
+and emitted under the same `SHIP8_*` / `ship8_*_c` / `ship8_*_pal_main`
+names. The compositor has no scale command, so shipping the half-size
+arrays at 1:1 is what puts the ships at half visual size; gameplay
+hitboxes, muzzle offsets, wall bounds and blast placement keep their
+legacy coordinates/dimensions. Run
+`python3 games/flyover/gen_ship8_half.py` to regenerate and
+`python3 games/flyover/gen_ship8_half.py --check` to check staleness.
+
+The four **biome backgrounds** are not sprite sheets: `gen_bg_tiles.py`
+procedurally generates 32×32 32-bit RGBA tiles (autotiled against
+neighbours, with variants for interior tiles), the 30×68 maps, and the
+transparent stratosphere cloud tiles/map into `bg_tiles_assets.h`
+(about 3.7 MB of source). It uses only the Python standard library and
+is deterministic (no clock, no unseeded randomness, sorted iteration).
+Freshness check:
+
+```sh
+python3 games/flyover/gen_bg_tiles.py          # regenerate header
+python3 games/flyover/gen_bg_tiles.py --check  # exit 1 if stale
+```
+
+The earlier 960×540 `INDEXED8` `bggen`/`gen_bg.py` pipeline
+(`bg8_assets.h`, `spritegen/stages/flyover_bg.yaml`) is no longer
+included by the game.
 
 **Banks are shared** since `fa3d2bf`: `arc1_assetc.py` merges a shared
 bank's unique colours into one `bank_N_palette` (≤16 colours, validated)
 and `SHARED_BANKS` in `prep_art.py` names the groups — banks 3, 4, 11
 and 12 above. The seven `flyover_pack/ground` parts are Stable
 Diffusion 1.5 + LCM output (`spritegen/flyover_pack.py`, seeded, so
-regenerable) whose `raw/` intermediates are ignored by git; the gfield
-textures are procedural (`gen_gfield.py`). A biome costs no bank at all:
-the ground itself is rect-drawn in direct RGB565, only the field stamps
-touch bank 12. **Bank 13 is the one free bank** — card 11.5's art gets
-it and nothing else does (11.4 added no art at all).
+regenerable) whose `raw/` intermediates are ignored by git; the old
+procedural `gfield`/`tree` stamps (`gen_gfield.py`, bank 12) and
+`ground8_assets.h` are legacy and no longer drawn. The RGBA tile
+backgrounds need no palette; bank 6 carries the legacy `boom_b` palette
+in the current upload order.
 
 `prep_art.py` regenerates `art/*.png` + `assets.json` from those sources
 (keys the cutouts, trims to the union content box, scales to height,
