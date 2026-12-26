@@ -1,0 +1,19 @@
+# FLYOVER G0 fixed scripted input (frames 0..599 of demo_input.txt).
+# Same script for every biome; entries after frame 599 are omitted.
+0    9    none
+10   11   start
+12   13   a
+14   14   none
+15   60   a b right
+61   110  a left
+111  158  a right
+159  206  a left
+207  252  a b right
+253  300  a left
+301  346  a right
+347  394  a left
+395  440  a b right
+441  490  a left
+491  536  a right
+537  584  a left
+585  599  a b right
