@@ -25,6 +25,8 @@ no timestamps, no external inputs).  Run from anywhere:
 import argparse, json, math, struct, sys, zlib
 from pathlib import Path
 
+import jungle_tiles
+
 TS = 32
 COLS = 30
 ROWS = 68
@@ -632,6 +634,9 @@ def load_registry(path):
     reg = {}
     used = {}
     for name, tid in obj.items():
+        if isinstance(name, str) and name.startswith("_"):
+            # reserved metadata entry (for example _meta for hero/animation sets)
+            continue
         if not isinstance(name, str) or not name:
             raise ValueError("registry %s has invalid tile name" % path)
         if (not isinstance(tid, int) or isinstance(tid, bool) or tid < 0):
@@ -644,9 +649,11 @@ def load_registry(path):
     return reg
 
 
-def registry_text(reg):
+def registry_text(reg, sets=None):
     items = sorted(reg.items(), key=lambda kv: (kv[1], kv[0]))
     ordered = {name: tid for name, tid in items}
+    if sets:
+        ordered["_meta"] = sets
     return json.dumps(ordered, indent=2) + "\n"
 
 
@@ -763,7 +770,7 @@ def validate_override_alpha(path, alpha_class, rgba):
                              "transparent/translucent and visible pixels" % path)
 
 
-def read_overrides_raw(override_dir, tile_size):
+def read_overrides_raw(override_dir, tile_size=None):
     if not override_dir.exists():
         return {}
     if not override_dir.is_dir():
@@ -774,28 +781,34 @@ def read_overrides_raw(override_dir, tile_size):
         if not path.is_file() or path.suffix != ".png":
             continue
         width, height, rgba = png_read_rgba(path)
-        if (width, height) != (tile_size, tile_size):
-            raise ValueError("%s: expected %dx%d RGBA, got %dx%d" %
-                             (path, tile_size, tile_size, width, height))
-        overrides[path.stem] = (path, rgba)
+        overrides[path.stem] = (path, (width, height, rgba))
     return overrides
 
 
-def apply_overrides(rendered, raw_overrides):
-    valid_metas = collect_rendered_metas(rendered)
-    if not raw_overrides:
-        return
+def apply_overrides_entries(entries_by_name, raw_overrides, tile_size):
+    for name in sorted(raw_overrides):
+        path, image = raw_overrides[name]
+        if name not in entries_by_name:
+            raise ValueError("%s: unknown tile name %r" % (path, name))
+        meta = entries_by_name[name]["meta"]
+        width, height, rgba = image
+        exp_w = meta.get("width", tile_size)
+        exp_h = meta.get("height", tile_size)
+        if (width, height) != (exp_w, exp_h):
+            raise ValueError("%s: expected %dx%d RGBA, got %dx%d" %
+                             (path, exp_w, exp_h, width, height))
+        validate_override_alpha(path, meta["alpha_class"], rgba)
+        entries_by_name[name]["data"] = rgba
+
+
+def apply_overrides(rendered, raw_overrides, tile_size=None):
+    tile_size = tile_size or TS
     entries_by_name = {}
     for biome in BIOMES:
         for layer in ("base", "cloud"):
             for entry in rendered[biome][layer]:
                 entries_by_name[entry["meta"]["name"]] = entry
-    for name in sorted(raw_overrides):
-        path, rgba = raw_overrides[name]
-        if name not in valid_metas:
-            raise ValueError("%s: unknown tile name %r" % (path, name))
-        validate_override_alpha(path, valid_metas[name]["alpha_class"], rgba)
-        entries_by_name[name]["data"] = rgba
+    apply_overrides_entries(entries_by_name, raw_overrides, tile_size)
 
 
 # ---------- render and order by registry ----------
@@ -903,25 +916,65 @@ def build_all():
 
 # ---------- exports: atlas, TSX, C header, contact sheets ----------
 
-def build_atlas(export_entries):
+def layout_atlas(export_entries, ts=None):
+    """Deterministic atlas layout; supports tiles of any multiple of ts."""
+    ts = ts or TS
     if not export_entries:
         raise ValueError("no tiles to export")
-    tilecount = max(e["id"] for e in export_entries) + 1
-    rows = (tilecount + ATLAS_COLS - 1) // ATLAS_COLS
-    width = ATLAS_COLS * TS
-    height = rows * TS
+    ordered = sorted(export_entries, key=lambda e: (e["id"], e["meta"]["name"]))
+    tilecount = max(e["id"] for e in ordered) + 1
+    normal = [e for e in ordered if e["meta"].get("width_cells", 1) == 1
+              and e["meta"].get("height_cells", 1) == 1]
+    big = [e for e in ordered if e not in normal]
+    width = ATLAS_COLS * ts
+    positions = {}
+    for i, entry in enumerate(normal):
+        positions[entry["id"]] = ((i % ATLAS_COLS) * ts,
+                                  (i // ATLAS_COLS) * ts)
+    normal_rows = (len(normal) + ATLAS_COLS - 1) // ATLAS_COLS
+    cur_x = 0
+    cur_y = normal_rows * ts
+    shelf_h = 0
+    for entry in big:
+        meta = entry["meta"]
+        w = meta.get("width_cells", 1) * ts
+        h = meta.get("height_cells", 1) * ts
+        if cur_x + w > width:
+            cur_y += shelf_h
+            cur_x = 0
+            shelf_h = 0
+        positions[entry["id"]] = (cur_x, cur_y)
+        cur_x += w
+        shelf_h = max(shelf_h, h)
+    if big:
+        height = cur_y + shelf_h
+    else:
+        height = max(1, normal_rows) * ts
+    rows = height // ts
+    return width, height, positions, tilecount, rows
+
+
+def build_atlas(export_entries, ts=None):
+    ts = ts or TS
+    width, height, positions, tilecount, rows = layout_atlas(export_entries, ts)
     buf = bytearray(width * height * 4)
     for entry in export_entries:
+        meta = entry["meta"]
         tid = entry["id"]
-        tx = (tid % ATLAS_COLS) * TS
-        ty = (tid // ATLAS_COLS) * TS
+        tx, ty = positions[tid]
+        w = meta.get("width", ts)
+        h = meta.get("height", ts)
         data = entry["data"]
-        if len(data) != TS * TS * 4:
-            raise ValueError("tile %s has wrong pixel size" % entry["meta"]["name"])
-        for y in range(TS):
-            src = y * TS * 4
+        if (w, h) != (meta.get("width_cells", 1) * ts,
+                      meta.get("height_cells", 1) * ts):
+            raise ValueError("tile %s has inconsistent pixel/cell size" %
+                             meta["name"])
+        if len(data) != w * h * 4:
+            raise ValueError("tile %s has wrong pixel size" % meta["name"])
+        for y in range(h):
+            src = y * w * 4
             dst = ((ty + y) * width + tx) * 4
-            buf[dst:dst + TS * 4] = data[src:src + TS * 4]
+            buf[dst:dst + w * 4] = data[src:src + w * 4]
     return width, height, bytes(buf), tilecount, rows
 
 
@@ -930,12 +983,14 @@ def xml_attr(value):
             .replace("<", "&lt;").replace(">", "&gt;"))
 
 
-def emit_tsx(export_entries, atlas_width, atlas_height, tilecount):
+def emit_tsx(export_entries, atlas_width, atlas_height, tilecount,
+             ts=None, wang_sets=None):
+    ts = ts or TS
     lines = [
         '<?xml version="1.0" encoding="UTF-8"?>',
         ('<tileset version="1.10" tiledversion="1.10.2" '
          'name="flyover_tiles" tilewidth="{0}" tileheight="{0}" '
-         'tilecount="{1}" columns="{2}">').format(TS, tilecount, ATLAS_COLS),
+         'tilecount="{1}" columns="{2}">').format(ts, tilecount, ATLAS_COLS),
         ' <image source="tileset.png" width="{0}" height="{1}"/>'.format(
             atlas_width, atlas_height),
     ]
@@ -958,21 +1013,61 @@ def emit_tsx(export_entries, atlas_width, atlas_height, tilecount):
             meta["variant"]))
         lines.append('   <property name="alpha_class" value="{0}"/>'.format(
             xml_attr(meta["alpha_class"])))
+        if "family" in meta:
+            lines.append('   <property name="family" value="{0}"/>'.format(
+                xml_attr(meta["family"])))
+        if "recipe" in meta and meta.get("kind") != "material":
+            lines.append('   <property name="recipe" value="{0}"/>'.format(
+                xml_attr(meta["recipe"])))
+        if "kind" in meta:
+            lines.append('   <property name="kind" value="{0}"/>'.format(
+                xml_attr(meta["kind"])))
+        if "width_cells" in meta:
+            for pname in ("width", "height", "width_cells", "height_cells"):
+                lines.append('   <property name="{0}" type="int" value="{1}"/>'
+                             .format(pname, meta[pname]))
+        if "wang_pair" in meta:
+            for pname in ("wang_pair", "wang_low", "wang_high"):
+                lines.append('   <property name="{0}" value="{1}"/>'.format(
+                    pname, xml_attr(meta[pname])))
+        if "animation" in meta:
+            lines.append('   <property name="animation" value="{0}"/>'.format(
+                xml_attr(meta["animation"])))
+            lines.append('   <property name="frame_index" type="int" value="{0}"/>'
+                         .format(meta["frame_index"]))
+            lines.append('   <property name="period" type="int" value="{0}"/>'
+                         .format(meta["period"]))
         lines.append('  </properties>')
         lines.append(' </tile>')
+    if wang_sets:
+        id_by_name = {e["meta"]["name"]: e["id"] for e in export_entries}
+        for ws in wang_sets:
+            lines.append(' <wangset name="{0}" type="corner" tile="-1">'.format(
+                xml_attr(ws["name"])))
+            lines.append('  <wangcolor name="{0}" color="{1}" tile="-1" '
+                         'probability="1"/>'.format(
+                             xml_attr(ws["low"]), xml_attr(ws["low_color"])))
+            lines.append('  <wangcolor name="{0}" color="{1}" tile="-1" '
+                         'probability="1"/>'.format(
+                             xml_attr(ws["high"]), xml_attr(ws["high_color"])))
+            for wt in ws["tiles"]:
+                lines.append('  <wangtile tileid="{0}" wangid="{1}"/>'.format(
+                    id_by_name[wt["tile"]], wt["wangid"]))
+            lines.append(' </wangset>')
     lines.append('</tileset>')
     lines.append('')
     return "\n".join(lines)
 
 
-def emit_tiles_h(export_entries, tilecount):
+def emit_tiles_h(export_entries, tilecount, tile_size=None, sets=None):
+    ts = tile_size or TS
     by_id = {e["id"]: e for e in export_entries}
     lines = [
         "/* GENERATED by games/flyover/gen_bg_tiles.py. Do not edit. */",
         "#ifndef FLYOVER_TILES_H",
         "#define FLYOVER_TILES_H",
         "",
-        "#define TILE_SIZE %d" % TS,
+        "#define TILE_SIZE %d" % ts,
         "#define TILE_COUNT %d" % tilecount,
         "",
     ]
@@ -989,26 +1084,43 @@ def emit_tiles_h(export_entries, tilecount):
     lines.extend([
         "};",
         "",
+    ])
+    if sets:
+        for anim in sets.get("animated_tiles", []):
+            base = "TILE_" + anim["name"].upper()
+            lines.append("#define %s_FRAMES %d" % (base, len(anim["frames"])))
+            lines.append("#define %s_PERIOD %d" % (base, anim["period"]))
+            frames = ", ".join(str(fid) for fid in anim.get("frame_ids", []))
+            if frames:
+                lines.append("static const unsigned short %s_frame_ids[%d] = {%s};" %
+                             (anim["name"], len(anim["frames"]), frames))
+        for hero in sets.get("hero_tiles", []):
+            base = "TILE_" + hero["name"].upper()
+            lines.append("#define %s_WIDTH %d" % (base, hero["width"]))
+            lines.append("#define %s_HEIGHT %d" % (base, hero["height"]))
+        lines.append("")
+    lines.extend([
         "#endif /* FLYOVER_TILES_H */",
         "",
     ])
     return "\n".join(lines)
 
 
-def make_contact_sheet(entries):
+def make_contact_sheet(entries, ts=None):
+    ts = ts or TS
     cols = CONTACT_COLS
     gap = CONTACT_GAP
     rows = (len(entries) + cols - 1) // cols
-    width = cols * TS + (cols + 1) * gap
-    height = rows * TS + (rows + 1) * gap
+    width = cols * ts + (cols + 1) * gap
+    height = rows * ts + (rows + 1) * gap
     buf = bytearray(bytes((22, 23, 27, 255)) * (width * height))
     for idx, entry in enumerate(entries):
-        ox = gap + (idx % cols) * (TS + gap)
-        oy = gap + (idx // cols) * (TS + gap)
+        ox = gap + (idx % cols) * (ts + gap)
+        oy = gap + (idx // cols) * (ts + gap)
         data = entry["data"]
-        for y in range(TS):
-            for x in range(TS):
-                si = (y * TS + x) * 4
+        for y in range(ts):
+            for x in range(ts):
+                si = (y * ts + x) * 4
                 r, g, b, a = data[si:si + 4]
                 bg = (44, 46, 53) if ((x // 8 + y // 8) & 1) else (34, 36, 42)
                 if a == 255:
@@ -1024,41 +1136,103 @@ def make_contact_sheet(entries):
     return width, height, bytes(buf)
 
 
-def generate_outputs(out_dir, registry_path, override_dir, tile_size, registry):
-    raw_overrides = read_overrides_raw(override_dir, tile_size)
+def generate_outputs(out_dir, registry_path, override_dir, tile_size, registry,
+                     include_jungle=True, spec_path=None):
+    raw_overrides = read_overrides_raw(override_dir)
     maps = make_maps()
     scan = scan_maps(maps)
     rendered = render_scanned(scan)
-    apply_overrides(rendered, raw_overrides)
+
+    jungle_result = None
+    if include_jungle:
+        jungle_result = jungle_tiles.generate_jungle(tile_size, spec_path)
+
+    entries_by_name = {}
+    for biome in BIOMES:
+        for layer in ("base", "cloud"):
+            for entry in rendered[biome][layer]:
+                entries_by_name[entry["meta"]["name"]] = entry
+    if jungle_result is not None:
+        for entry in jungle_result["entries"]:
+            name = entry["name"]
+            if name in entries_by_name:
+                raise ValueError("duplicate tile name %s" % name)
+            entries_by_name[name] = entry
+    apply_overrides_entries(entries_by_name, raw_overrides, tile_size)
 
     ordered_names = []
     for biome in BIOMES:
         for layer in ("base", "cloud"):
             for entry in rendered[biome][layer]:
                 ordered_names.append(entry["meta"]["name"])
+    if jungle_result is not None:
+        ordered_names.extend(e["name"] for e in jungle_result["entries"])
     if len(set(ordered_names)) != len(ordered_names):
         raise ValueError("duplicate tile names in generated tileset")
     new_registry = assign_registry(registry, ordered_names)
-    all_tiles, export_entries = order_by_registry(rendered, new_registry)
+    all_tiles, legacy_export = order_by_registry(rendered, new_registry)
+    export_entries = list(legacy_export)
+    if jungle_result is not None:
+        for entry in jungle_result["entries"]:
+            export_entries.append({
+                "id": new_registry[entry["name"]],
+                "meta": dict(entry["meta"]),
+                "data": entry["data"],
+            })
+        export_entries.sort(key=lambda e: (e["id"], e["meta"]["name"]))
+
+    hashes = {}
+    for entry in export_entries:
+        h = hash(entry["data"])
+        if h in hashes:
+            # hash() is only a quick guard; compare bytes before failing
+            if hashes[h] == entry["data"]:
+                raise ValueError("duplicate tile pixels for %s" %
+                                 entry["meta"]["name"])
+        hashes[h] = entry["data"]
 
     for biome in BIOMES:
         print(biome, "tiles", len(all_tiles[biome][0]),
               "overlay", len(all_tiles[biome][2]), file=sys.stderr)
+    if jungle_result is not None:
+        print("jungle tiles", len(jungle_result["entries"]), file=sys.stderr)
 
-    atlas_w, atlas_h, atlas_rgba, tilecount, _atlas_rows = build_atlas(export_entries)
+    atlas_w, atlas_h, atlas_rgba, tilecount, _atlas_rows = \
+        build_atlas(export_entries, tile_size)
+    sets_data = None
+    if jungle_result is not None:
+        sets_data = {
+            "hero_tiles": [
+                {"name": h["name"], "id": new_registry[h["name"]],
+                 "width": h["width"], "height": h["height"],
+                 "width_cells": h["width_cells"], "height_cells": h["height_cells"]}
+                for h in jungle_result["sets"]["hero_tiles"]],
+            "animated_tiles": [
+                {"name": a["name"], "frames": list(a["frames"]),
+                 "period": a["period"],
+                 "frame_ids": [new_registry[f] for f in a["frames"]]}
+                for a in jungle_result["sets"]["animated_tiles"]],
+        }
+    wang_sets = jungle_result["wang_sets"] if jungle_result is not None else None
     outputs = {
         out_dir / "bg_tiles_assets.h": emit_header(all_tiles).encode("utf-8"),
-        registry_path: registry_text(new_registry).encode("utf-8"),
+        registry_path: registry_text(new_registry, sets_data).encode("utf-8"),
         out_dir / "tileset.png": png_encode_rgba(atlas_w, atlas_h, atlas_rgba),
         out_dir / "tileset.tsx": emit_tsx(
-            export_entries, atlas_w, atlas_h, tilecount).encode("utf-8"),
-        out_dir / "tiles.h": emit_tiles_h(export_entries, tilecount).encode("utf-8"),
+            export_entries, atlas_w, atlas_h, tilecount,
+            tile_size, wang_sets).encode("utf-8"),
+        out_dir / "tiles.h": emit_tiles_h(
+            export_entries, tilecount, tile_size, sets_data).encode("utf-8"),
     }
     for biome in BIOMES:
         entries = [e for e in export_entries if e["meta"]["biome"] == biome]
-        width, height, rgba = make_contact_sheet(entries)
+        width, height, rgba = make_contact_sheet(entries, tile_size)
         outputs[out_dir / ("contact_sheet_%s.png" % biome)] = \
             png_encode_rgba(width, height, rgba)
+    if jungle_result is not None:
+        for fname, (width, height, rgba) in \
+                jungle_tiles.build_contact_sheets(tile_size, jungle_result).items():
+            outputs[out_dir / fname] = png_encode_rgba(width, height, rgba)
     return outputs, new_registry, export_entries
 
 

@@ -3,7 +3,7 @@
 #define FLYOVER_TILES_H
 
 #define TILE_SIZE 32
-#define TILE_COUNT 262
+#define TILE_COUNT 369
 
 #define TILE_SKY_CROP_M22_V0 0
 #define TILE_SKY_CROP_M76_V0 1
@@ -267,6 +267,113 @@
 #define TILE_STRAT_CLOUD_MB3_V0 259
 #define TILE_STRAT_CLOUD_M32_V0 260
 #define TILE_STRAT_CLOUD_M6E_V0 261
+#define TILE_JUNGLE_WATER_V0 262
+#define TILE_JUNGLE_WATER_V1 263
+#define TILE_JUNGLE_WATER_V2 264
+#define TILE_JUNGLE_WATER_V3 265
+#define TILE_JUNGLE_SAND_V0 266
+#define TILE_JUNGLE_SAND_V1 267
+#define TILE_JUNGLE_SAND_V2 268
+#define TILE_JUNGLE_SAND_V3 269
+#define TILE_JUNGLE_SAND_V4 270
+#define TILE_JUNGLE_GRASS_V0 271
+#define TILE_JUNGLE_GRASS_V1 272
+#define TILE_JUNGLE_GRASS_V2 273
+#define TILE_JUNGLE_GRASS_V3 274
+#define TILE_JUNGLE_GRASS_V4 275
+#define TILE_JUNGLE_GRASS_V5 276
+#define TILE_JUNGLE_JUNGLE_FLOOR_V0 277
+#define TILE_JUNGLE_JUNGLE_FLOOR_V1 278
+#define TILE_JUNGLE_JUNGLE_FLOOR_V2 279
+#define TILE_JUNGLE_JUNGLE_FLOOR_V3 280
+#define TILE_JUNGLE_JUNGLE_FLOOR_V4 281
+#define TILE_JUNGLE_ASPHALT_V0 282
+#define TILE_JUNGLE_ASPHALT_V1 283
+#define TILE_JUNGLE_ASPHALT_V2 284
+#define TILE_JUNGLE_ASPHALT_V3 285
+#define TILE_JUNGLE_ASPHALT_V4 286
+#define TILE_JUNGLE_SIDEWALK_V0 287
+#define TILE_JUNGLE_SIDEWALK_V1 288
+#define TILE_JUNGLE_SIDEWALK_V2 289
+#define TILE_JUNGLE_SIDEWALK_V3 290
+#define TILE_JUNGLE_CONCRETE_V0 291
+#define TILE_JUNGLE_CONCRETE_V1 292
+#define TILE_JUNGLE_CONCRETE_V2 293
+#define TILE_JUNGLE_CONCRETE_V3 294
+#define TILE_JUNGLE_CONCRETE_V4 295
+#define TILE_JUNGLE_ROOF_A_V0 296
+#define TILE_JUNGLE_ROOF_A_V1 297
+#define TILE_JUNGLE_ROOF_A_V2 298
+#define TILE_JUNGLE_ROOF_A_V3 299
+#define TILE_JUNGLE_ROOF_B_V0 300
+#define TILE_JUNGLE_ROOF_B_V1 301
+#define TILE_JUNGLE_ROOF_B_V2 302
+#define TILE_JUNGLE_ROOF_B_V3 303
+#define TILE_JUNGLE_ROOF_C_V0 304
+#define TILE_JUNGLE_ROOF_C_V1 305
+#define TILE_JUNGLE_ROOF_C_V2 306
+#define TILE_JUNGLE_ROOF_C_V3 307
+#define TILE_JUNGLE_WALL_FACE_V0 308
+#define TILE_JUNGLE_WALL_FACE_V1 309
+#define TILE_JUNGLE_WALL_FACE_V2 310
+#define TILE_JUNGLE_WALL_FACE_V3 311
+#define TILE_JUNGLE_WALL_SOUTH_V0 312
+#define TILE_JUNGLE_WALL_SOUTH_V1 313
+#define TILE_JUNGLE_WALL_SOUTH_V2 314
+#define TILE_JUNGLE_WALL_SOUTH_V3 315
+#define TILE_JUNGLE_WATER_SAND_W00 316
+#define TILE_JUNGLE_WATER_SAND_W01 317
+#define TILE_JUNGLE_WATER_SAND_W02 318
+#define TILE_JUNGLE_WATER_SAND_W03 319
+#define TILE_JUNGLE_WATER_SAND_W04 320
+#define TILE_JUNGLE_WATER_SAND_W05 321
+#define TILE_JUNGLE_WATER_SAND_W06 322
+#define TILE_JUNGLE_WATER_SAND_W07 323
+#define TILE_JUNGLE_WATER_SAND_W08 324
+#define TILE_JUNGLE_WATER_SAND_W09 325
+#define TILE_JUNGLE_WATER_SAND_W0A 326
+#define TILE_JUNGLE_WATER_SAND_W0B 327
+#define TILE_JUNGLE_WATER_SAND_W0C 328
+#define TILE_JUNGLE_WATER_SAND_W0D 329
+#define TILE_JUNGLE_WATER_SAND_W0E 330
+#define TILE_JUNGLE_WATER_SAND_W0F 331
+#define TILE_JUNGLE_SAND_GRASS_W00 332
+#define TILE_JUNGLE_SAND_GRASS_W01 333
+#define TILE_JUNGLE_SAND_GRASS_W02 334
+#define TILE_JUNGLE_SAND_GRASS_W03 335
+#define TILE_JUNGLE_SAND_GRASS_W04 336
+#define TILE_JUNGLE_SAND_GRASS_W05 337
+#define TILE_JUNGLE_SAND_GRASS_W06 338
+#define TILE_JUNGLE_SAND_GRASS_W07 339
+#define TILE_JUNGLE_SAND_GRASS_W08 340
+#define TILE_JUNGLE_SAND_GRASS_W09 341
+#define TILE_JUNGLE_SAND_GRASS_W0A 342
+#define TILE_JUNGLE_SAND_GRASS_W0B 343
+#define TILE_JUNGLE_SAND_GRASS_W0C 344
+#define TILE_JUNGLE_SAND_GRASS_W0D 345
+#define TILE_JUNGLE_SAND_GRASS_W0E 346
+#define TILE_JUNGLE_SAND_GRASS_W0F 347
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W00 348
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W01 349
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W02 350
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W03 351
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W04 352
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W05 353
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W06 354
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W07 355
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W08 356
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W09 357
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W0A 358
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W0B 359
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W0C 360
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W0D 361
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W0E 362
+#define TILE_JUNGLE_GRASS_JUNGLE_FLOOR_W0F 363
+#define TILE_JUNGLE_WATER_ANIM_F0 364
+#define TILE_JUNGLE_WATER_ANIM_F1 365
+#define TILE_JUNGLE_WATER_ANIM_F2 366
+#define TILE_JUNGLE_WATER_ANIM_F3 367
+#define TILE_JUNGLE_HERO_TOWER 368
 
 static const char *const tile_names[TILE_COUNT] = {
     "sky_crop_m22_v0",
@@ -531,6 +638,119 @@ static const char *const tile_names[TILE_COUNT] = {
     "strat_cloud_mb3_v0",
     "strat_cloud_m32_v0",
     "strat_cloud_m6e_v0",
+    "jungle_water_v0",
+    "jungle_water_v1",
+    "jungle_water_v2",
+    "jungle_water_v3",
+    "jungle_sand_v0",
+    "jungle_sand_v1",
+    "jungle_sand_v2",
+    "jungle_sand_v3",
+    "jungle_sand_v4",
+    "jungle_grass_v0",
+    "jungle_grass_v1",
+    "jungle_grass_v2",
+    "jungle_grass_v3",
+    "jungle_grass_v4",
+    "jungle_grass_v5",
+    "jungle_jungle_floor_v0",
+    "jungle_jungle_floor_v1",
+    "jungle_jungle_floor_v2",
+    "jungle_jungle_floor_v3",
+    "jungle_jungle_floor_v4",
+    "jungle_asphalt_v0",
+    "jungle_asphalt_v1",
+    "jungle_asphalt_v2",
+    "jungle_asphalt_v3",
+    "jungle_asphalt_v4",
+    "jungle_sidewalk_v0",
+    "jungle_sidewalk_v1",
+    "jungle_sidewalk_v2",
+    "jungle_sidewalk_v3",
+    "jungle_concrete_v0",
+    "jungle_concrete_v1",
+    "jungle_concrete_v2",
+    "jungle_concrete_v3",
+    "jungle_concrete_v4",
+    "jungle_roof_a_v0",
+    "jungle_roof_a_v1",
+    "jungle_roof_a_v2",
+    "jungle_roof_a_v3",
+    "jungle_roof_b_v0",
+    "jungle_roof_b_v1",
+    "jungle_roof_b_v2",
+    "jungle_roof_b_v3",
+    "jungle_roof_c_v0",
+    "jungle_roof_c_v1",
+    "jungle_roof_c_v2",
+    "jungle_roof_c_v3",
+    "jungle_wall_face_v0",
+    "jungle_wall_face_v1",
+    "jungle_wall_face_v2",
+    "jungle_wall_face_v3",
+    "jungle_wall_south_v0",
+    "jungle_wall_south_v1",
+    "jungle_wall_south_v2",
+    "jungle_wall_south_v3",
+    "jungle_water_sand_w00",
+    "jungle_water_sand_w01",
+    "jungle_water_sand_w02",
+    "jungle_water_sand_w03",
+    "jungle_water_sand_w04",
+    "jungle_water_sand_w05",
+    "jungle_water_sand_w06",
+    "jungle_water_sand_w07",
+    "jungle_water_sand_w08",
+    "jungle_water_sand_w09",
+    "jungle_water_sand_w0a",
+    "jungle_water_sand_w0b",
+    "jungle_water_sand_w0c",
+    "jungle_water_sand_w0d",
+    "jungle_water_sand_w0e",
+    "jungle_water_sand_w0f",
+    "jungle_sand_grass_w00",
+    "jungle_sand_grass_w01",
+    "jungle_sand_grass_w02",
+    "jungle_sand_grass_w03",
+    "jungle_sand_grass_w04",
+    "jungle_sand_grass_w05",
+    "jungle_sand_grass_w06",
+    "jungle_sand_grass_w07",
+    "jungle_sand_grass_w08",
+    "jungle_sand_grass_w09",
+    "jungle_sand_grass_w0a",
+    "jungle_sand_grass_w0b",
+    "jungle_sand_grass_w0c",
+    "jungle_sand_grass_w0d",
+    "jungle_sand_grass_w0e",
+    "jungle_sand_grass_w0f",
+    "jungle_grass_jungle_floor_w00",
+    "jungle_grass_jungle_floor_w01",
+    "jungle_grass_jungle_floor_w02",
+    "jungle_grass_jungle_floor_w03",
+    "jungle_grass_jungle_floor_w04",
+    "jungle_grass_jungle_floor_w05",
+    "jungle_grass_jungle_floor_w06",
+    "jungle_grass_jungle_floor_w07",
+    "jungle_grass_jungle_floor_w08",
+    "jungle_grass_jungle_floor_w09",
+    "jungle_grass_jungle_floor_w0a",
+    "jungle_grass_jungle_floor_w0b",
+    "jungle_grass_jungle_floor_w0c",
+    "jungle_grass_jungle_floor_w0d",
+    "jungle_grass_jungle_floor_w0e",
+    "jungle_grass_jungle_floor_w0f",
+    "jungle_water_anim_f0",
+    "jungle_water_anim_f1",
+    "jungle_water_anim_f2",
+    "jungle_water_anim_f3",
+    "jungle_hero_tower",
 };
+
+#define TILE_JUNGLE_WATER_ANIM_FRAMES 4
+#define TILE_JUNGLE_WATER_ANIM_PERIOD 12
+static const unsigned short jungle_water_anim_frame_ids[4] = {364, 365, 366, 367};
+#define TILE_JUNGLE_HERO_TOWER_WIDTH 128
+#define TILE_JUNGLE_HERO_TOWER_HEIGHT 128
 
 #endif /* FLYOVER_TILES_H */
