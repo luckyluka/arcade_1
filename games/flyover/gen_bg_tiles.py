@@ -8,19 +8,43 @@ tiles through SPRITE_RGBA_BATCH (GFX_CMD_SPRITE_RGBA_BATCH), using the
 batch layout from gfx.h: 16 bytes per instance, little-endian pixel words
 0xAABBGGRR so memory order is R,G,B,A.
 
+T1a exports live beside the header and are generated from the same tile
+data: tile_registry.json (stable name -> id, never renumbered), tileset.png
+(atlas in id order), tileset.tsx (Tiled tileset with names/properties),
+tiles.h (C ids/names), and contact_sheet_<biome>.png.  Files in
+games/flyover/art/tiles/<name>.png (RGBA, active tile size) override the
+generated tile of that name after size and alpha validation.
+
 Everything is procedural and deterministic (integer hashes, no randomness,
 no timestamps, no external inputs).  Run from anywhere:
 
     python3 games/flyover/gen_bg_tiles.py
     python3 games/flyover/gen_bg_tiles.py --check
+    python3 games/flyover/gen_bg_tiles.py --tile-size 32
 """
-import math, sys
+import argparse, json, math, struct, sys, zlib
 from pathlib import Path
 
 TS = 32
 COLS = 30
 ROWS = 68
 BIOMES = ("sky", "farm", "forest", "strat")
+
+HERE = Path(__file__).resolve().parent
+OUT = HERE / "bg_tiles_assets.h"
+DEFAULT_REGISTRY = HERE / "tile_registry.json"
+DEFAULT_OVERRIDE_DIR = HERE / "art" / "tiles"
+
+ATLAS_COLS = 16
+CONTACT_COLS = 10
+CONTACT_GAP = 2
+
+TERRAIN_LABELS = {
+    "sky": {0: "valley", 1: "woodland", 2: "crop", 3: "plough", 4: "river"},
+    "farm": {0: "field", 1: "copse", 2: "crop", 3: "plough", 4: "creek"},
+    "forest": {0: "floor", 1: "canopy", 4: "clearing", 5: "river"},
+    "strat": {0: "sky"},
+}
 
 def clamp(v, lo=0.0, hi=1.0):
     return lo if v < lo else hi if v > hi else v
@@ -430,7 +454,8 @@ def make_tile(biome, t, mask, ntypes, water_t, variant=0):
             else:
                 ft = feat_fn(t, x, y, 0)
                 if variant:
-                    dx = x - 15.5; dy = y - 15.5
+                    center = (TS - 1) / 2.0
+                    dx = x - center; dy = y - center
                     rad = math.sqrt(dx*dx + dy*dy)
                     fall = smooth((TS*0.4375 - rad) / (TS*0.15625))
                     if fall > 0.0:
@@ -458,7 +483,8 @@ def make_cloud_tile(mask, variant=0):
         for x in range(TS):
             c, a = cloud_strat(x, y, 0)
             if variant:
-                dx = x - 15.5; dy = y - 15.5
+                center = (TS - 1) / 2.0
+                dx = x - center; dy = y - center
                 rad = math.sqrt(dx*dx + dy*dy)
                 fall = smooth((TS*0.4375 - rad) / (TS*0.15625))
                 if fall > 0.0:
@@ -481,26 +507,57 @@ def make_cloud_tile(mask, variant=0):
             buf[i] = r; buf[i+1] = g; buf[i+2] = b; buf[i+3] = al
     return bytes(buf)
 
-def build_all():
-    maps = make_maps()
+# ---------- tile names, scans, and stable registry ----------
+
+def meta_base(biome, t, mask, variant):
+    material = TERRAIN_LABELS[biome].get(t, "material%d" % t)
+    return {
+        "name": f"{biome}_{material}_m{mask:02x}_v{variant}",
+        "biome": biome,
+        "layer": "ground",
+        "material": material,
+        "mask": mask,
+        "variant": variant,
+        "alpha_class": "opaque",
+    }
+
+
+def meta_cloud(mask, variant):
+    return {
+        "name": f"strat_cloud_m{mask:02x}_v{variant}",
+        "biome": "strat",
+        "layer": "overlay",
+        "material": "cloud",
+        "mask": mask,
+        "variant": variant,
+        "alpha_class": "alpha",
+    }
+
+
+def scan_maps(maps):
+    """First pass: collect unique tile keys, first-seen neighbour lists, maps."""
     water_t = {"sky": 4, "farm": 4, "forest": 5, "strat": 0}
-    all_tiles = {}
+    scan = {}
     for biome in BIOMES:
         g = maps[biome]
-        tiles = []
-        tile_id = {}
-        out = [[0]*COLS for _ in range(ROWS)]
-        overlay_tiles = []
-        overlay_id = {}
-        overlay_out = [[0]*COLS for _ in range(ROWS)]
+        base_keys = []
+        base_index = {}
+        base_nts = {}
+        base_grid = [[0]*COLS for _ in range(ROWS)]
+        cloud_keys = []
+        cloud_index = {}
+        cloud_grid = [[-1]*COLS for _ in range(ROWS)]
         for r in range(ROWS):
             for c in range(COLS):
                 t = g[r][c]
                 if biome == "strat":
                     # base layer is one repeating sky tile
-                    if not tiles:
-                        tiles.append(make_tile("strat", 0, 0, [0]*8, 0, 0))
-                    out[r][c] = 0
+                    base_key = (0, 0, 0)
+                    if base_key not in base_index:
+                        base_index[base_key] = len(base_keys)
+                        base_keys.append(base_key)
+                        base_nts[base_key] = [0]*8
+                    base_grid[r][c] = base_index[base_key]
                     if t == 1:
                         nt = []
                         for dc, dr in DIRS:
@@ -516,12 +573,10 @@ def build_all():
                             variant = 1 + (int(hash2(c, r, 933) * 1000) % nv)
                             if variant > nv: variant = nv
                         key = (mask, variant)
-                        if key not in overlay_id:
-                            data = make_cloud_tile(mask, variant)
-                            if data not in overlay_tiles:
-                                overlay_tiles.append(data)
-                            overlay_id[key] = 1 + overlay_tiles.index(data)
-                        overlay_out[r][c] = overlay_id[key]
+                        if key not in cloud_index:
+                            cloud_index[key] = len(cloud_keys)
+                            cloud_keys.append(key)
+                        cloud_grid[r][c] = cloud_index[key]
                     continue
                 nt = []
                 for dc, dr in DIRS:
@@ -536,23 +591,478 @@ def build_all():
                 if nv and mask == 0:
                     variant = 1 + (int(hash2(c, r, 900 + len(biome)*17) * 1000) % nv)
                     if variant > nv: variant = nv
-                # canonicalize mask bits that cannot affect this tile
                 key = (t, mask, variant)
-                if key not in tile_id:
-                    data = make_tile(biome, t, mask, nt, water_t[biome], variant)
-                    if data not in tiles:
-                        tiles.append(data)
-                    tile_id[key] = tiles.index(data)
-                out[r][c] = tile_id[key]
-        all_tiles[biome] = (tiles, out, overlay_tiles, overlay_out)
-        print(biome, "tiles", len(tiles), "overlay", len(overlay_tiles), file=sys.stderr)
+                if key not in base_index:
+                    base_index[key] = len(base_keys)
+                    base_keys.append(key)
+                    base_nts[key] = list(nt)
+                base_grid[r][c] = base_index[key]
+        scan[biome] = {
+            "water_t": water_t[biome],
+            "base_keys": base_keys,
+            "base_nts": base_nts,
+            "base_grid": base_grid,
+            "cloud_keys": cloud_keys,
+            "cloud_grid": cloud_grid,
+        }
+    return scan
+
+
+def collect_rendered_metas(rendered):
+    metas = {}
+    for biome in BIOMES:
+        for layer in ("base", "cloud"):
+            for entry in rendered[biome][layer]:
+                meta = entry["meta"]
+                if meta["name"] in metas:
+                    raise ValueError("duplicate tile name %s" % meta["name"])
+                metas[meta["name"]] = meta
+    return metas
+
+
+def load_registry(path):
+    if not path.exists():
+        return {}
+    try:
+        obj = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise ValueError("cannot read registry %s: %s" % (path, exc))
+    if not isinstance(obj, dict):
+        raise ValueError("registry %s must be a JSON object name -> id" % path)
+    reg = {}
+    used = {}
+    for name, tid in obj.items():
+        if not isinstance(name, str) or not name:
+            raise ValueError("registry %s has invalid tile name" % path)
+        if (not isinstance(tid, int) or isinstance(tid, bool) or tid < 0):
+            raise ValueError("registry %s: invalid id for %s" % (path, name))
+        if tid in used:
+            raise ValueError("registry %s: duplicate id %d for %s and %s" %
+                             (path, tid, used[tid], name))
+        reg[name] = tid
+        used[tid] = name
+    return reg
+
+
+def registry_text(reg):
+    items = sorted(reg.items(), key=lambda kv: (kv[1], kv[0]))
+    ordered = {name: tid for name, tid in items}
+    return json.dumps(ordered, indent=2) + "\n"
+
+
+def assign_registry(reg, ordered_names):
+    out = dict(reg)
+    next_id = max(out.values()) + 1 if out else 0
+    for name in ordered_names:
+        if name not in out:
+            out[name] = next_id
+            next_id += 1
+    return out
+
+
+# ---------- RGBA PNG overrides ----------
+
+def png_chunk(ctype, body):
+    return (struct.pack(">I", len(body)) + ctype + body +
+            struct.pack(">I", zlib.crc32(ctype + body) & 0xFFFFFFFF))
+
+
+def png_encode_rgba(width, height, rgba):
+    stride = width * 4
+    if len(rgba) != stride * height:
+        raise ValueError("RGBA buffer has wrong size")
+    raw = bytearray()
+    for y in range(height):
+        raw.append(0)
+        raw.extend(rgba[y * stride:(y + 1) * stride])
+    return (b"\x89PNG\r\n\x1a\n" +
+            png_chunk(b"IHDR", struct.pack(">IIBBBBB", width, height,
+                                           8, 6, 0, 0, 0)) +
+            png_chunk(b"IDAT", zlib.compress(bytes(raw), 9)) +
+            png_chunk(b"IEND", b""))
+
+
+def png_read_rgba(path):
+    data = path.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        raise ValueError("%s: not a PNG" % path)
+    pos = 8
+    ihdr = None
+    idat = []
+    while pos + 8 <= len(data):
+        length = int.from_bytes(data[pos:pos + 4], "big")
+        ctype = data[pos + 4:pos + 8]
+        body = data[pos + 8:pos + 8 + length]
+        if len(body) != length:
+            raise ValueError("%s: truncated PNG chunk" % path)
+        pos += 12 + length
+        if ctype == b"IHDR":
+            ihdr = body
+        elif ctype == b"IDAT":
+            idat.append(body)
+        elif ctype == b"IEND":
+            break
+    if ihdr is None or len(ihdr) != 13:
+        raise ValueError("%s: missing PNG header" % path)
+    width, height, depth, color_type, comp, filt, interlace = \
+        struct.unpack(">IIBBBBB", ihdr)
+    if depth != 8 or color_type != 6 or comp != 0 or filt != 0 or interlace != 0:
+        raise ValueError("%s: override must be an 8-bit non-interlaced RGBA PNG" % path)
+    if width < 1 or height < 1:
+        raise ValueError("%s: invalid PNG dimensions" % path)
+    try:
+        raw = zlib.decompress(b"".join(idat))
+    except zlib.error as exc:
+        raise ValueError("%s: corrupt PNG data: %s" % (path, exc))
+    bpp = 4
+    stride = width * bpp
+    if len(raw) != (stride + 1) * height:
+        raise ValueError("%s: PNG data size mismatch" % path)
+    rows = []
+    prev = bytearray(stride)
+    off = 0
+    for _y in range(height):
+        ftype = raw[off]
+        off += 1
+        row = bytearray(raw[off:off + stride])
+        off += stride
+        if ftype == 1:
+            for i in range(bpp, stride):
+                row[i] = (row[i] + row[i - bpp]) & 0xFF
+        elif ftype == 2:
+            for i in range(stride):
+                row[i] = (row[i] + prev[i]) & 0xFF
+        elif ftype == 3:
+            for i in range(stride):
+                left = row[i - bpp] if i >= bpp else 0
+                row[i] = (row[i] + ((left + prev[i]) >> 1)) & 0xFF
+        elif ftype == 4:
+            for i in range(stride):
+                a = row[i - bpp] if i >= bpp else 0
+                b = prev[i]
+                c = prev[i - bpp] if i >= bpp else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                row[i] = (row[i] + pr) & 0xFF
+        elif ftype != 0:
+            raise ValueError("%s: unsupported PNG filter %d" % (path, ftype))
+        rows.append(row)
+        prev = row
+    return width, height, b"".join(bytes(r) for r in rows)
+
+
+def validate_override_alpha(path, alpha_class, rgba):
+    alphas = rgba[3::4]
+    if alpha_class == "opaque":
+        if any(a != 255 for a in alphas):
+            raise ValueError("%s: ground/opaque override must be fully opaque" % path)
+    else:
+        if not any(a < 255 for a in alphas) or not any(a > 0 for a in alphas):
+            raise ValueError("%s: alpha/overlay override must have both "
+                             "transparent/translucent and visible pixels" % path)
+
+
+def read_overrides_raw(override_dir, tile_size):
+    if not override_dir.exists():
+        return {}
+    if not override_dir.is_dir():
+        raise ValueError("override path is not a directory: %s" % override_dir)
+    overrides = {}
+    entries = sorted(override_dir.iterdir(), key=lambda p: p.name)
+    for path in entries:
+        if not path.is_file() or path.suffix != ".png":
+            continue
+        width, height, rgba = png_read_rgba(path)
+        if (width, height) != (tile_size, tile_size):
+            raise ValueError("%s: expected %dx%d RGBA, got %dx%d" %
+                             (path, tile_size, tile_size, width, height))
+        overrides[path.stem] = (path, rgba)
+    return overrides
+
+
+def apply_overrides(rendered, raw_overrides):
+    valid_metas = collect_rendered_metas(rendered)
+    if not raw_overrides:
+        return
+    entries_by_name = {}
+    for biome in BIOMES:
+        for layer in ("base", "cloud"):
+            for entry in rendered[biome][layer]:
+                entries_by_name[entry["meta"]["name"]] = entry
+    for name in sorted(raw_overrides):
+        path, rgba = raw_overrides[name]
+        if name not in valid_metas:
+            raise ValueError("%s: unknown tile name %r" % (path, name))
+        validate_override_alpha(path, valid_metas[name]["alpha_class"], rgba)
+        entries_by_name[name]["data"] = rgba
+
+
+# ---------- render and order by registry ----------
+
+def render_scanned(scan):
+    rendered = {}
+    for biome in BIOMES:
+        sc = scan[biome]
+        base_entries = []
+        base_seen = {}
+        base_key_to_idx = []
+        for key in sc["base_keys"]:
+            meta = meta_base(biome, *key)
+            t, mask, variant = key
+            data = make_tile(biome, t, mask, sc["base_nts"][key],
+                             sc["water_t"], variant)
+            idx = base_seen.get(data)
+            if idx is None:
+                idx = len(base_entries)
+                base_seen[data] = idx
+                base_entries.append({"meta": meta, "data": data})
+            base_key_to_idx.append(idx)
+
+        cloud_entries = []
+        cloud_seen = {}
+        cloud_key_to_idx = []
+        for key in sc["cloud_keys"]:
+            mask, variant = key
+            meta = meta_cloud(mask, variant)
+            data = make_cloud_tile(mask, variant)
+            idx = cloud_seen.get(data)
+            if idx is None:
+                idx = len(cloud_entries)
+                cloud_seen[data] = idx
+                cloud_entries.append({"meta": meta, "data": data})
+            cloud_key_to_idx.append(idx)
+
+        base_grid = [[base_key_to_idx[sc["base_grid"][r][c]]
+                      for c in range(COLS)] for r in range(ROWS)]
+        cloud_grid = [[0 if sc["cloud_grid"][r][c] < 0
+                       else 1 + cloud_key_to_idx[sc["cloud_grid"][r][c]]
+                       for c in range(COLS)] for r in range(ROWS)]
+        rendered[biome] = {
+            "base": base_entries,
+            "cloud": cloud_entries,
+            "base_grid": base_grid,
+            "cloud_grid": cloud_grid,
+        }
+    return rendered
+
+
+def order_by_registry(rendered, registry):
+    all_tiles = {}
+    export_entries = []
+    for biome in BIOMES:
+        r = rendered[biome]
+        sorted_layers = {}
+        remaps = {}
+        for layer in ("base", "cloud"):
+            entries = r[layer]
+            sorted_entries = sorted(
+                entries, key=lambda e: registry[e["meta"]["name"]])
+            new_by_name = {e["meta"]["name"]: i
+                           for i, e in enumerate(sorted_entries)}
+            remaps[layer] = {
+                old_i: new_by_name[e["meta"]["name"]]
+                for old_i, e in enumerate(entries)
+            }
+            sorted_layers[layer] = sorted_entries
+            for entry in sorted_entries:
+                export_entries.append({
+                    "id": registry[entry["meta"]["name"]],
+                    "meta": dict(entry["meta"]),
+                    "data": entry["data"],
+                })
+        base_grid = [[remaps["base"][v] for v in row]
+                     for row in r["base_grid"]]
+        cloud_grid = [[0 if v == 0 else 1 + remaps["cloud"][v - 1]
+                       for v in row] for row in r["cloud_grid"]]
+        all_tiles[biome] = (
+            [e["data"] for e in sorted_layers["base"]],
+            base_grid,
+            [e["data"] for e in sorted_layers["cloud"]],
+            cloud_grid,
+        )
+    export_entries.sort(key=lambda e: (e["id"], e["meta"]["name"]))
+    return all_tiles, export_entries
+
+
+def build_all():
+    maps = make_maps()
+    scan = scan_maps(maps)
+    rendered = render_scanned(scan)
+    all_tiles = {}
+    for biome in BIOMES:
+        r = rendered[biome]
+        all_tiles[biome] = (
+            [e["data"] for e in r["base"]],
+            r["base_grid"],
+            [e["data"] for e in r["cloud"]],
+            r["cloud_grid"],
+        )
     return all_tiles
 
+
+# ---------- exports: atlas, TSX, C header, contact sheets ----------
+
+def build_atlas(export_entries):
+    if not export_entries:
+        raise ValueError("no tiles to export")
+    tilecount = max(e["id"] for e in export_entries) + 1
+    rows = (tilecount + ATLAS_COLS - 1) // ATLAS_COLS
+    width = ATLAS_COLS * TS
+    height = rows * TS
+    buf = bytearray(width * height * 4)
+    for entry in export_entries:
+        tid = entry["id"]
+        tx = (tid % ATLAS_COLS) * TS
+        ty = (tid // ATLAS_COLS) * TS
+        data = entry["data"]
+        if len(data) != TS * TS * 4:
+            raise ValueError("tile %s has wrong pixel size" % entry["meta"]["name"])
+        for y in range(TS):
+            src = y * TS * 4
+            dst = ((ty + y) * width + tx) * 4
+            buf[dst:dst + TS * 4] = data[src:src + TS * 4]
+    return width, height, bytes(buf), tilecount, rows
+
+
+def xml_attr(value):
+    return (str(value).replace("&", "&amp;").replace('"', "&quot;")
+            .replace("<", "&lt;").replace(">", "&gt;"))
+
+
+def emit_tsx(export_entries, atlas_width, atlas_height, tilecount):
+    lines = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        ('<tileset version="1.10" tiledversion="1.10.2" '
+         'name="flyover_tiles" tilewidth="{0}" tileheight="{0}" '
+         'tilecount="{1}" columns="{2}">').format(TS, tilecount, ATLAS_COLS),
+        ' <image source="tileset.png" width="{0}" height="{1}"/>'.format(
+            atlas_width, atlas_height),
+    ]
+    for entry in sorted(export_entries, key=lambda e: (e["id"], e["meta"]["name"])):
+        meta = entry["meta"]
+        name = xml_attr(meta["name"])
+        lines.append(' <tile id="{0}" type="{1}" probability="1">'.format(
+            entry["id"], name))
+        lines.append('  <properties>')
+        lines.append('   <property name="name" value="{0}"/>'.format(name))
+        lines.append('   <property name="biome" value="{0}"/>'.format(
+            xml_attr(meta["biome"])))
+        lines.append('   <property name="layer" value="{0}"/>'.format(
+            xml_attr(meta["layer"])))
+        lines.append('   <property name="material" value="{0}"/>'.format(
+            xml_attr(meta["material"])))
+        lines.append('   <property name="mask" type="int" value="{0}"/>'.format(
+            meta["mask"]))
+        lines.append('   <property name="variant" type="int" value="{0}"/>'.format(
+            meta["variant"]))
+        lines.append('   <property name="alpha_class" value="{0}"/>'.format(
+            xml_attr(meta["alpha_class"])))
+        lines.append('  </properties>')
+        lines.append(' </tile>')
+    lines.append('</tileset>')
+    lines.append('')
+    return "\n".join(lines)
+
+
+def emit_tiles_h(export_entries, tilecount):
+    by_id = {e["id"]: e for e in export_entries}
+    lines = [
+        "/* GENERATED by games/flyover/gen_bg_tiles.py. Do not edit. */",
+        "#ifndef FLYOVER_TILES_H",
+        "#define FLYOVER_TILES_H",
+        "",
+        "#define TILE_SIZE %d" % TS,
+        "#define TILE_COUNT %d" % tilecount,
+        "",
+    ]
+    for entry in sorted(export_entries, key=lambda e: (e["id"], e["meta"]["name"])):
+        macro = "TILE_" + entry["meta"]["name"].upper()
+        lines.append("#define %s %d" % (macro, entry["id"]))
+    lines.extend(["", "static const char *const tile_names[TILE_COUNT] = {"])
+    for tid in range(tilecount):
+        entry = by_id.get(tid)
+        if entry is None:
+            lines.append("    0,")
+        else:
+            lines.append('    "%s",' % entry["meta"]["name"])
+    lines.extend([
+        "};",
+        "",
+        "#endif /* FLYOVER_TILES_H */",
+        "",
+    ])
+    return "\n".join(lines)
+
+
+def make_contact_sheet(entries):
+    cols = CONTACT_COLS
+    gap = CONTACT_GAP
+    rows = (len(entries) + cols - 1) // cols
+    width = cols * TS + (cols + 1) * gap
+    height = rows * TS + (rows + 1) * gap
+    buf = bytearray(bytes((22, 23, 27, 255)) * (width * height))
+    for idx, entry in enumerate(entries):
+        ox = gap + (idx % cols) * (TS + gap)
+        oy = gap + (idx // cols) * (TS + gap)
+        data = entry["data"]
+        for y in range(TS):
+            for x in range(TS):
+                si = (y * TS + x) * 4
+                r, g, b, a = data[si:si + 4]
+                bg = (44, 46, 53) if ((x // 8 + y // 8) & 1) else (34, 36, 42)
+                if a == 255:
+                    rr, gg, bb = r, g, b
+                elif a == 0:
+                    rr, gg, bb = bg
+                else:
+                    rr = (r * a + bg[0] * (255 - a) + 127) // 255
+                    gg = (g * a + bg[1] * (255 - a) + 127) // 255
+                    bb = (b * a + bg[2] * (255 - a) + 127) // 255
+                di = ((oy + y) * width + (ox + x)) * 4
+                buf[di] = rr; buf[di + 1] = gg; buf[di + 2] = bb; buf[di + 3] = 255
+    return width, height, bytes(buf)
+
+
+def generate_outputs(out_dir, registry_path, override_dir, tile_size, registry):
+    raw_overrides = read_overrides_raw(override_dir, tile_size)
+    maps = make_maps()
+    scan = scan_maps(maps)
+    rendered = render_scanned(scan)
+    apply_overrides(rendered, raw_overrides)
+
+    ordered_names = []
+    for biome in BIOMES:
+        for layer in ("base", "cloud"):
+            for entry in rendered[biome][layer]:
+                ordered_names.append(entry["meta"]["name"])
+    if len(set(ordered_names)) != len(ordered_names):
+        raise ValueError("duplicate tile names in generated tileset")
+    new_registry = assign_registry(registry, ordered_names)
+    all_tiles, export_entries = order_by_registry(rendered, new_registry)
+
+    for biome in BIOMES:
+        print(biome, "tiles", len(all_tiles[biome][0]),
+              "overlay", len(all_tiles[biome][2]), file=sys.stderr)
+
+    atlas_w, atlas_h, atlas_rgba, tilecount, _atlas_rows = build_atlas(export_entries)
+    outputs = {
+        out_dir / "bg_tiles_assets.h": emit_header(all_tiles).encode("utf-8"),
+        registry_path: registry_text(new_registry).encode("utf-8"),
+        out_dir / "tileset.png": png_encode_rgba(atlas_w, atlas_h, atlas_rgba),
+        out_dir / "tileset.tsx": emit_tsx(
+            export_entries, atlas_w, atlas_h, tilecount).encode("utf-8"),
+        out_dir / "tiles.h": emit_tiles_h(export_entries, tilecount).encode("utf-8"),
+    }
+    for biome in BIOMES:
+        entries = [e for e in export_entries if e["meta"]["biome"] == biome]
+        width, height, rgba = make_contact_sheet(entries)
+        outputs[out_dir / ("contact_sheet_%s.png" % biome)] = \
+            png_encode_rgba(width, height, rgba)
+    return outputs, new_registry, export_entries
+
+
 # ---------- C header ----------
-
-HERE = Path(__file__).resolve().parent
-OUT = HERE / "bg_tiles_assets.h"
-
 
 def word_lines(raw: bytes, per_line: int = 8) -> list[str]:
     assert len(raw) == TS * TS * 4
@@ -673,16 +1183,66 @@ def emit_header(all_tiles) -> str:
     return "\n".join(lines)
 
 
+def display_path(path):
+    try:
+        return str(path.resolve().relative_to(HERE.parent.parent))
+    except ValueError:
+        return str(path)
+
+
 def main(argv) -> int:
-    text = emit_header(build_all())
-    if "--check" in argv[1:]:
-        if not OUT.exists() or OUT.read_text(encoding="utf-8") != text:
-            print(f"stale {OUT.relative_to(HERE.parent.parent)}: rerun gen_bg_tiles.py", file=sys.stderr)
+    global TS
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--check", action="store_true",
+                    help="verify all generated outputs are up to date")
+    ap.add_argument("--tile-size", type=int, default=TS,
+                    help="tile edge in pixels (default: %(default)s)")
+    ap.add_argument("--out-dir", default=str(HERE),
+                    help="output directory for generated files")
+    ap.add_argument("--registry", default=None,
+                    help="tile name registry (default: <out-dir>/tile_registry.json)")
+    ap.add_argument("--override-dir", default=str(DEFAULT_OVERRIDE_DIR),
+                    help="override directory (default: games/flyover/art/tiles)")
+    args = ap.parse_args(argv[1:])
+
+    if args.tile_size < 1:
+        print("gen_bg_tiles.py: error: --tile-size must be positive", file=sys.stderr)
+        return 2
+    TS = args.tile_size
+
+    out_dir = Path(args.out_dir).resolve()
+    registry_path = (Path(args.registry).resolve() if args.registry
+                     else out_dir / "tile_registry.json")
+    override_dir = Path(args.override_dir).resolve()
+    try:
+        registry = load_registry(registry_path)
+        outputs, _new_registry, _entries = generate_outputs(
+            out_dir, registry_path, override_dir, args.tile_size, registry)
+    except (ValueError, OSError, RuntimeError) as exc:
+        print("gen_bg_tiles.py: error: %s" % exc, file=sys.stderr)
+        return 2
+
+    paths = sorted(outputs.keys(), key=lambda p: str(p))
+    if args.check:
+        stale = []
+        for path in paths:
+            if not path.exists() or path.read_bytes() != outputs[path]:
+                stale.append(path)
+        if stale:
+            for path in stale:
+                print("stale %s: rerun gen_bg_tiles.py" % display_path(path),
+                      file=sys.stderr)
             return 1
-        print(f"ok {OUT.relative_to(HERE.parent.parent)}")
+        for path in paths:
+            print("ok %s" % display_path(path))
         return 0
-    OUT.write_text(text, encoding="utf-8")
-    print(f"wrote {OUT.relative_to(HERE.parent.parent)} ({OUT.stat().st_size} bytes)")
+
+    for path in paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        data = outputs[path]
+        if not path.exists() or path.read_bytes() != data:
+            path.write_bytes(data)
+            print("wrote %s (%d bytes)" % (display_path(path), len(data)))
     return 0
 
 
