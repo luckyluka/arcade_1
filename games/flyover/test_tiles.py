@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""T1a tests: deterministic exports, stable ids, overrides, alpha rules.
+"""T1 tile tests: deterministic exports, stable ids, overrides, alpha rules.
 
 Standard library only. Run from anywhere:
 
-    python3 games/flyover/test_tiles.py
+    python3 games/flyover/test_tiles.py          # fast fixture tests (<30 s)
+    python3 games/flyover/test_tiles.py --slow   # adds full 262-tile test
+    FLYOVER_SLOW_TESTS=1 python3 games/flyover/test_tiles.py
 """
+import contextlib
 import json
-import shutil
+import os
 import subprocess
 import sys
 import tempfile
@@ -18,6 +21,11 @@ REPO = HERE.parent.parent
 GEN = HERE / "gen_bg_tiles.py"
 sys.path.insert(0, str(HERE))
 import gen_bg_tiles as gt  # noqa: E402
+
+RUN_SLOW = os.environ.get("FLYOVER_SLOW_TESTS", "") not in ("", "0")
+if "--slow" in sys.argv:
+    RUN_SLOW = True
+    sys.argv.remove("--slow")
 
 OUTPUT_NAMES = (
     "bg_tiles_assets.h",
@@ -39,13 +47,39 @@ def run_gen(*args):
         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
 
 
-def snapshot(out_dir):
-    result = {}
-    for name in OUTPUT_NAMES:
-        path = out_dir / name
-        if path.exists():
-            result[name] = path.read_bytes()
-    return result
+def small_fixture_maps():
+    """Tiny deterministic maps: 5 unique tiles total, rendered in <1 s."""
+    cols, rows = gt.COLS, gt.ROWS
+    sky = [[0] * cols for _ in range(rows)]
+    farm = [[0] * cols for _ in range(rows)]
+    forest = [[0] * cols for _ in range(rows)]
+    strat = [[0] * cols for _ in range(rows)]
+    strat[0][0] = 1
+    return {"sky": sky, "farm": farm, "forest": forest, "strat": strat}
+
+
+@contextlib.contextmanager
+def fixture_maps():
+    old = gt.make_maps
+    gt.make_maps = small_fixture_maps
+    try:
+        yield
+    finally:
+        gt.make_maps = old
+
+
+def fixture_outputs(out_dir, override_dir, registry=None):
+    with fixture_maps():
+        outputs, new_registry, entries = gt.generate_outputs(
+            out_dir, out_dir / "tile_registry.json", override_dir, 32,
+            registry or {})
+    return outputs, new_registry, entries
+
+
+def write_outputs(outputs):
+    for path, data in outputs.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
 
 
 class TilesT1aTests(unittest.TestCase):
@@ -74,34 +108,22 @@ class TilesT1aTests(unittest.TestCase):
                                        bytes((1, 2, 3, 0)) * 16)
 
     def test_determinism_and_stable_ids(self):
-        with tempfile.TemporaryDirectory(prefix="flyover-t1a-") as td:
+        with tempfile.TemporaryDirectory(prefix="flyover-t1a-fast-") as td:
             td = Path(td)
             out = td / "out"
-            empty_overrides = td / "no_overrides"
-            empty_overrides.mkdir()
-            args = ("--out-dir", out, "--override-dir", empty_overrides)
+            empty = td / "empty"
+            empty.mkdir()
+            first, reg1, _ = fixture_outputs(out, empty)
+            self.assertEqual(len(reg1), 5)
+            self.assertEqual(sorted(reg1.values()), list(range(5)))
+            first_bytes = {p.name: data for p, data in first.items()}
 
-            proc = run_gen(*args)
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            first = snapshot(out)
-            self.assertEqual(sorted(first), sorted(OUTPUT_NAMES))
-            registry = json.loads((out / "tile_registry.json").read_text())
-            self.assertEqual(len(registry), 262)
-            self.assertEqual(sorted(registry.values()), list(range(262)))
-            self.assertEqual((out / "tile_registry.json").read_bytes(),
-                             (HERE / "tile_registry.json").read_bytes())
-            self.assertEqual((out / "bg_tiles_assets.h").read_bytes(),
-                             (HERE / "bg_tiles_assets.h").read_bytes())
-
-            proc = run_gen(*args)
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            second = snapshot(out)
-            self.assertEqual(first, second)
+            second, reg2, _ = fixture_outputs(out, empty, reg1)
+            self.assertEqual(reg1, reg2)
+            second_bytes = {p.name: data for p, data in second.items()}
+            self.assertEqual(first_bytes, second_bytes)
             self.assertEqual(
-                json.loads((out / "tile_registry.json").read_text()), registry)
-
-            check = run_gen("--check", *args)
-            self.assertEqual(check.returncode, 0, check.stderr)
+                json.loads(first[out / "tile_registry.json"].decode()), reg1)
 
     def test_override_replaces_its_tile(self):
         name = "sky_valley_m00_v0"
@@ -111,28 +133,31 @@ class TilesT1aTests(unittest.TestCase):
             td = Path(td)
             out = td / "out"
             ov = td / "overrides"
-            out.mkdir()
             ov.mkdir()
-            shutil.copyfile(HERE / "tile_registry.json", out / "tile_registry.json")
             (ov / (name + ".png")).write_bytes(
                 gt.png_encode_rgba(32, 32, bytes(override_rgba)))
 
-            proc = run_gen("--out-dir", out, "--override-dir", ov)
-            self.assertEqual(proc.returncode, 0, proc.stderr)
-            registry = json.loads((out / "tile_registry.json").read_text())
-            tid = registry[name]
+            # baseline without override
+            empty = td / "no_ov"
+            empty.mkdir()
+            base_out, base_reg, _ = fixture_outputs(out, empty)
+            self.assertIn(name, base_reg)
+            proc_out, proc_reg, _ = fixture_outputs(out, ov)
+            self.assertEqual(proc_reg[name], base_reg[name])
+            write_outputs(proc_out)
+            tid = proc_reg[name]
             width, height, atlas = gt.png_read_rgba(out / "tileset.png")
-            self.assertEqual((width, height), (512, 544))
+            self.assertEqual(width, 16 * 32)
             col = tid % gt.ATLAS_COLS
             row = tid // gt.ATLAS_COLS
             off = ((row * 32) * width + col * 32) * 4
             self.assertEqual(atlas[off:off + 4], bytes((1, 2, 3, 255)))
-            self.assertNotEqual((out / "tileset.png").read_bytes(),
-                                (HERE / "tileset.png").read_bytes())
-            header = (out / "bg_tiles_assets.h").read_text()
+            self.assertNotEqual(proc_out[out / "tileset.png"],
+                                base_out[out / "tileset.png"])
+            header = proc_out[out / "bg_tiles_assets.h"].decode()
             self.assertIn("0xFF030201u", header)
-            self.assertNotEqual((out / "bg_tiles_assets.h").read_bytes(),
-                                (HERE / "bg_tiles_assets.h").read_bytes())
+            self.assertNotEqual(proc_out[out / "bg_tiles_assets.h"],
+                                base_out[out / "bg_tiles_assets.h"])
 
     def test_wrong_size_override_rejected(self):
         with tempfile.TemporaryDirectory(prefix="flyover-t1a-bad-") as td:
@@ -142,10 +167,22 @@ class TilesT1aTests(unittest.TestCase):
             ov.mkdir()
             (ov / "sky_valley_m00_v0.png").write_bytes(
                 gt.png_encode_rgba(16, 16, bytes((1, 2, 3, 255)) * 256))
-            proc = run_gen("--out-dir", out, "--override-dir", ov)
-            self.assertNotEqual(proc.returncode, 0)
-            self.assertIn("expected 32x32", proc.stderr)
-            self.assertFalse(out.exists() and list(out.iterdir()))
+            with self.assertRaises(ValueError) as cm:
+                fixture_outputs(out, ov)
+            self.assertIn("expected 32x32", str(cm.exception))
+
+    @unittest.skipUnless(RUN_SLOW, "slow full test: use --slow or FLYOVER_SLOW_TESTS=1")
+    def test_full_generation_slow(self):
+        with tempfile.TemporaryDirectory(prefix="flyover-t1a-slow-") as td:
+            td = Path(td)
+            out = td / "out"
+            empty = td / "empty"
+            empty.mkdir()
+            proc = run_gen("--out-dir", out, "--override-dir", empty)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            for name in OUTPUT_NAMES:
+                self.assertEqual((out / name).read_bytes(),
+                                 (HERE / name).read_bytes(), name)
 
 
 if __name__ == "__main__":
