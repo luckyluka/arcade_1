@@ -7,9 +7,12 @@
  * spritegen art (ships keyed from cutouts, fx from fx.py, ground parts
  * from the SD pack) compiled by arc1-assetc from games/flyover/assets.json
  * — prep_art.py regenerates both that manifest and the art strips. The
- * four background biomes are 30x68 maps of 32x32 32-bit RGBA tiles in
- * bg_tiles_assets.h, drawn as two software tilemap batches (opaque base
- * plus stratosphere cloud overlay) through gfx_sprite_rgba_batch().
+ * runtime ships are half-size 32-bit RGBA repaints in ship8_half_rgba.h
+ * (gen_ship8_half_rgba.py) styled with the same muted palette and
+ * procedural grain/light as the backgrounds. The four background biomes
+ * are 30x68 maps of 32x32 32-bit RGBA tiles in bg_tiles_assets.h, drawn
+ * as two software tilemap batches (opaque base plus stratosphere cloud
+ * overlay) through gfx_sprite_rgba_batch().
  *
  * The fleet — kind, behaviour, hit points, score:
  *   0 diver   straight dive, no gun                    1 hp   100
@@ -88,6 +91,9 @@
 #include "level.h"
 #include "text.h"
 #include "ship8_half_rgba.h"
+#ifdef A2_SPRITES
+#include "sprites_rgba.h"
+#endif
 #include "orb_pickup_assets.h"
 #include "effects/bolt_cyan/bolt_cyan_assets.h"
 #include "effects/needle_cyan/needle_cyan_assets.h"
@@ -511,7 +517,7 @@ static const sprite4_ref *foe_ref(int kind)
     }
 }
 
-/* Collision box and size for the 8-bpp ship kinds.  The legacy gameplay
+/* Collision box and size for the RGBA ship kinds.  The legacy gameplay
  * boxes and full-size reference dimensions stay unchanged so halving the
  * drawn art does not alter hit detection, wall bounce or blast placement. */
 static void foe_box(int kind, int *cx, int *cy, int *cw, int *ch,
@@ -3297,9 +3303,15 @@ static void draw(void)
     if (state == 0 || state == 3 ||
         (state == 1 && (!invuln ||
                         (((invuln >> (hit_t > 0 ? 1 : 3)) & 1) == 0))))
+#ifdef A2_SPRITES
+        gfx_sprite_rgba(px + PLAYER_W / 2 - SPR_SHIP_PLAYER_BANK_C_F1_W / 2,
+                    py + PLAYER_H - SPR_SHIP_PLAYER_BANK_C_F1_H,
+                    spr_ship_player_bank_c_f1_rgba, SPR_SHIP_PLAYER_BANK_C_F1_W, SPR_SHIP_PLAYER_BANK_C_F1_H, 0u);
+#else
         gfx_sprite_rgba(px + PLAYER_W / 2 - SHIP8_007_W / 2,
                     py + PLAYER_H - SHIP8_007_H,
                     ship8_007_rgba, SHIP8_007_W, SHIP8_007_H, 0u);
+#endif
 
     /* the hit's feedback — only for a non-fatal hit (a death has its big
      * blast): a red ring that widens off the hull for 16 frames, and a
