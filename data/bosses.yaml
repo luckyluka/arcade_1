@@ -1,0 +1,11 @@
+version: 1
+bosses:
+  - id: boss_std
+    hp_base: 20
+    hp_per_wave: 4
+    hold_y: 72
+    vx: 1
+    phases:
+      - hp_pct: 100
+        pattern: arc
+        fire_delay: 80

@@ -1,0 +1,56 @@
+version: 1
+recipes:
+  - id: wall
+    layout: line_gap
+    default_count: 8
+    spacing_x: 96
+    spacing_y: 14
+    default_path: none
+  - id: rain
+    layout: curve_stream
+    default_count: 6
+    spacing_x: 48
+    spacing_y: 48
+    default_path: none
+  - id: pincer
+    layout: dual_flank
+    default_count: 4
+    spacing_x: 0
+    spacing_y: 52
+    default_path: sweep_r
+  - id: sweep
+    layout: cross_line
+    default_count: 5
+    spacing_x: 64
+    spacing_y: 28
+    default_path: cross_r
+  - id: nest
+    layout: escort_center
+    default_count: 5
+    spacing_x: 48
+    spacing_y: 52
+    default_path: none
+  - id: curtain
+    layout: tank_row
+    default_count: 2
+    spacing_x: 168
+    spacing_y: 24
+    default_path: none
+  - id: mirror
+    layout: rival_line
+    default_count: 1
+    spacing_x: 96
+    spacing_y: 48
+    default_path: none
+  - id: swarm
+    layout: v_cluster
+    default_count: 6
+    spacing_x: 56
+    spacing_y: 36
+    default_path: none
+  - id: ambush
+    layout: rear_climb
+    default_count: 3
+    spacing_x: 128
+    spacing_y: 48
+    default_path: ambush_up

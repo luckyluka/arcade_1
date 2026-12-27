@@ -1,0 +1,101 @@
+version: 1
+enemies:
+  - id: diver
+    domain: air
+    hp: 1
+    pts: 100
+    speed_pct: 70
+    vx: 0
+    vy: 2
+    pattern: none
+    fire_delay: 0
+  - id: weaver
+    domain: air
+    hp: 2
+    pts: 250
+    speed_pct: 70
+    vx: 1
+    vy: 1
+    pattern: needle
+    fire_delay: 90
+  - id: sentry
+    domain: air
+    hp: 3
+    pts: 300
+    speed_pct: 80
+    vx: 1
+    vy: 1
+    pattern: aimed
+    fire_delay: 75
+  - id: dart
+    domain: air
+    hp: 1
+    pts: 200
+    speed_pct: 50
+    vx: 1
+    vy: 4
+    pattern: none
+    fire_delay: 0
+  - id: tank
+    domain: air
+    hp: 5
+    pts: 400
+    speed_pct: 100
+    vx: 0
+    vy: 1
+    pattern: spray
+    fire_delay: 90
+  - id: ace
+    domain: air
+    hp: 4
+    pts: 500
+    speed_pct: 80
+    vx: 0
+    vy: 2
+    pattern: twin
+    fire_delay: 70
+  - id: shark
+    domain: air
+    hp: 3
+    pts: 350
+    speed_pct: 90
+    vx: 1
+    vy: 3
+    pattern: none
+    fire_delay: 0
+  - id: slime
+    domain: air
+    hp: 2
+    pts: 300
+    speed_pct: 60
+    vx: 1
+    vy: 1
+    pattern: none
+    fire_delay: 0
+  - id: jack
+    domain: air
+    hp: 1
+    pts: 450
+    speed_pct: 85
+    vx: 1
+    vy: 2
+    pattern: none
+    fire_delay: 0
+  - id: g_turret
+    domain: ground
+    hp: 3
+    pts: 150
+    speed_pct: 100
+    vx: 0
+    vy: 0
+    pattern: ground_burst
+    fire_delay: 110
+  - id: g_building
+    domain: ground
+    hp: 4
+    pts: 100
+    speed_pct: 100
+    vx: 0
+    vy: 0
+    pattern: none
+    fire_delay: 0

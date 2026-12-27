@@ -1,0 +1,23 @@
+version: 1
+difficulty:
+  - id: 0
+    label: easy
+    needle_vy: 2
+    ace_bolt_vy: 4
+    enemy_speed_pct: 75
+    spawn_delay_pct: 120
+    player_hp: 4
+  - id: 1
+    label: normal
+    needle_vy: 3
+    ace_bolt_vy: 5
+    enemy_speed_pct: 100
+    spawn_delay_pct: 100
+    player_hp: 3
+  - id: 2
+    label: hard
+    needle_vy: 4
+    ace_bolt_vy: 6
+    enemy_speed_pct: 120
+    spawn_delay_pct: 80
+    player_hp: 2

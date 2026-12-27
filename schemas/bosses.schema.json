@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FLYOVER Bosses Library",
+  "type": "object",
+  "required": ["version", "bosses"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "type": "integer", "minimum": 1 },
+    "bosses": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "hp_base", "hp_per_wave", "hold_y", "vx", "phases"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "hp_base": { "type": "integer", "minimum": 1 },
+          "hp_per_wave": { "type": "integer", "minimum": 0 },
+          "hold_y": { "type": "integer", "minimum": 0 },
+          "vx": { "type": "integer" },
+          "phases": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["hp_pct", "pattern", "fire_delay"],
+              "additionalProperties": false,
+              "properties": {
+                "hp_pct": { "type": "integer", "minimum": 1, "maximum": 100 },
+                "pattern": { "type": "string", "minLength": 1 },
+                "fire_delay": { "type": "integer", "minimum": 1 }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

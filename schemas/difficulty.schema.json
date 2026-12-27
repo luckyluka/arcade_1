@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FLYOVER Difficulty Library",
+  "type": "object",
+  "required": ["version", "difficulty"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "type": "integer", "minimum": 1 },
+    "difficulty": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "needle_vy", "ace_bolt_vy", "enemy_speed_pct", "spawn_delay_pct", "player_hp"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "integer", "minimum": 0 },
+          "label": { "type": "string", "minLength": 1 },
+          "needle_vy": { "type": "integer", "minimum": 1 },
+          "ace_bolt_vy": { "type": "integer", "minimum": 1 },
+          "enemy_speed_pct": { "type": "integer", "minimum": 1 },
+          "spawn_delay_pct": { "type": "integer", "minimum": 1 },
+          "player_hp": { "type": "integer", "minimum": 1 }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,56 @@
+version: 1
+patterns:
+  - id: none
+    bullets: 0
+    speed: 0
+    spread_vx: 0
+    stack_y: 0
+    aimed: false
+  - id: needle
+    bullets: 1
+    speed: 3
+    spread_vx: 0
+    stack_y: 0
+    aimed: false
+  - id: aimed
+    bullets: 1
+    speed: 3
+    spread_vx: 0
+    stack_y: 0
+    aimed: true
+  - id: spray
+    bullets: 3
+    speed: 3
+    spread_vx: 1
+    stack_y: 0
+    aimed: false
+  - id: twin
+    bullets: 2
+    speed: 5
+    spread_vx: 0
+    stack_y: 0
+    aimed: false
+  - id: arc
+    bullets: 5
+    speed: 3
+    spread_vx: 2
+    stack_y: 0
+    aimed: false
+  - id: ground_burst
+    bullets: 2
+    speed: 3
+    spread_vx: 0
+    stack_y: 10
+    aimed: true
+  - id: sniper
+    bullets: 3
+    speed: 6
+    spread_vx: 0
+    stack_y: 10
+    aimed: false
+  - id: mine
+    bullets: 1
+    speed: 1
+    spread_vx: 0
+    stack_y: 0
+    aimed: false
