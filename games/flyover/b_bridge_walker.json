@@ -1,0 +1,173 @@
+{
+  "name": "b_bridge_walker",
+  "assembled_size": [
+    168,
+    192
+  ],
+  "parts": [
+    {
+      "name": "body",
+      "sprite": "b_body_body_d0",
+      "pos": [
+        36,
+        48
+      ],
+      "pivot": [
+        48,
+        48
+      ],
+      "damage_states": 3,
+      "hit_box": [
+        24,
+        24,
+        120,
+        120
+      ]
+    },
+    {
+      "name": "arm_l",
+      "sprite": "b_arm_l_arm_l_d0",
+      "pos": [
+        0,
+        48
+      ],
+      "pivot": [
+        28,
+        48
+      ],
+      "damage_states": 3,
+      "hit_box": [
+        0,
+        24,
+        56,
+        120
+      ]
+    },
+    {
+      "name": "arm_r",
+      "sprite": "b_arm_r_arm_r_d0",
+      "pos": [
+        112,
+        48
+      ],
+      "pivot": [
+        28,
+        48
+      ],
+      "damage_states": 3,
+      "hit_box": [
+        112,
+        24,
+        56,
+        120
+      ]
+    },
+    {
+      "name": "turret_l",
+      "sprite": "b_turret_l_turret_l_a0",
+      "pos": [
+        20,
+        30
+      ],
+      "pivot": [
+        18,
+        18
+      ],
+      "angles": 16,
+      "hard_points": [
+        {
+          "name": "muzzle",
+          "offset": [
+            0,
+            -18
+          ]
+        }
+      ],
+      "hit_box": [
+        12,
+        22,
+        36,
+        36
+      ]
+    },
+    {
+      "name": "turret_r",
+      "sprite": "b_turret_r_turret_r_a0",
+      "pos": [
+        112,
+        30
+      ],
+      "pivot": [
+        18,
+        18
+      ],
+      "angles": 16,
+      "hard_points": [
+        {
+          "name": "muzzle",
+          "offset": [
+            0,
+            -18
+          ]
+        }
+      ],
+      "hit_box": [
+        104,
+        22,
+        36,
+        36
+      ]
+    },
+    {
+      "name": "core",
+      "sprite": "b_core_core_d0",
+      "pos": [
+        68,
+        80
+      ],
+      "pivot": [
+        16,
+        16
+      ],
+      "damage_states": 1,
+      "hard_points": [
+        {
+          "name": "weakpoint",
+          "offset": [
+            0,
+            0
+          ]
+        }
+      ],
+      "hit_box": [
+        60,
+        72,
+        48,
+        48
+      ]
+    }
+  ],
+  "hard_points": [
+    {
+      "name": "explosion_0",
+      "pos": [
+        48,
+        60
+      ]
+    },
+    {
+      "name": "explosion_1",
+      "pos": [
+        120,
+        60
+      ]
+    },
+    {
+      "name": "explosion_2",
+      "pos": [
+        84,
+        132
+      ]
+    }
+  ]
+}

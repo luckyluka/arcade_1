@@ -1,0 +1,218 @@
+# FLYOVER stage 1 sprite designs (card A1).
+# Parametric procedural source: read by games/flyover/gen_sprites.py.
+# Sizes are derived from W = 48 (the player ship width). All output is
+# deterministic: no clock, no unseeded randomness, sorted iteration.
+version: 1
+w: 48
+
+# Ramp names are resolved against the built-in RAMPS table in gen_sprites.py.
+designs:
+  # ---------- player ----------
+  ship_player:
+    kind: fighter
+    size: [48, 60]
+    center: [24, 30]
+    group: air
+    shadow: true
+    p2: true
+    ramps: {body: player_body, glow: player_glow, canopy: player_canopy}
+    frames:
+      - {name: ship_player_bank_l_f1, bank: -14, flame: 1}
+      - {name: ship_player_bank_l_f2, bank: -14, flame: 2}
+      - {name: ship_player_bank_c_f1, bank: 0, flame: 1}
+      - {name: ship_player_bank_c_f2, bank: 0, flame: 2}
+      - {name: ship_player_bank_r_f1, bank: 14, flame: 1}
+      - {name: ship_player_bank_r_f2, bank: 14, flame: 2}
+
+  # ---------- player shots (2-frame pulse) ----------
+  shot_p1: {kind: shot, size: [6, 16], group: projectiles, period: 8}
+  shot_p2: {kind: shot, size: [10, 20], group: projectiles, period: 8}
+  shot_p3: {kind: shot, size: [16, 28], group: projectiles, period: 8}
+
+  # ---------- player homing missile (16 angles) ----------
+  missile_p: {kind: missile, size: [8, 20], group: projectiles}
+
+  # ---------- muzzle flash ----------
+  fx_muzzle: {kind: muzzle, size: [12, 12], group: fx_pickups, period: 6}
+
+  # ---------- player bomb ----------
+  fx_bomb_blast: {kind: bomb_blast, size: [160, 160], group: fx_pickups, period: 16}
+
+  # ---------- air enemies (warm) ----------
+  e_scout:
+    kind: air_simple
+    subkind: fighter
+    size: [30, 34]
+    center: [15, 18]
+    group: air
+    shadow: true
+    ramps: {body: enemy_body, glow: enemy_bullet, canopy: player_canopy}
+    frames:
+      - {name: e_scout, bank: 0}
+
+  e_interceptor:
+    kind: air_simple
+    subkind: fighter
+    size: [40, 46]
+    center: [20, 24]
+    group: air
+    shadow: true
+    ramps: {body: enemy_body, glow: enemy_bullet, canopy: player_canopy}
+    frames:
+      - {name: e_interceptor_bank_l, bank: -14}
+      - {name: e_interceptor_bank_c, bank: 0}
+      - {name: e_interceptor_bank_r, bank: 14}
+
+  e_heli:
+    kind: heli
+    size: [56, 56]
+    center: [28, 28]
+    group: air
+    shadow: true
+    ramps: {body: enemy_body, glow: enemy_bullet, canopy: player_canopy}
+
+  e_carrier:
+    kind: air_simple
+    subkind: bomber
+    size: [112, 84]
+    center: [56, 44]
+    group: air
+    shadow: true
+    ramps: {body: enemy_body, glow: enemy_bullet, canopy: player_canopy}
+    frames:
+      - {name: e_carrier, damage: 0}
+      - {name: e_carrier_damaged, damage: 1}
+      - {name: e_carrier_critical, damage: 2}
+
+  e_drone:
+    kind: drone
+    size: [20, 20]
+    center: [10, 10]
+    group: air
+    ramps: {body: enemy_body}
+
+  # ---------- ground targets (calmer: khaki/grey, red markings) ----------
+  g_turret:
+    kind: turret
+    size: [36, 36]
+    barrel_size: [16, 28]
+    group: ground
+    ramps: {body: ground_khaki}
+
+  g_aa_battery:
+    kind: aa_battery
+    size: [64, 48]
+    center: [32, 24]
+    group: ground
+    period: 10
+    ramps: {body: ground_khaki}
+
+  g_tank:
+    kind: tank
+    size: [40, 30]
+    center: [20, 15]
+    group: ground
+    ramps: {body: ground_khaki}
+
+  g_gunboat:
+    kind: gunboat
+    size: [40, 80]
+    center: [20, 40]
+    group: ground
+    period: 12
+    ramps: {body: ground_khaki}
+
+  g_radar:
+    kind: radar
+    size: [40, 40]
+    center: [20, 20]
+    group: ground
+    period: 16
+    ramps: {body: ground_khaki}
+
+  g_truck:
+    kind: truck
+    size: [22, 40]
+    center: [11, 20]
+    group: ground
+    ramps: {body: ground_khaki}
+    colours: [ground_khaki, ground_red]
+
+  # ---------- mid-boss ----------
+  m_gunship:
+    kind: heli
+    size: [96, 88]
+    center: [48, 44]
+    group: air
+    shadow: true
+    ramps: {body: boss, glow: enemy_bullet, canopy: player_canopy}
+
+  # ---------- boss: bridge crane / walker (multi-part) ----------
+  b_body:
+    kind: boss_part
+    size: [96, 96]
+    center: [48, 48]
+    group: boss
+    boss_part: {kind: body, damage_states: 3}
+
+  b_arm_l:
+    kind: boss_part
+    size: [56, 96]
+    center: [28, 48]
+    group: boss
+    boss_part: {kind: arm_l, damage_states: 3}
+
+  b_arm_r:
+    kind: boss_part
+    size: [56, 96]
+    center: [28, 48]
+    group: boss
+    boss_part: {kind: arm_r, damage_states: 3}
+
+  b_turret_l:
+    kind: boss_part
+    size: [36, 36]
+    center: [18, 18]
+    group: boss
+    boss_part: {kind: turret_l, angles: 16}
+
+  b_turret_r:
+    kind: boss_part
+    size: [36, 36]
+    center: [18, 18]
+    group: boss
+    boss_part: {kind: turret_r, angles: 16}
+
+  b_core:
+    kind: boss_part
+    size: [32, 32]
+    center: [16, 16]
+    group: boss
+    boss_part: {kind: core, damage_states: 1}
+    frames: 2
+
+  # ---------- enemy bullets (warm) ----------
+  eb_orb_s: {kind: orb, size: [10, 10], group: projectiles, period: 6}
+  eb_orb_m: {kind: orb, size: [16, 16], group: projectiles, period: 6}
+
+  eb_needle: {kind: needle, size: [6, 18], group: projectiles}
+
+  eb_ring: {kind: ring, size: [24, 24], group: projectiles, period: 8}
+
+  eb_beam: {kind: beam, size: [8, 32], group: projectiles, period: 10}
+
+  # ---------- explosions / fx ----------
+  fx_expl_s: {kind: explosion, size: [32, 32], group: fx_pickups, frames: 6, period: 16}
+  fx_expl_m: {kind: explosion, size: [64, 64], group: fx_pickups, frames: 8, period: 16}
+  fx_expl_l: {kind: explosion, size: [128, 128], group: fx_pickups, frames: 10, period: 16}
+
+  fx_smoke: {kind: fx_smoke, size: [24, 24], group: fx_pickups, frames: 6, period: 12}
+  fx_debris: {kind: fx_debris, size: [12, 12], group: fx_pickups, frames: 4, period: 8}
+  fx_hit: {kind: fx_hit, size: [16, 16], group: fx_pickups, frames: 3, period: 6}
+  fx_splash: {kind: fx_splash, size: [32, 32], group: fx_pickups, frames: 6, period: 12}
+
+  # ---------- pickups (spin 4) ----------
+  pk_power:  {kind: pickup, size: [24, 24], group: fx_pickups, names: [pk_power], ramp: pickup_p, period: 10}
+  pk_bomb:   {kind: pickup, size: [24, 24], group: fx_pickups, names: [pk_bomb], ramp: pickup_b, period: 10}
+  pk_medal:  {kind: pickup, size: [24, 24], group: fx_pickups, names: [pk_medal], ramp: pickup_m, period: 10}
+  pk_1up:    {kind: pickup, size: [24, 24], group: fx_pickups, names: [pk_1up], ramp: pickup_1up, period: 10}

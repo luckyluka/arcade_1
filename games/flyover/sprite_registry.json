@@ -1,0 +1,2397 @@
+{
+  "version": 1,
+  "count": 239,
+  "entries": [
+    {
+      "id": 1,
+      "name": "ship_player_bank_l_f1",
+      "w": 48,
+      "h": 60,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 2,
+      "name": "ship_player_bank_l_f2",
+      "w": 48,
+      "h": 60,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 3,
+      "name": "ship_player_bank_c_f1",
+      "w": 48,
+      "h": 60,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 4,
+      "name": "ship_player_bank_c_f2",
+      "w": 48,
+      "h": 60,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 5,
+      "name": "ship_player_bank_r_f1",
+      "w": 48,
+      "h": 60,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 6,
+      "name": "ship_player_bank_r_f2",
+      "w": 48,
+      "h": 60,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 7,
+      "name": "ship_player_shadow",
+      "w": 48,
+      "h": 60,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": true
+    },
+    {
+      "id": 8,
+      "name": "ship_player_shadow_shadow",
+      "w": 48,
+      "h": 60,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": true
+    },
+    {
+      "id": 9,
+      "name": "shot_p1_p1",
+      "w": 6,
+      "h": 16,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 10,
+      "name": "shot_p1_p2",
+      "w": 6,
+      "h": 16,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 11,
+      "name": "shot_p2_p1",
+      "w": 10,
+      "h": 20,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 12,
+      "name": "shot_p2_p2",
+      "w": 10,
+      "h": 20,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 13,
+      "name": "shot_p3_p1",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 14,
+      "name": "shot_p3_p2",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 15,
+      "name": "missile_p_a0",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 16,
+      "name": "missile_p_a1",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 17,
+      "name": "missile_p_a2",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 18,
+      "name": "missile_p_a3",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 19,
+      "name": "missile_p_a4",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 20,
+      "name": "missile_p_a5",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 21,
+      "name": "missile_p_a6",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 22,
+      "name": "missile_p_a7",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 23,
+      "name": "missile_p_a8",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 24,
+      "name": "missile_p_a9",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 25,
+      "name": "missile_p_a10",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 26,
+      "name": "missile_p_a11",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 27,
+      "name": "missile_p_a12",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 28,
+      "name": "missile_p_a13",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 29,
+      "name": "missile_p_a14",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 30,
+      "name": "missile_p_a15",
+      "w": 8,
+      "h": 20,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 31,
+      "name": "fx_muzzle_f0",
+      "w": 12,
+      "h": 12,
+      "frames": 1,
+      "period": 6,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 32,
+      "name": "fx_muzzle_f1",
+      "w": 12,
+      "h": 12,
+      "frames": 1,
+      "period": 6,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 33,
+      "name": "fx_muzzle_f2",
+      "w": 12,
+      "h": 12,
+      "frames": 1,
+      "period": 6,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 34,
+      "name": "fx_bomb_blast_f0",
+      "w": 160,
+      "h": 160,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 35,
+      "name": "fx_bomb_blast_f1",
+      "w": 160,
+      "h": 160,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 36,
+      "name": "fx_bomb_blast_f2",
+      "w": 160,
+      "h": 160,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 37,
+      "name": "fx_bomb_blast_f3",
+      "w": 160,
+      "h": 160,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 38,
+      "name": "fx_bomb_blast_f4",
+      "w": 160,
+      "h": 160,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 39,
+      "name": "fx_bomb_blast_f5",
+      "w": 160,
+      "h": 160,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 40,
+      "name": "fx_bomb_blast_f6",
+      "w": 160,
+      "h": 160,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 41,
+      "name": "fx_bomb_blast_f7",
+      "w": 160,
+      "h": 160,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 42,
+      "name": "e_scout",
+      "w": 30,
+      "h": 34,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 43,
+      "name": "e_scout_shadow",
+      "w": 30,
+      "h": 34,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": true
+    },
+    {
+      "id": 44,
+      "name": "e_scout_shadow_shadow",
+      "w": 30,
+      "h": 34,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": true
+    },
+    {
+      "id": 45,
+      "name": "e_interceptor_bank_l",
+      "w": 40,
+      "h": 46,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 46,
+      "name": "e_interceptor_bank_c",
+      "w": 40,
+      "h": 46,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 47,
+      "name": "e_interceptor_bank_r",
+      "w": 40,
+      "h": 46,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 48,
+      "name": "e_interceptor_shadow",
+      "w": 40,
+      "h": 46,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": true
+    },
+    {
+      "id": 49,
+      "name": "e_interceptor_shadow_shadow",
+      "w": 40,
+      "h": 46,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": true
+    },
+    {
+      "id": 50,
+      "name": "e_heli_f0",
+      "w": 56,
+      "h": 56,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 51,
+      "name": "e_heli_f1",
+      "w": 56,
+      "h": 56,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 52,
+      "name": "e_heli_f2",
+      "w": 56,
+      "h": 56,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 53,
+      "name": "e_heli_f3",
+      "w": 56,
+      "h": 56,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 54,
+      "name": "e_heli_rotor_0",
+      "w": 56,
+      "h": 56,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 55,
+      "name": "e_heli_rotor_1",
+      "w": 56,
+      "h": 56,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 56,
+      "name": "e_heli_rotor_2",
+      "w": 56,
+      "h": 56,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 57,
+      "name": "e_heli_rotor_3",
+      "w": 56,
+      "h": 56,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 58,
+      "name": "e_heli_shadow",
+      "w": 56,
+      "h": 56,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": true
+    },
+    {
+      "id": 59,
+      "name": "e_heli_shadow_shadow",
+      "w": 56,
+      "h": 56,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": true
+    },
+    {
+      "id": 60,
+      "name": "e_carrier",
+      "w": 112,
+      "h": 84,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 61,
+      "name": "e_carrier_damaged",
+      "w": 112,
+      "h": 84,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 62,
+      "name": "e_carrier_critical",
+      "w": 112,
+      "h": 84,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 63,
+      "name": "e_carrier_shadow",
+      "w": 112,
+      "h": 84,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": true
+    },
+    {
+      "id": 64,
+      "name": "e_carrier_shadow_shadow",
+      "w": 112,
+      "h": 84,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": true
+    },
+    {
+      "id": 65,
+      "name": "e_drone_spin_0",
+      "w": 20,
+      "h": 20,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 66,
+      "name": "e_drone_spin_1",
+      "w": 20,
+      "h": 20,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 67,
+      "name": "e_drone_spin_2",
+      "w": 20,
+      "h": 20,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 68,
+      "name": "e_drone_spin_3",
+      "w": 20,
+      "h": 20,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 69,
+      "name": "g_turret_base",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 70,
+      "name": "g_turret_barrel_a0",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 71,
+      "name": "g_turret_barrel_a1",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 72,
+      "name": "g_turret_barrel_a2",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 73,
+      "name": "g_turret_barrel_a3",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 74,
+      "name": "g_turret_barrel_a4",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 75,
+      "name": "g_turret_barrel_a5",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 76,
+      "name": "g_turret_barrel_a6",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 77,
+      "name": "g_turret_barrel_a7",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 78,
+      "name": "g_turret_barrel_a8",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 79,
+      "name": "g_turret_barrel_a9",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 80,
+      "name": "g_turret_barrel_a10",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 81,
+      "name": "g_turret_barrel_a11",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 82,
+      "name": "g_turret_barrel_a12",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 83,
+      "name": "g_turret_barrel_a13",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 84,
+      "name": "g_turret_barrel_a14",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 85,
+      "name": "g_turret_barrel_a15",
+      "w": 16,
+      "h": 28,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 86,
+      "name": "g_aa_battery_f0",
+      "w": 64,
+      "h": 48,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 87,
+      "name": "g_aa_battery_f1",
+      "w": 64,
+      "h": 48,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 88,
+      "name": "g_tank_a0",
+      "w": 40,
+      "h": 30,
+      "frames": 1,
+      "period": 0,
+      "angles": 8,
+      "shadow": false
+    },
+    {
+      "id": 89,
+      "name": "g_tank_a1",
+      "w": 40,
+      "h": 30,
+      "frames": 1,
+      "period": 0,
+      "angles": 8,
+      "shadow": false
+    },
+    {
+      "id": 90,
+      "name": "g_tank_a2",
+      "w": 40,
+      "h": 30,
+      "frames": 1,
+      "period": 0,
+      "angles": 8,
+      "shadow": false
+    },
+    {
+      "id": 91,
+      "name": "g_tank_a3",
+      "w": 40,
+      "h": 30,
+      "frames": 1,
+      "period": 0,
+      "angles": 8,
+      "shadow": false
+    },
+    {
+      "id": 92,
+      "name": "g_tank_a4",
+      "w": 40,
+      "h": 30,
+      "frames": 1,
+      "period": 0,
+      "angles": 8,
+      "shadow": false
+    },
+    {
+      "id": 93,
+      "name": "g_tank_a5",
+      "w": 40,
+      "h": 30,
+      "frames": 1,
+      "period": 0,
+      "angles": 8,
+      "shadow": false
+    },
+    {
+      "id": 94,
+      "name": "g_tank_a6",
+      "w": 40,
+      "h": 30,
+      "frames": 1,
+      "period": 0,
+      "angles": 8,
+      "shadow": false
+    },
+    {
+      "id": 95,
+      "name": "g_tank_a7",
+      "w": 40,
+      "h": 30,
+      "frames": 1,
+      "period": 0,
+      "angles": 8,
+      "shadow": false
+    },
+    {
+      "id": 96,
+      "name": "g_gunboat_f0",
+      "w": 40,
+      "h": 80,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 97,
+      "name": "g_gunboat_f1",
+      "w": 40,
+      "h": 80,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 98,
+      "name": "g_radar_a0",
+      "w": 40,
+      "h": 40,
+      "frames": 1,
+      "period": 16,
+      "angles": 4,
+      "shadow": false
+    },
+    {
+      "id": 99,
+      "name": "g_radar_a1",
+      "w": 40,
+      "h": 40,
+      "frames": 1,
+      "period": 16,
+      "angles": 4,
+      "shadow": false
+    },
+    {
+      "id": 100,
+      "name": "g_radar_a2",
+      "w": 40,
+      "h": 40,
+      "frames": 1,
+      "period": 16,
+      "angles": 4,
+      "shadow": false
+    },
+    {
+      "id": 101,
+      "name": "g_radar_a3",
+      "w": 40,
+      "h": 40,
+      "frames": 1,
+      "period": 16,
+      "angles": 4,
+      "shadow": false
+    },
+    {
+      "id": 102,
+      "name": "g_truck_ground_khaki",
+      "w": 22,
+      "h": 40,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 103,
+      "name": "g_truck_ground_red",
+      "w": 22,
+      "h": 40,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 104,
+      "name": "m_gunship_f0",
+      "w": 96,
+      "h": 88,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 105,
+      "name": "m_gunship_f1",
+      "w": 96,
+      "h": 88,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 106,
+      "name": "m_gunship_f2",
+      "w": 96,
+      "h": 88,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 107,
+      "name": "m_gunship_f3",
+      "w": 96,
+      "h": 88,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 108,
+      "name": "m_gunship_rotor_0",
+      "w": 96,
+      "h": 88,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 109,
+      "name": "m_gunship_rotor_1",
+      "w": 96,
+      "h": 88,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 110,
+      "name": "m_gunship_rotor_2",
+      "w": 96,
+      "h": 88,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 111,
+      "name": "m_gunship_rotor_3",
+      "w": 96,
+      "h": 88,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 112,
+      "name": "m_gunship_shadow",
+      "w": 96,
+      "h": 88,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": true
+    },
+    {
+      "id": 113,
+      "name": "m_gunship_shadow_shadow",
+      "w": 96,
+      "h": 88,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": true
+    },
+    {
+      "id": 114,
+      "name": "b_body_body_d0",
+      "w": 96,
+      "h": 96,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 115,
+      "name": "b_body_body_d1",
+      "w": 96,
+      "h": 96,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 116,
+      "name": "b_body_body_d2",
+      "w": 96,
+      "h": 96,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 117,
+      "name": "b_arm_l_arm_l_d0",
+      "w": 56,
+      "h": 96,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 118,
+      "name": "b_arm_l_arm_l_d1",
+      "w": 56,
+      "h": 96,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 119,
+      "name": "b_arm_l_arm_l_d2",
+      "w": 56,
+      "h": 96,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 120,
+      "name": "b_arm_r_arm_r_d0",
+      "w": 56,
+      "h": 96,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 121,
+      "name": "b_arm_r_arm_r_d1",
+      "w": 56,
+      "h": 96,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 122,
+      "name": "b_arm_r_arm_r_d2",
+      "w": 56,
+      "h": 96,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 123,
+      "name": "b_turret_l_turret_l_a0",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 124,
+      "name": "b_turret_l_turret_l_a1",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 125,
+      "name": "b_turret_l_turret_l_a2",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 126,
+      "name": "b_turret_l_turret_l_a3",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 127,
+      "name": "b_turret_l_turret_l_a4",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 128,
+      "name": "b_turret_l_turret_l_a5",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 129,
+      "name": "b_turret_l_turret_l_a6",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 130,
+      "name": "b_turret_l_turret_l_a7",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 131,
+      "name": "b_turret_l_turret_l_a8",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 132,
+      "name": "b_turret_l_turret_l_a9",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 133,
+      "name": "b_turret_l_turret_l_a10",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 134,
+      "name": "b_turret_l_turret_l_a11",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 135,
+      "name": "b_turret_l_turret_l_a12",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 136,
+      "name": "b_turret_l_turret_l_a13",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 137,
+      "name": "b_turret_l_turret_l_a14",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 138,
+      "name": "b_turret_l_turret_l_a15",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 139,
+      "name": "b_turret_r_turret_r_a0",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 140,
+      "name": "b_turret_r_turret_r_a1",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 141,
+      "name": "b_turret_r_turret_r_a2",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 142,
+      "name": "b_turret_r_turret_r_a3",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 143,
+      "name": "b_turret_r_turret_r_a4",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 144,
+      "name": "b_turret_r_turret_r_a5",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 145,
+      "name": "b_turret_r_turret_r_a6",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 146,
+      "name": "b_turret_r_turret_r_a7",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 147,
+      "name": "b_turret_r_turret_r_a8",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 148,
+      "name": "b_turret_r_turret_r_a9",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 149,
+      "name": "b_turret_r_turret_r_a10",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 150,
+      "name": "b_turret_r_turret_r_a11",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 151,
+      "name": "b_turret_r_turret_r_a12",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 152,
+      "name": "b_turret_r_turret_r_a13",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 153,
+      "name": "b_turret_r_turret_r_a14",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 154,
+      "name": "b_turret_r_turret_r_a15",
+      "w": 36,
+      "h": 36,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 155,
+      "name": "b_core_core_d0",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 156,
+      "name": "b_core_core_d1",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 0,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 157,
+      "name": "eb_orb_s_f0",
+      "w": 10,
+      "h": 10,
+      "frames": 1,
+      "period": 6,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 158,
+      "name": "eb_orb_s_f1",
+      "w": 10,
+      "h": 10,
+      "frames": 1,
+      "period": 6,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 159,
+      "name": "eb_orb_m_f0",
+      "w": 16,
+      "h": 16,
+      "frames": 1,
+      "period": 6,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 160,
+      "name": "eb_orb_m_f1",
+      "w": 16,
+      "h": 16,
+      "frames": 1,
+      "period": 6,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 161,
+      "name": "eb_needle_a0",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 162,
+      "name": "eb_needle_a1",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 163,
+      "name": "eb_needle_a2",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 164,
+      "name": "eb_needle_a3",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 165,
+      "name": "eb_needle_a4",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 166,
+      "name": "eb_needle_a5",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 167,
+      "name": "eb_needle_a6",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 168,
+      "name": "eb_needle_a7",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 169,
+      "name": "eb_needle_a8",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 170,
+      "name": "eb_needle_a9",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 171,
+      "name": "eb_needle_a10",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 172,
+      "name": "eb_needle_a11",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 173,
+      "name": "eb_needle_a12",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 174,
+      "name": "eb_needle_a13",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 175,
+      "name": "eb_needle_a14",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 176,
+      "name": "eb_needle_a15",
+      "w": 6,
+      "h": 18,
+      "frames": 1,
+      "period": 0,
+      "angles": 16,
+      "shadow": false
+    },
+    {
+      "id": 177,
+      "name": "eb_ring_f0",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 178,
+      "name": "eb_ring_f1",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 179,
+      "name": "eb_beam_f0",
+      "w": 8,
+      "h": 32,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 180,
+      "name": "eb_beam_f1",
+      "w": 8,
+      "h": 32,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 181,
+      "name": "fx_expl_s_f0",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 182,
+      "name": "fx_expl_s_f1",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 183,
+      "name": "fx_expl_s_f2",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 184,
+      "name": "fx_expl_s_f3",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 185,
+      "name": "fx_expl_s_f4",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 186,
+      "name": "fx_expl_s_f5",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 187,
+      "name": "fx_expl_m_f0",
+      "w": 64,
+      "h": 64,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 188,
+      "name": "fx_expl_m_f1",
+      "w": 64,
+      "h": 64,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 189,
+      "name": "fx_expl_m_f2",
+      "w": 64,
+      "h": 64,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 190,
+      "name": "fx_expl_m_f3",
+      "w": 64,
+      "h": 64,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 191,
+      "name": "fx_expl_m_f4",
+      "w": 64,
+      "h": 64,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 192,
+      "name": "fx_expl_m_f5",
+      "w": 64,
+      "h": 64,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 193,
+      "name": "fx_expl_m_f6",
+      "w": 64,
+      "h": 64,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 194,
+      "name": "fx_expl_m_f7",
+      "w": 64,
+      "h": 64,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 195,
+      "name": "fx_expl_l_f0",
+      "w": 128,
+      "h": 128,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 196,
+      "name": "fx_expl_l_f1",
+      "w": 128,
+      "h": 128,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 197,
+      "name": "fx_expl_l_f2",
+      "w": 128,
+      "h": 128,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 198,
+      "name": "fx_expl_l_f3",
+      "w": 128,
+      "h": 128,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 199,
+      "name": "fx_expl_l_f4",
+      "w": 128,
+      "h": 128,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 200,
+      "name": "fx_expl_l_f5",
+      "w": 128,
+      "h": 128,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 201,
+      "name": "fx_expl_l_f6",
+      "w": 128,
+      "h": 128,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 202,
+      "name": "fx_expl_l_f7",
+      "w": 128,
+      "h": 128,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 203,
+      "name": "fx_expl_l_f8",
+      "w": 128,
+      "h": 128,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 204,
+      "name": "fx_expl_l_f9",
+      "w": 128,
+      "h": 128,
+      "frames": 1,
+      "period": 16,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 205,
+      "name": "fx_smoke_f0",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 206,
+      "name": "fx_smoke_f1",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 207,
+      "name": "fx_smoke_f2",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 208,
+      "name": "fx_smoke_f3",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 209,
+      "name": "fx_smoke_f4",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 210,
+      "name": "fx_smoke_f5",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 211,
+      "name": "fx_debris_f0",
+      "w": 12,
+      "h": 12,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 212,
+      "name": "fx_debris_f1",
+      "w": 12,
+      "h": 12,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 213,
+      "name": "fx_debris_f2",
+      "w": 12,
+      "h": 12,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 214,
+      "name": "fx_debris_f3",
+      "w": 12,
+      "h": 12,
+      "frames": 1,
+      "period": 8,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 215,
+      "name": "fx_hit_f0",
+      "w": 16,
+      "h": 16,
+      "frames": 1,
+      "period": 6,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 216,
+      "name": "fx_hit_f1",
+      "w": 16,
+      "h": 16,
+      "frames": 1,
+      "period": 6,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 217,
+      "name": "fx_hit_f2",
+      "w": 16,
+      "h": 16,
+      "frames": 1,
+      "period": 6,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 218,
+      "name": "fx_splash_f0",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 219,
+      "name": "fx_splash_f1",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 220,
+      "name": "fx_splash_f2",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 221,
+      "name": "fx_splash_f3",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 222,
+      "name": "fx_splash_f4",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 223,
+      "name": "fx_splash_f5",
+      "w": 32,
+      "h": 32,
+      "frames": 1,
+      "period": 12,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 224,
+      "name": "pk_power_spin_0",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 225,
+      "name": "pk_power_spin_1",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 226,
+      "name": "pk_power_spin_2",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 227,
+      "name": "pk_power_spin_3",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 228,
+      "name": "pk_bomb_spin_0",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 229,
+      "name": "pk_bomb_spin_1",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 230,
+      "name": "pk_bomb_spin_2",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 231,
+      "name": "pk_bomb_spin_3",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 232,
+      "name": "pk_medal_spin_0",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 233,
+      "name": "pk_medal_spin_1",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 234,
+      "name": "pk_medal_spin_2",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 235,
+      "name": "pk_medal_spin_3",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 236,
+      "name": "pk_1up_spin_0",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 237,
+      "name": "pk_1up_spin_1",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 238,
+      "name": "pk_1up_spin_2",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    },
+    {
+      "id": 239,
+      "name": "pk_1up_spin_3",
+      "w": 24,
+      "h": 24,
+      "frames": 1,
+      "period": 10,
+      "angles": 1,
+      "shadow": false
+    }
+  ],
+  "_note": "stable ids \u2014 append only; never renumber existing entries"
+}
