@@ -3222,6 +3222,31 @@ static void draw(void)
             continue;
         r = foe_ref(f->kind);
         fl = (f->vy < 0) ? 0u : 2u;
+#ifdef A2_SPRITES
+        if (f->kind == FOE_DIVER)
+            gfx_sprite_rgba(f->x - SPR_E_SCOUT_W / 2, f->y - SPR_E_SCOUT_H / 2,
+                        spr_e_scout_rgba, SPR_E_SCOUT_W, SPR_E_SCOUT_H, fl);
+        else if (f->kind == FOE_WEAVER)
+            gfx_sprite_rgba(f->x - SPR_E_INTERCEPTOR_BANK_C_W / 2, f->y - SPR_E_INTERCEPTOR_BANK_C_H / 2,
+                        spr_e_interceptor_bank_c_rgba, SPR_E_INTERCEPTOR_BANK_C_W, SPR_E_INTERCEPTOR_BANK_C_H, fl);
+        else if (f->kind == FOE_SENTRY || f->kind == FOE_SHARK)
+            gfx_sprite_rgba(f->x - SPR_E_HELI_F0_W / 2, f->y - SPR_E_HELI_F0_H / 2,
+                        spr_e_heli_f0_rgba, SPR_E_HELI_F0_W, SPR_E_HELI_F0_H, fl);
+        else if (f->kind == FOE_DART || f->kind == FOE_SLIME)
+            gfx_sprite_rgba(f->x - SPR_E_DRONE_SPIN_0_W / 2, f->y - SPR_E_DRONE_SPIN_0_H / 2,
+                        spr_e_drone_spin_0_rgba, SPR_E_DRONE_SPIN_0_W, SPR_E_DRONE_SPIN_0_H, fl);
+        else if (f->kind == FOE_ACE || f->kind == FOE_TANK)
+            gfx_sprite_rgba(f->x - SPR_E_CARRIER_W / 2, f->y - SPR_E_CARRIER_H / 2,
+                        spr_e_carrier_rgba, SPR_E_CARRIER_W, SPR_E_CARRIER_H, fl);
+        else if (f->kind == FOE_JACK)
+            gfx_sprite_rgba(f->x - SPR_M_GUNSHIP_F0_W / 2, f->y - SPR_M_GUNSHIP_F0_H / 2,
+                        spr_m_gunship_f0_rgba, SPR_M_GUNSHIP_F0_W, SPR_M_GUNSHIP_F0_H, fl);
+        else if (f->kind == FOE_BOSS)
+            gfx_sprite_rgba(f->x - SPR_M_GUNSHIP_F0_W / 2, f->y - SPR_M_GUNSHIP_F0_H / 2,
+                        spr_m_gunship_f0_rgba, SPR_M_GUNSHIP_F0_W, SPR_M_GUNSHIP_F0_H, fl);
+        else
+            asset_sprite4(r, f->x, f->y, f->vy < 0 ? 2u : 0u);
+#else
         if (f->kind == 0)
             gfx_sprite_rgba(f->x - SHIP8_003_W / 2, f->y - SHIP8_003_H / 2,
                         ship8_003_rgba, SHIP8_003_W, SHIP8_003_H, fl);
@@ -3254,6 +3279,7 @@ static void draw(void)
                         ship8_013_rgba, SHIP8_013_W, SHIP8_013_H, fl);
         else
             asset_sprite4(r, f->x, f->y, f->vy < 0 ? 2u : 0u);
+#endif
         /* The tell: a gun foe marks itself for the last 0.4 s before it
          * shoots (fire counts down to 0 only when a shot is coming —
          * divers and darts never decrement it, a diving sentry parks it
