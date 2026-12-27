@@ -1,0 +1,503 @@
+# FLYOVER T2 stamp catalog and map legend.
+# Prefabs of tile names on one or more layers, all driven by the jungle tile
+# generator (jungle_tiles.py + tileset.yaml).  Tile names must exist in the
+# generated tileset; the generator validates sizes, footprints and layers.
+# Map characters are single case-sensitive characters used by
+# tools/stamp_paint.py; terrain characters are auto-tiled with the jungle
+# Wang transitions, stamp footprints are placed whole and may not overlap.
+version: 1
+biome: jungle
+
+terrain_chars:
+  w: water
+  s: sand
+  g: grass
+  j: jungle_floor
+
+stamps:
+  # ---------- road kit ----------
+  road_straight_h:
+    kind: road
+    char: "H"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_straight_h]
+  road_straight_v:
+    kind: road
+    char: "V"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_straight_v]
+  road_corner_ne:
+    kind: road
+    char: "1"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_corner_ne]
+  road_corner_nw:
+    kind: road
+    char: "2"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_corner_nw]
+  road_corner_se:
+    kind: road
+    char: "3"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_corner_se]
+  road_corner_sw:
+    kind: road
+    char: "4"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_corner_sw]
+  road_t_n:
+    kind: road
+    char: "N"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_t_n]
+  road_t_e:
+    kind: road
+    char: "E"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_t_e]
+  road_t_s:
+    kind: road
+    char: "S"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_t_s]
+  road_t_w:
+    kind: road
+    char: "W"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_t_w]
+  road_cross:
+    kind: road
+    char: "X"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_cross]
+  road_crosswalk_h:
+    kind: road
+    char: "C"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_crosswalk_h]
+  road_crosswalk_v:
+    kind: road
+    char: "c"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_crosswalk_v]
+  road_curb_end_n:
+    kind: road
+    char: "5"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_curb_end_n]
+  road_curb_end_e:
+    kind: road
+    char: "6"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_curb_end_e]
+  road_curb_end_s:
+    kind: road
+    char: "7"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_curb_end_s]
+  road_curb_end_w:
+    kind: road
+    char: "8"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_curb_end_w]
+  road_dash_h:
+    kind: road
+    char: "="
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_dash_h]
+  road_dash_v:
+    kind: road
+    char: "|"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_dash_v]
+  road_stop_h:
+    kind: road
+    char: "t"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_stop_h]
+  road_stop_v:
+    kind: road
+    char: "T"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_stop_v]
+  road_bridge_h:
+    kind: road
+    char: "B"
+    width: 4
+    height: 1
+    layers:
+      ground:
+        - [jungle_road_bridge_h, jungle_road_bridge_h, jungle_road_bridge_h, jungle_road_bridge_h]
+  road_bridge_v:
+    kind: road
+    char: "b"
+    width: 1
+    height: 4
+    layers:
+      ground:
+        - [jungle_road_bridge_v]
+        - [jungle_road_bridge_v]
+        - [jungle_road_bridge_v]
+        - [jungle_road_bridge_v]
+
+  # ---------- building kit ----------
+  bld_roof_a:
+    kind: building
+    char: "A"
+    width: 4
+    height: 5
+    layers:
+      ground:
+        - [jungle_bld_roof_a_corner_nw, jungle_bld_roof_a_edge_n, jungle_bld_roof_a_edge_n, jungle_bld_roof_a_corner_ne]
+        - [jungle_bld_roof_a_edge_w, jungle_bld_roof_a_center, jungle_bld_roof_a_center, jungle_bld_roof_a_edge_e]
+        - [jungle_bld_roof_a_corner_sw, jungle_bld_roof_a_edge_s, jungle_bld_roof_a_edge_s, jungle_bld_roof_a_corner_se]
+        - [jungle_bld_wall_win_a, jungle_bld_wall_win_b, jungle_bld_wall_win_c, jungle_bld_wall_win_d]
+        - [jungle_bld_wall_south, jungle_bld_wall_south, jungle_bld_wall_south, jungle_bld_wall_south]
+      tall:
+        - [".", ".", ".", "."]
+        - [".", "jungle_roof_ac", ".", "."]
+        - [".", ".", ".", "."]
+        - [".", ".", ".", "."]
+        - [".", ".", ".", "."]
+  bld_roof_b:
+    kind: building
+    char: "D"
+    width: 4
+    height: 5
+    layers:
+      ground:
+        - [jungle_bld_roof_b_corner_nw, jungle_bld_roof_b_edge_n, jungle_bld_roof_b_edge_n, jungle_bld_roof_b_corner_ne]
+        - [jungle_bld_roof_b_edge_w, jungle_bld_roof_b_center, jungle_bld_roof_b_center, jungle_bld_roof_b_edge_e]
+        - [jungle_bld_roof_b_corner_sw, jungle_bld_roof_b_edge_s, jungle_bld_roof_b_edge_s, jungle_bld_roof_b_corner_se]
+        - [jungle_bld_wall_win_b, jungle_bld_wall_win_c, jungle_bld_wall_win_d, jungle_bld_wall_win_a]
+        - [jungle_bld_wall_south, jungle_bld_wall_south, jungle_bld_wall_south, jungle_bld_wall_south]
+      tall:
+        - [".", ".", ".", "."]
+        - [".", ".", "jungle_roof_tank", "."]
+        - [".", ".", ".", "."]
+        - [".", ".", ".", "."]
+        - [".", ".", ".", "."]
+  bld_roof_c:
+    kind: building
+    char: "F"
+    width: 4
+    height: 5
+    layers:
+      ground:
+        - [jungle_bld_roof_c_corner_nw, jungle_bld_roof_c_edge_n, jungle_bld_roof_c_edge_n, jungle_bld_roof_c_corner_ne]
+        - [jungle_bld_roof_c_edge_w, jungle_bld_roof_c_center, jungle_bld_roof_c_center, jungle_bld_roof_c_edge_e]
+        - [jungle_bld_roof_c_corner_sw, jungle_bld_roof_c_edge_s, jungle_bld_roof_c_edge_s, jungle_bld_roof_c_corner_se]
+        - [jungle_bld_wall_win_c, jungle_bld_wall_win_d, jungle_bld_wall_win_a, jungle_bld_wall_win_b]
+        - [jungle_bld_wall_south, jungle_bld_wall_south, jungle_bld_wall_south, jungle_bld_wall_south]
+      tall:
+        - [".", ".", ".", "."]
+        - [".", "jungle_roof_vent", "jungle_roof_antenna", "."]
+        - [".", ".", ".", "."]
+        - [".", ".", ".", "."]
+        - [".", ".", ".", "."]
+  roof_ac:
+    kind: rooftop_detail
+    char: "a"
+    width: 1
+    height: 1
+    layers:
+      tall:
+        - [jungle_roof_ac]
+  roof_tank:
+    kind: rooftop_detail
+    char: "d"
+    width: 1
+    height: 1
+    layers:
+      tall:
+        - [jungle_roof_tank]
+  roof_vent:
+    kind: rooftop_detail
+    char: "f"
+    width: 1
+    height: 1
+    layers:
+      tall:
+        - [jungle_roof_vent]
+  roof_antenna:
+    kind: rooftop_detail
+    char: "k"
+    width: 1
+    height: 1
+    layers:
+      tall:
+        - [jungle_roof_antenna]
+
+  # ---------- trees and forest ----------
+  tree_a_1x1:
+    kind: tree
+    char: "P"
+    width: 1
+    height: 1
+    layers:
+      decor:
+        - [jungle_tree_shadow]
+      tall:
+        - [jungle_tree_a_1x1]
+  tree_b_1x1:
+    kind: tree
+    char: "Q"
+    width: 1
+    height: 1
+    layers:
+      decor:
+        - [jungle_tree_shadow]
+      tall:
+        - [jungle_tree_b_1x1]
+  tree_a_2x2:
+    kind: tree
+    char: "R"
+    width: 2
+    height: 2
+    layers:
+      decor:
+        - [".", "."]
+        - [".", "jungle_tree_shadow"]
+      tall:
+        - [jungle_tree_a_2x2, "."]
+        - [".", "."]
+  tree_b_2x2:
+    kind: tree
+    char: "U"
+    width: 2
+    height: 2
+    layers:
+      decor:
+        - [".", "."]
+        - [".", "jungle_tree_shadow"]
+      tall:
+        - [jungle_tree_b_2x2, "."]
+        - [".", "."]
+  tree_a_edge:
+    kind: tree
+    char: "Y"
+    width: 1
+    height: 2
+    layers:
+      decor:
+        - [jungle_tree_shadow]
+        - [jungle_tree_shadow]
+      tall:
+        - [jungle_tree_a_1x1]
+        - [jungle_tree_trunk]
+  tree_b_edge:
+    kind: tree
+    char: "Z"
+    width: 1
+    height: 2
+    layers:
+      decor:
+        - [jungle_tree_shadow]
+        - [jungle_tree_shadow]
+      tall:
+        - [jungle_tree_b_1x1]
+        - [jungle_tree_trunk]
+  tree_trunk:
+    kind: tree
+    char: "r"
+    width: 1
+    height: 1
+    layers:
+      tall:
+        - [jungle_tree_trunk]
+  tree_shadow:
+    kind: tree
+    char: "h"
+    width: 1
+    height: 1
+    layers:
+      decor:
+        - [jungle_tree_shadow]
+
+  # ---------- shoreline and banks ----------
+  shore_foam:
+    kind: shoreline
+    char: "o"
+    width: 1
+    height: 1
+    layers:
+      decor:
+        - [jungle_shore_foam]
+  shore_wet_sand:
+    kind: shoreline
+    char: "p"
+    width: 1
+    height: 1
+    layers:
+      decor:
+        - [jungle_shore_wet_sand]
+  shore_rocks:
+    kind: shoreline
+    char: "O"
+    width: 1
+    height: 1
+    layers:
+      decor:
+        - [jungle_shore_rocks]
+  bank_cliff_n:
+    kind: bank
+    char: "I"
+    width: 1
+    height: 1
+    layers:
+      decor:
+        - [jungle_bank_cliff_n]
+  bank_cliff_e:
+    kind: bank
+    char: "J"
+    width: 1
+    height: 1
+    layers:
+      decor:
+        - [jungle_bank_cliff_e]
+  bank_cliff_s:
+    kind: bank
+    char: "K"
+    width: 1
+    height: 1
+    layers:
+      decor:
+        - [jungle_bank_cliff_s]
+  bank_cliff_w:
+    kind: bank
+    char: "L"
+    width: 1
+    height: 1
+    layers:
+      decor:
+        - [jungle_bank_cliff_w]
+
+  # ---------- runway and parking ----------
+  runway_h:
+    kind: runway
+    char: "M"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_runway_h]
+  runway_v:
+    kind: runway
+    char: "m"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_runway_v]
+  runway_end_w:
+    kind: runway
+    char: "9"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_runway_end_w]
+  runway_end_e:
+    kind: runway
+    char: "0"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_runway_end_e]
+  parking_blank:
+    kind: parking
+    char: "u"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_parking_blank]
+  parking_bay_h:
+    kind: parking
+    char: "y"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_parking_bay_h]
+  parking_bay_v:
+    kind: parking
+    char: "x"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_parking_bay_v]
+  parking_corner:
+    kind: parking
+    char: "%"
+    width: 1
+    height: 1
+    layers:
+      ground:
+        - [jungle_parking_corner]

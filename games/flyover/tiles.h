@@ -3,7 +3,7 @@
 #define FLYOVER_TILES_H
 
 #define TILE_SIZE 32
-#define TILE_COUNT 369
+#define TILE_COUNT 449
 
 #define TILE_SKY_CROP_M22_V0 0
 #define TILE_SKY_CROP_M76_V0 1
@@ -374,6 +374,86 @@
 #define TILE_JUNGLE_WATER_ANIM_F2 366
 #define TILE_JUNGLE_WATER_ANIM_F3 367
 #define TILE_JUNGLE_HERO_TOWER 368
+#define TILE_JUNGLE_ROAD_STRAIGHT_H 369
+#define TILE_JUNGLE_ROAD_STRAIGHT_V 370
+#define TILE_JUNGLE_ROAD_CORNER_NE 371
+#define TILE_JUNGLE_ROAD_CORNER_NW 372
+#define TILE_JUNGLE_ROAD_CORNER_SE 373
+#define TILE_JUNGLE_ROAD_CORNER_SW 374
+#define TILE_JUNGLE_ROAD_T_N 375
+#define TILE_JUNGLE_ROAD_T_E 376
+#define TILE_JUNGLE_ROAD_T_S 377
+#define TILE_JUNGLE_ROAD_T_W 378
+#define TILE_JUNGLE_ROAD_CROSS 379
+#define TILE_JUNGLE_ROAD_CROSSWALK_H 380
+#define TILE_JUNGLE_ROAD_CROSSWALK_V 381
+#define TILE_JUNGLE_ROAD_CURB_END_N 382
+#define TILE_JUNGLE_ROAD_CURB_END_E 383
+#define TILE_JUNGLE_ROAD_CURB_END_S 384
+#define TILE_JUNGLE_ROAD_CURB_END_W 385
+#define TILE_JUNGLE_ROAD_DASH_H 386
+#define TILE_JUNGLE_ROAD_DASH_V 387
+#define TILE_JUNGLE_ROAD_STOP_H 388
+#define TILE_JUNGLE_ROAD_STOP_V 389
+#define TILE_JUNGLE_ROAD_BRIDGE_H 390
+#define TILE_JUNGLE_ROAD_BRIDGE_V 391
+#define TILE_JUNGLE_BLD_ROOF_A_CENTER 392
+#define TILE_JUNGLE_BLD_ROOF_A_EDGE_N 393
+#define TILE_JUNGLE_BLD_ROOF_A_EDGE_E 394
+#define TILE_JUNGLE_BLD_ROOF_A_EDGE_S 395
+#define TILE_JUNGLE_BLD_ROOF_A_EDGE_W 396
+#define TILE_JUNGLE_BLD_ROOF_A_CORNER_NW 397
+#define TILE_JUNGLE_BLD_ROOF_A_CORNER_NE 398
+#define TILE_JUNGLE_BLD_ROOF_A_CORNER_SW 399
+#define TILE_JUNGLE_BLD_ROOF_A_CORNER_SE 400
+#define TILE_JUNGLE_BLD_ROOF_B_CENTER 401
+#define TILE_JUNGLE_BLD_ROOF_B_EDGE_N 402
+#define TILE_JUNGLE_BLD_ROOF_B_EDGE_E 403
+#define TILE_JUNGLE_BLD_ROOF_B_EDGE_S 404
+#define TILE_JUNGLE_BLD_ROOF_B_EDGE_W 405
+#define TILE_JUNGLE_BLD_ROOF_B_CORNER_NW 406
+#define TILE_JUNGLE_BLD_ROOF_B_CORNER_NE 407
+#define TILE_JUNGLE_BLD_ROOF_B_CORNER_SW 408
+#define TILE_JUNGLE_BLD_ROOF_B_CORNER_SE 409
+#define TILE_JUNGLE_BLD_ROOF_C_CENTER 410
+#define TILE_JUNGLE_BLD_ROOF_C_EDGE_N 411
+#define TILE_JUNGLE_BLD_ROOF_C_EDGE_E 412
+#define TILE_JUNGLE_BLD_ROOF_C_EDGE_S 413
+#define TILE_JUNGLE_BLD_ROOF_C_EDGE_W 414
+#define TILE_JUNGLE_BLD_ROOF_C_CORNER_NW 415
+#define TILE_JUNGLE_BLD_ROOF_C_CORNER_NE 416
+#define TILE_JUNGLE_BLD_ROOF_C_CORNER_SW 417
+#define TILE_JUNGLE_BLD_ROOF_C_CORNER_SE 418
+#define TILE_JUNGLE_BLD_WALL_WIN_A 419
+#define TILE_JUNGLE_BLD_WALL_WIN_B 420
+#define TILE_JUNGLE_BLD_WALL_WIN_C 421
+#define TILE_JUNGLE_BLD_WALL_WIN_D 422
+#define TILE_JUNGLE_BLD_WALL_SOUTH 423
+#define TILE_JUNGLE_ROOF_AC 424
+#define TILE_JUNGLE_ROOF_TANK 425
+#define TILE_JUNGLE_ROOF_VENT 426
+#define TILE_JUNGLE_ROOF_ANTENNA 427
+#define TILE_JUNGLE_TREE_A_1X1 428
+#define TILE_JUNGLE_TREE_A_2X2 429
+#define TILE_JUNGLE_TREE_B_1X1 430
+#define TILE_JUNGLE_TREE_B_2X2 431
+#define TILE_JUNGLE_TREE_TRUNK 432
+#define TILE_JUNGLE_TREE_SHADOW 433
+#define TILE_JUNGLE_SHORE_FOAM 434
+#define TILE_JUNGLE_SHORE_WET_SAND 435
+#define TILE_JUNGLE_SHORE_ROCKS 436
+#define TILE_JUNGLE_BANK_CLIFF_N 437
+#define TILE_JUNGLE_BANK_CLIFF_E 438
+#define TILE_JUNGLE_BANK_CLIFF_S 439
+#define TILE_JUNGLE_BANK_CLIFF_W 440
+#define TILE_JUNGLE_RUNWAY_H 441
+#define TILE_JUNGLE_RUNWAY_V 442
+#define TILE_JUNGLE_RUNWAY_END_W 443
+#define TILE_JUNGLE_RUNWAY_END_E 444
+#define TILE_JUNGLE_PARKING_BLANK 445
+#define TILE_JUNGLE_PARKING_BAY_H 446
+#define TILE_JUNGLE_PARKING_BAY_V 447
+#define TILE_JUNGLE_PARKING_CORNER 448
 
 static const char *const tile_names[TILE_COUNT] = {
     "sky_crop_m22_v0",
@@ -745,6 +825,86 @@ static const char *const tile_names[TILE_COUNT] = {
     "jungle_water_anim_f2",
     "jungle_water_anim_f3",
     "jungle_hero_tower",
+    "jungle_road_straight_h",
+    "jungle_road_straight_v",
+    "jungle_road_corner_ne",
+    "jungle_road_corner_nw",
+    "jungle_road_corner_se",
+    "jungle_road_corner_sw",
+    "jungle_road_t_n",
+    "jungle_road_t_e",
+    "jungle_road_t_s",
+    "jungle_road_t_w",
+    "jungle_road_cross",
+    "jungle_road_crosswalk_h",
+    "jungle_road_crosswalk_v",
+    "jungle_road_curb_end_n",
+    "jungle_road_curb_end_e",
+    "jungle_road_curb_end_s",
+    "jungle_road_curb_end_w",
+    "jungle_road_dash_h",
+    "jungle_road_dash_v",
+    "jungle_road_stop_h",
+    "jungle_road_stop_v",
+    "jungle_road_bridge_h",
+    "jungle_road_bridge_v",
+    "jungle_bld_roof_a_center",
+    "jungle_bld_roof_a_edge_n",
+    "jungle_bld_roof_a_edge_e",
+    "jungle_bld_roof_a_edge_s",
+    "jungle_bld_roof_a_edge_w",
+    "jungle_bld_roof_a_corner_nw",
+    "jungle_bld_roof_a_corner_ne",
+    "jungle_bld_roof_a_corner_sw",
+    "jungle_bld_roof_a_corner_se",
+    "jungle_bld_roof_b_center",
+    "jungle_bld_roof_b_edge_n",
+    "jungle_bld_roof_b_edge_e",
+    "jungle_bld_roof_b_edge_s",
+    "jungle_bld_roof_b_edge_w",
+    "jungle_bld_roof_b_corner_nw",
+    "jungle_bld_roof_b_corner_ne",
+    "jungle_bld_roof_b_corner_sw",
+    "jungle_bld_roof_b_corner_se",
+    "jungle_bld_roof_c_center",
+    "jungle_bld_roof_c_edge_n",
+    "jungle_bld_roof_c_edge_e",
+    "jungle_bld_roof_c_edge_s",
+    "jungle_bld_roof_c_edge_w",
+    "jungle_bld_roof_c_corner_nw",
+    "jungle_bld_roof_c_corner_ne",
+    "jungle_bld_roof_c_corner_sw",
+    "jungle_bld_roof_c_corner_se",
+    "jungle_bld_wall_win_a",
+    "jungle_bld_wall_win_b",
+    "jungle_bld_wall_win_c",
+    "jungle_bld_wall_win_d",
+    "jungle_bld_wall_south",
+    "jungle_roof_ac",
+    "jungle_roof_tank",
+    "jungle_roof_vent",
+    "jungle_roof_antenna",
+    "jungle_tree_a_1x1",
+    "jungle_tree_a_2x2",
+    "jungle_tree_b_1x1",
+    "jungle_tree_b_2x2",
+    "jungle_tree_trunk",
+    "jungle_tree_shadow",
+    "jungle_shore_foam",
+    "jungle_shore_wet_sand",
+    "jungle_shore_rocks",
+    "jungle_bank_cliff_n",
+    "jungle_bank_cliff_e",
+    "jungle_bank_cliff_s",
+    "jungle_bank_cliff_w",
+    "jungle_runway_h",
+    "jungle_runway_v",
+    "jungle_runway_end_w",
+    "jungle_runway_end_e",
+    "jungle_parking_blank",
+    "jungle_parking_bay_h",
+    "jungle_parking_bay_v",
+    "jungle_parking_corner",
 };
 
 #define TILE_JUNGLE_WATER_ANIM_FRAMES 4

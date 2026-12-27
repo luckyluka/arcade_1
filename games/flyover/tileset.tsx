@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<tileset version="1.10" tiledversion="1.10.2" name="flyover_tiles" tilewidth="32" tileheight="32" tilecount="369" columns="16">
- <image source="tileset.png" width="512" height="864"/>
+<tileset version="1.10" tiledversion="1.10.2" name="flyover_tiles" tilewidth="32" tileheight="32" tilecount="449" columns="16">
+ <image source="tileset.png" width="512" height="1024"/>
  <tile id="0" type="sky_crop_m22_v0" probability="1">
   <properties>
    <property name="name" value="sky_crop_m22_v0"/>
@@ -4909,6 +4909,1446 @@
    <property name="height" type="int" value="128"/>
    <property name="width_cells" type="int" value="4"/>
    <property name="height_cells" type="int" value="4"/>
+  </properties>
+ </tile>
+ <tile id="369" type="jungle_road_straight_h" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_straight_h"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_straight_h"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="370" type="jungle_road_straight_v" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_straight_v"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_straight_v"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="371" type="jungle_road_corner_ne" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_corner_ne"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_corner_ne"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="372" type="jungle_road_corner_nw" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_corner_nw"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_corner_nw"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="373" type="jungle_road_corner_se" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_corner_se"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_corner_se"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="374" type="jungle_road_corner_sw" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_corner_sw"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_corner_sw"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="375" type="jungle_road_t_n" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_t_n"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_t_n"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="376" type="jungle_road_t_e" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_t_e"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_t_e"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="377" type="jungle_road_t_s" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_t_s"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_t_s"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="378" type="jungle_road_t_w" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_t_w"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_t_w"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="379" type="jungle_road_cross" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_cross"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_cross"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="380" type="jungle_road_crosswalk_h" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_crosswalk_h"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_crosswalk_h"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="381" type="jungle_road_crosswalk_v" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_crosswalk_v"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_crosswalk_v"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="382" type="jungle_road_curb_end_n" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_curb_end_n"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_curb_end_n"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="383" type="jungle_road_curb_end_e" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_curb_end_e"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_curb_end_e"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="384" type="jungle_road_curb_end_s" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_curb_end_s"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_curb_end_s"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="385" type="jungle_road_curb_end_w" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_curb_end_w"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_curb_end_w"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="386" type="jungle_road_dash_h" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_dash_h"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_dash_h"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="387" type="jungle_road_dash_v" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_dash_v"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_dash_v"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="388" type="jungle_road_stop_h" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_stop_h"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_stop_h"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="389" type="jungle_road_stop_v" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_stop_v"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_stop_v"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="390" type="jungle_road_bridge_h" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_bridge_h"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_bridge_h"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="391" type="jungle_road_bridge_v" probability="1">
+  <properties>
+   <property name="name" value="jungle_road_bridge_v"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="road"/>
+   <property name="recipe" value="road_bridge_v"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="392" type="jungle_bld_roof_a_center" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_a_center"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_a"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="393" type="jungle_bld_roof_a_edge_n" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_a_edge_n"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_a"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="394" type="jungle_bld_roof_a_edge_e" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_a_edge_e"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_a"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="395" type="jungle_bld_roof_a_edge_s" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_a_edge_s"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_a"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="396" type="jungle_bld_roof_a_edge_w" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_a_edge_w"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_a"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="397" type="jungle_bld_roof_a_corner_nw" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_a_corner_nw"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_a"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="398" type="jungle_bld_roof_a_corner_ne" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_a_corner_ne"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_a"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="399" type="jungle_bld_roof_a_corner_sw" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_a_corner_sw"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_a"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="400" type="jungle_bld_roof_a_corner_se" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_a_corner_se"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_a"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="401" type="jungle_bld_roof_b_center" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_b_center"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_b"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="402" type="jungle_bld_roof_b_edge_n" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_b_edge_n"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_b"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="403" type="jungle_bld_roof_b_edge_e" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_b_edge_e"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_b"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="404" type="jungle_bld_roof_b_edge_s" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_b_edge_s"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_b"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="405" type="jungle_bld_roof_b_edge_w" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_b_edge_w"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_b"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="406" type="jungle_bld_roof_b_corner_nw" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_b_corner_nw"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_b"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="407" type="jungle_bld_roof_b_corner_ne" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_b_corner_ne"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_b"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="408" type="jungle_bld_roof_b_corner_sw" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_b_corner_sw"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_b"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="409" type="jungle_bld_roof_b_corner_se" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_b_corner_se"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_b"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="410" type="jungle_bld_roof_c_center" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_c_center"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_c"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="411" type="jungle_bld_roof_c_edge_n" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_c_edge_n"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_c"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="412" type="jungle_bld_roof_c_edge_e" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_c_edge_e"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_c"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="413" type="jungle_bld_roof_c_edge_s" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_c_edge_s"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_c"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="414" type="jungle_bld_roof_c_edge_w" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_c_edge_w"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_c"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="415" type="jungle_bld_roof_c_corner_nw" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_c_corner_nw"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_c"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="416" type="jungle_bld_roof_c_corner_ne" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_c_corner_ne"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_c"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="417" type="jungle_bld_roof_c_corner_sw" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_c_corner_sw"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_c"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="418" type="jungle_bld_roof_c_corner_se" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_roof_c_corner_se"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="roof_c"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="roof"/>
+   <property name="recipe" value="roof_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="419" type="jungle_bld_wall_win_a" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_wall_win_a"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="wall_face"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="wall"/>
+   <property name="recipe" value="wall_kit_a"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="420" type="jungle_bld_wall_win_b" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_wall_win_b"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="wall_face"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="wall"/>
+   <property name="recipe" value="wall_kit_b"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="421" type="jungle_bld_wall_win_c" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_wall_win_c"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="wall_face"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="wall"/>
+   <property name="recipe" value="wall_kit_c"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="422" type="jungle_bld_wall_win_d" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_wall_win_d"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="wall_face"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="wall"/>
+   <property name="recipe" value="wall_kit_d"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="423" type="jungle_bld_wall_south" probability="1">
+  <properties>
+   <property name="name" value="jungle_bld_wall_south"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="wall_south"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="wall"/>
+   <property name="recipe" value="wall_south_kit"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="424" type="jungle_roof_ac" probability="1">
+  <properties>
+   <property name="name" value="jungle_roof_ac"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="tall"/>
+   <property name="material" value="concrete"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="rooftop_detail"/>
+   <property name="recipe" value="roof_detail_ac"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="425" type="jungle_roof_tank" probability="1">
+  <properties>
+   <property name="name" value="jungle_roof_tank"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="tall"/>
+   <property name="material" value="concrete"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="rooftop_detail"/>
+   <property name="recipe" value="roof_detail_tank"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="426" type="jungle_roof_vent" probability="1">
+  <properties>
+   <property name="name" value="jungle_roof_vent"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="tall"/>
+   <property name="material" value="concrete"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="rooftop_detail"/>
+   <property name="recipe" value="roof_detail_vent"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="427" type="jungle_roof_antenna" probability="1">
+  <properties>
+   <property name="name" value="jungle_roof_antenna"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="tall"/>
+   <property name="material" value="concrete"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="rooftop_detail"/>
+   <property name="recipe" value="roof_detail_antenna"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="428" type="jungle_tree_a_1x1" probability="1">
+  <properties>
+   <property name="name" value="jungle_tree_a_1x1"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="tall"/>
+   <property name="material" value="grass"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="tree"/>
+   <property name="recipe" value="tree_crown"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="429" type="jungle_tree_a_2x2" probability="1">
+  <properties>
+   <property name="name" value="jungle_tree_a_2x2"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="tall"/>
+   <property name="material" value="grass"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="tree"/>
+   <property name="recipe" value="tree_crown"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="64"/>
+   <property name="height" type="int" value="64"/>
+   <property name="width_cells" type="int" value="2"/>
+   <property name="height_cells" type="int" value="2"/>
+  </properties>
+ </tile>
+ <tile id="430" type="jungle_tree_b_1x1" probability="1">
+  <properties>
+   <property name="name" value="jungle_tree_b_1x1"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="tall"/>
+   <property name="material" value="jungle_floor"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="tree"/>
+   <property name="recipe" value="tree_crown"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="431" type="jungle_tree_b_2x2" probability="1">
+  <properties>
+   <property name="name" value="jungle_tree_b_2x2"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="tall"/>
+   <property name="material" value="jungle_floor"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="tree"/>
+   <property name="recipe" value="tree_crown"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="64"/>
+   <property name="height" type="int" value="64"/>
+   <property name="width_cells" type="int" value="2"/>
+   <property name="height_cells" type="int" value="2"/>
+  </properties>
+ </tile>
+ <tile id="432" type="jungle_tree_trunk" probability="1">
+  <properties>
+   <property name="name" value="jungle_tree_trunk"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="tall"/>
+   <property name="material" value="wall_south"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="tree"/>
+   <property name="recipe" value="tree_trunk"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="433" type="jungle_tree_shadow" probability="1">
+  <properties>
+   <property name="name" value="jungle_tree_shadow"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="decor"/>
+   <property name="material" value="jungle_floor"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="tree"/>
+   <property name="recipe" value="tree_shadow"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="434" type="jungle_shore_foam" probability="1">
+  <properties>
+   <property name="name" value="jungle_shore_foam"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="decor"/>
+   <property name="material" value="sand"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="shore"/>
+   <property name="recipe" value="shore_foam"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="435" type="jungle_shore_wet_sand" probability="1">
+  <properties>
+   <property name="name" value="jungle_shore_wet_sand"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="decor"/>
+   <property name="material" value="sand"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="shore"/>
+   <property name="recipe" value="shore_wet_sand"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="436" type="jungle_shore_rocks" probability="1">
+  <properties>
+   <property name="name" value="jungle_shore_rocks"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="decor"/>
+   <property name="material" value="sand"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="shore"/>
+   <property name="recipe" value="shore_rocks"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="437" type="jungle_bank_cliff_n" probability="1">
+  <properties>
+   <property name="name" value="jungle_bank_cliff_n"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="decor"/>
+   <property name="material" value="concrete"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="bank"/>
+   <property name="recipe" value="bank_cliff"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="438" type="jungle_bank_cliff_e" probability="1">
+  <properties>
+   <property name="name" value="jungle_bank_cliff_e"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="decor"/>
+   <property name="material" value="concrete"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="bank"/>
+   <property name="recipe" value="bank_cliff"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="439" type="jungle_bank_cliff_s" probability="1">
+  <properties>
+   <property name="name" value="jungle_bank_cliff_s"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="decor"/>
+   <property name="material" value="concrete"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="bank"/>
+   <property name="recipe" value="bank_cliff"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="440" type="jungle_bank_cliff_w" probability="1">
+  <properties>
+   <property name="name" value="jungle_bank_cliff_w"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="decor"/>
+   <property name="material" value="concrete"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="alpha"/>
+   <property name="family" value="bank"/>
+   <property name="recipe" value="bank_cliff"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="441" type="jungle_runway_h" probability="1">
+  <properties>
+   <property name="name" value="jungle_runway_h"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="runway"/>
+   <property name="recipe" value="runway_h"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="442" type="jungle_runway_v" probability="1">
+  <properties>
+   <property name="name" value="jungle_runway_v"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="runway"/>
+   <property name="recipe" value="runway_v"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="443" type="jungle_runway_end_w" probability="1">
+  <properties>
+   <property name="name" value="jungle_runway_end_w"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="runway"/>
+   <property name="recipe" value="runway_end_w"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="444" type="jungle_runway_end_e" probability="1">
+  <properties>
+   <property name="name" value="jungle_runway_end_e"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="runway"/>
+   <property name="recipe" value="runway_end_e"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="445" type="jungle_parking_blank" probability="1">
+  <properties>
+   <property name="name" value="jungle_parking_blank"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="parking"/>
+   <property name="recipe" value="parking_blank"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="446" type="jungle_parking_bay_h" probability="1">
+  <properties>
+   <property name="name" value="jungle_parking_bay_h"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="parking"/>
+   <property name="recipe" value="parking_bay_h"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="447" type="jungle_parking_bay_v" probability="1">
+  <properties>
+   <property name="name" value="jungle_parking_bay_v"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="parking"/>
+   <property name="recipe" value="parking_bay_v"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
+  </properties>
+ </tile>
+ <tile id="448" type="jungle_parking_corner" probability="1">
+  <properties>
+   <property name="name" value="jungle_parking_corner"/>
+   <property name="biome" value="jungle"/>
+   <property name="layer" value="ground"/>
+   <property name="material" value="asphalt"/>
+   <property name="mask" type="int" value="0"/>
+   <property name="variant" type="int" value="0"/>
+   <property name="alpha_class" value="opaque"/>
+   <property name="family" value="parking"/>
+   <property name="recipe" value="parking_corner"/>
+   <property name="kind" value="kit"/>
+   <property name="width" type="int" value="32"/>
+   <property name="height" type="int" value="32"/>
+   <property name="width_cells" type="int" value="1"/>
+   <property name="height_cells" type="int" value="1"/>
   </properties>
  </tile>
  <wangset name="jungle_water_sand" type="corner" tile="-1">

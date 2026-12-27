@@ -15,6 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_SPEC = HERE / "tileset.yaml"
+DEFAULT_STAMPS = HERE / "stamps.yaml"
 
 CORNER_BITS = ("tl", "tr", "br", "bl")
 
@@ -184,8 +185,7 @@ def _parse_block(lines, pos, indent):
     return container, pos
 
 
-def load_spec(path=None):
-    path = Path(path) if path is not None else DEFAULT_SPEC
+def _load_yaml_file(path):
     raw_lines = path.read_text(encoding="utf-8").splitlines()
     lines = []
     for raw in raw_lines:
@@ -202,6 +202,16 @@ def load_spec(path=None):
     if not isinstance(obj, dict):
         raise ValueError("%s must contain a top-level mapping" % path)
     return obj
+
+
+def load_spec(path=None):
+    path = Path(path) if path is not None else DEFAULT_SPEC
+    return _load_yaml_file(path)
+
+
+def load_stamps(path=None):
+    path = Path(path) if path is not None else DEFAULT_STAMPS
+    return _load_yaml_file(path)
 
 
 # ---------- material texture recipes ----------
@@ -827,8 +837,10 @@ def _validate_spec(spec):
             raise ValueError("tileset.yaml: Wang pair %r not adjacent" % (pair,))
 
 
-def generate_jungle(ts, spec_path=None):
+def generate_jungle(ts, spec_path=None, stamps_path=None):
     """Generate all additive jungle tiles for base tile size ts."""
+    import jungle_kits
+
     spec = load_spec(spec_path)
     _validate_spec(spec)
     mat_names = list(spec["materials"].keys())
@@ -955,17 +967,28 @@ def generate_jungle(ts, spec_path=None):
         anim_ctx.append({"name": aname, "frames": frames,
                          "period": period, "material": mat})
 
+    entries.extend(jungle_kits.build_t2_entries(ts, spec, renderers))
+
     seen = set()
     for e in entries:
         if e["name"] in seen:
             raise ValueError("duplicate jungle tile name %s" % e["name"])
         seen.add(e["name"])
 
-    # Keep multi-cell hero tiles last so every 1x1 tile's id maps directly
-    # to its atlas cell and the hero starts on its own aligned grid cell.
-    entries = ([e for e in entries if e["meta"].get("kind") in ("material", "wang")] +
-               [e for e in entries if e["meta"].get("kind") == "animated"] +
-               [e for e in entries if e["meta"].get("kind") == "hero"])
+    # Preserve the T1 order first (material/wang, animated, hero), then append
+    # the T2 kit tiles so existing tile ids stay put.
+    base_entries = ([e for e in entries
+                     if e["meta"].get("kind") in ("material", "wang")] +
+                    [e for e in entries
+                     if e["meta"].get("kind") == "animated"] +
+                    [e for e in entries
+                     if e["meta"].get("kind") == "hero"])
+    kit_entries = [e for e in entries if e["meta"].get("kind") == "kit"]
+    entries = base_entries + kit_entries
+
+    stamp_spec = load_stamps(stamps_path)
+    stamps_ctx = jungle_kits.validate_stamps(
+        stamp_spec, {e["name"]: e for e in entries}, ts)
 
     sets = {
         "hero_tiles": [{
@@ -981,6 +1004,7 @@ def generate_jungle(ts, spec_path=None):
         "spec": spec, "mat_names": mat_names,
         "material_entries": material_entries, "wang": wang_ctx,
         "heroes": hero_ctx, "animations": anim_ctx,
+        "stamps": stamps_ctx,
     }
     return {
         "entries": entries,
@@ -1332,9 +1356,12 @@ def paint_material_field(ts, result, material, field_w=20, field_h=12,
 
 
 def build_contact_sheets(ts, result):
+    import jungle_kits
     return {
         "contact_sheet_jungle_materials.png": make_materials_sheet(ts, result),
         "contact_sheet_jungle_wang.png": make_wang_sheet(ts, result),
         "contact_sheet_jungle_placement.png": paint_placement(ts, result),
         "contact_sheet_jungle_hero_anim.png": make_hero_anim_sheet(ts, result),
+        "contact_sheet_jungle_stamps.png": jungle_kits.make_stamps_sheet(
+            ts, result),
     }

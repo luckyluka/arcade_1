@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""T1 tile tests: deterministic exports, stable ids, overrides, alpha rules.
+"""T1/T2 tile tests: deterministic exports, stable ids, overrides, alpha
+rules, jungle kits, stamps, road compatibility and screen mock.
 
 Standard library only. Run from anywhere:
 
     python3 games/flyover/test_tiles.py          # fast fixture tests (<30 s)
-    python3 games/flyover/test_tiles.py --slow   # adds full 262-tile test
+    python3 games/flyover/test_tiles.py --slow   # adds full generation check
     FLYOVER_SLOW_TESTS=1 python3 games/flyover/test_tiles.py
 """
 import contextlib
@@ -24,6 +25,9 @@ GEN = HERE / "gen_bg_tiles.py"
 sys.path.insert(0, str(HERE))
 import gen_bg_tiles as gt  # noqa: E402
 import jungle_tiles as jt  # noqa: E402
+import jungle_kits as jk  # noqa: E402
+sys.path.insert(0, str(REPO / "tools"))
+import stamp_paint as sp  # noqa: E402
 
 RUN_SLOW = os.environ.get("FLYOVER_SLOW_TESTS", "") not in ("", "0")
 if "--slow" in sys.argv:
@@ -44,6 +48,7 @@ OUTPUT_NAMES = (
     "contact_sheet_jungle_wang.png",
     "contact_sheet_jungle_placement.png",
     "contact_sheet_jungle_hero_anim.png",
+    "contact_sheet_jungle_stamps.png",
 )
 
 
@@ -286,7 +291,7 @@ class TilesT1bTests(unittest.TestCase):
             self.assertEqual(masks, list(range(16)), pair)
         tree = ET.parse(str(HERE / "tileset.tsx"))
         root = tree.getroot()
-        self.assertEqual(root.attrib["tilecount"], "369")
+        self.assertEqual(root.attrib["tilecount"], "449")
         wangsets = root.findall("wangset")
         self.assertEqual(len(wangsets), 3)
         name_by_id = {tid: name for name, tid in self.registry.items()
@@ -370,10 +375,10 @@ class TilesT1bTests(unittest.TestCase):
                              {"sky_crop_m22_v0": 0, "sky_crop_m76_v0": 1,
                               "sky_valley_ma3_v0": 2,
                               "strat_cloud_m6e_v0": 261}[name])
-        self.assertEqual(len(ids), 369)
-        self.assertEqual(sorted(ids.values()), list(range(369)))
+        self.assertEqual(len(ids), 449)
+        self.assertEqual(sorted(ids.values()), list(range(449)))
         jungle_names = [e["name"] for e in self.result["entries"]]
-        self.assertEqual(len(jungle_names), 107)
+        self.assertEqual(len(jungle_names), 187)
         for name in jungle_names:
             self.assertIn(name, ids)
             self.assertGreaterEqual(ids[name], 262)
@@ -385,7 +390,7 @@ class TilesT1bTests(unittest.TestCase):
         new = gt.assign_registry(old, jungle_names)
         for name, tid in old.items():
             self.assertEqual(new[name], tid)
-        self.assertEqual(max(new.values()), 368)
+        self.assertEqual(max(new.values()), 448)
 
     def test_hero_animated_metadata_and_sets(self):
         sets = self.registry["_meta"]
@@ -418,6 +423,11 @@ class TilesT1bTests(unittest.TestCase):
         self.assertEqual(len(by_name["jungle_hero_tower"]["data"]),
                          64 * 64 * 4)
         self.assertEqual(small["sets"]["hero_tiles"][0]["width"], 64)
+        self.assertEqual(len(by_name["jungle_road_straight_h"]["data"]),
+                         16 * 16 * 4)
+        self.assertEqual(len(by_name["jungle_tree_a_2x2"]["data"]),
+                         32 * 32 * 4)
+        self.assertEqual(by_name["jungle_tree_a_2x2"]["meta"]["width_cells"], 2)
         w, h, _ = jt.paint_placement(16, small)
         self.assertEqual((w, h), (20 * 16, 12 * 16))
 
@@ -429,7 +439,7 @@ class TilesT1bTests(unittest.TestCase):
             empty.mkdir()
             base_out, base_reg, base_entries = fixture_outputs(
                 out, empty, include_jungle=True)
-            self.assertEqual(len(base_reg), 5 + 107)
+            self.assertEqual(len(base_reg), 5 + 187)
             self.assertEqual(sorted(base_reg.values()),
                              list(range(len(base_reg))))
             self.assertIn("_meta", json.loads(
@@ -437,7 +447,8 @@ class TilesT1bTests(unittest.TestCase):
             for name in ("contact_sheet_jungle_materials.png",
                          "contact_sheet_jungle_wang.png",
                          "contact_sheet_jungle_placement.png",
-                         "contact_sheet_jungle_hero_anim.png"):
+                         "contact_sheet_jungle_hero_anim.png",
+                         "contact_sheet_jungle_stamps.png"):
                 self.assertIn(out / name, base_out)
             tmp_png = td / "read.png"
             tmp_png.write_bytes(base_out[out / "contact_sheet_jungle_placement.png"])
@@ -601,6 +612,337 @@ class TilesT1cTests(unittest.TestCase):
         }
         for name, digest in expected.items():
             self.assertEqual(_sha((HERE / name).read_bytes()), digest, name)
+
+
+T2_ROAD_NAMES = {"jungle_road_%s" % piece for piece in jk.ROAD_PIECES}
+T2_ROOF_NAMES = {
+    "jungle_bld_roof_%s_%s" % (rtype, part)
+    for rtype in jk.ROOF_TYPES for part in jk.ROOF_PARTS
+}
+T2_WALL_NAMES = (
+    {"jungle_bld_wall_win_%s" % style for style in jk.WALL_STYLES} |
+    {"jungle_bld_wall_south"}
+)
+T2_DETAIL_NAMES = {"jungle_roof_%s" % k
+                   for k in ("ac", "tank", "vent", "antenna")}
+T2_TREE_NAMES = {
+    "jungle_tree_a_1x1", "jungle_tree_b_1x1",
+    "jungle_tree_a_2x2", "jungle_tree_b_2x2",
+    "jungle_tree_trunk", "jungle_tree_shadow",
+}
+T2_SHORE_NAMES = {
+    "jungle_shore_foam", "jungle_shore_wet_sand", "jungle_shore_rocks",
+}
+T2_BANK_NAMES = {"jungle_bank_cliff_%s" % side for side in "nesw"}
+T2_RUNWAY_NAMES = {
+    "jungle_runway_h", "jungle_runway_v",
+    "jungle_runway_end_w", "jungle_runway_end_e",
+}
+T2_PARKING_NAMES = {
+    "jungle_parking_blank", "jungle_parking_bay_h",
+    "jungle_parking_bay_v", "jungle_parking_corner",
+}
+T2_KIT_NAMES = (
+    T2_ROAD_NAMES | T2_ROOF_NAMES | T2_WALL_NAMES | T2_DETAIL_NAMES |
+    T2_TREE_NAMES | T2_SHORE_NAMES | T2_BANK_NAMES |
+    T2_RUNWAY_NAMES | T2_PARKING_NAMES
+)
+
+
+class TilesT2Tests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.spec = jt.load_spec()
+        cls.result = cached_jungle(32)
+        cls.ctx = cls.result["context"]
+        cls.stamps = cls.ctx["stamps"]
+        cls.entries = cls.result["entries"]
+        cls.by_name = {e["name"]: e for e in cls.entries}
+        cls.data = {e["name"]: e["data"] for e in cls.entries}
+        cls.meta = {e["name"]: e["meta"] for e in cls.entries}
+        cls.registry = json.loads((HERE / "tile_registry.json").read_text())
+        cls.ids = {k: v for k, v in cls.registry.items() if k != "_meta"}
+        cls.sample_map = sp.load_map(
+            HERE / "sample_screen_map.txt", cls.stamps)
+
+    def test_t2_kit_inventory_and_stamp_references(self):
+        self.assertEqual(len(T2_KIT_NAMES), 80)
+        kit_names = {name for name, meta in self.meta.items()
+                     if meta.get("kind") == "kit"}
+        self.assertEqual(kit_names, T2_KIT_NAMES)
+        self.assertEqual(len([n for n in self.meta
+                              if n.startswith("jungle_")]), 187)
+        self.assertEqual(len(self.ids), 449)
+        self.assertEqual(sorted(self.ids.values()), list(range(449)))
+        # old T1 jungle ids stay put; T2 appends after them
+        self.assertEqual(self.ids["jungle_water_v0"], 262)
+        self.assertEqual(self.ids["jungle_hero_tower"], 368)
+        for name in kit_names:
+            self.assertGreaterEqual(self.ids[name], 369)
+        self.assertEqual(max(self.ids.values()), 448)
+        # every kit tile is referenced by stamps.yaml and vice versa
+        referenced = set()
+        for stamp in self.stamps["by_name"].values():
+            for matrix in stamp["layers"].values():
+                for row in matrix:
+                    for cell in row:
+                        if cell != ".":
+                            referenced.add(cell)
+        self.assertEqual(referenced, kit_names)
+        # inventory categories present in the required quantities
+        self.assertEqual(len(T2_ROAD_NAMES), 23)
+        self.assertEqual(len(T2_ROOF_NAMES), 27)
+        self.assertEqual(len(T2_WALL_NAMES), 5)
+        self.assertEqual(len(T2_DETAIL_NAMES), 4)
+        self.assertEqual(len(T2_TREE_NAMES), 6)
+        self.assertEqual(len(T2_SHORE_NAMES), 3)
+        self.assertEqual(len(T2_BANK_NAMES), 4)
+        self.assertEqual(len(T2_RUNWAY_NAMES), 4)
+        self.assertEqual(len(T2_PARKING_NAMES), 4)
+
+    def test_jungle_alpha_rules_and_t2_override_checks(self):
+        for entry in self.entries:
+            meta = entry["meta"]
+            data = entry["data"]
+            name = entry["name"]
+            want = "opaque" if meta["layer"] == "ground" else "alpha"
+            self.assertEqual(meta["alpha_class"], want, name)
+            jk.validate_entry_alpha(meta, data)
+            alphas = data[3::4]
+            if want == "opaque":
+                self.assertTrue(all(a == 255 for a in alphas), name)
+            else:
+                self.assertTrue(any(a < 255 for a in alphas), name)
+                self.assertTrue(any(a > 0 for a in alphas), name)
+        road_alphas = self.data["jungle_road_straight_h"][3::4]
+        self.assertTrue(all(a == 255 for a in road_alphas))
+        shadow_alphas = self.data["jungle_tree_shadow"][3::4]
+        self.assertTrue(any(a == 0 for a in shadow_alphas))
+        self.assertTrue(any(0 < a < 255 for a in shadow_alphas))
+        crown_alphas = self.data["jungle_tree_a_2x2"][3::4]
+        self.assertTrue(any(a == 0 for a in crown_alphas))
+        self.assertTrue(any(a == 255 for a in crown_alphas))
+        # override alpha rules use the same class: transparent ground or
+        # opaque alpha tile must both be rejected.
+        bad_ground = bytes((1, 2, 3, 254)) * (32 * 32)
+        with self.assertRaises(ValueError):
+            gt.validate_override_alpha(
+                Path("jungle_road_straight_h.png"),
+                self.meta["jungle_road_straight_h"]["alpha_class"],
+                bad_ground)
+        opaque_alpha = bytes((1, 2, 3, 255)) * (32 * 32)
+        with self.assertRaises(ValueError):
+            gt.validate_override_alpha(
+                Path("jungle_tree_shadow.png"),
+                self.meta["jungle_tree_shadow"]["alpha_class"],
+                opaque_alpha)
+
+    def test_stamp_sizes_footprints_and_sheet(self):
+        ts = 32
+        self.assertEqual(len(self.stamps["by_name"]), 53)
+        self.assertEqual(set(self.stamps["order"]),
+                         set(self.stamps["by_name"]))
+        for name in self.stamps["order"]:
+            stamp = self.stamps["by_name"][name]
+            self.assertGreater(stamp["width"], 0, name)
+            self.assertGreater(stamp["height"], 0, name)
+            self.assertTrue(stamp["layers"], name)
+            for layer, matrix in stamp["layers"].items():
+                self.assertIn(layer, jk.STAMP_LAYER_ORDER)
+                self.assertEqual(len(matrix), stamp["height"], name)
+                for row in matrix:
+                    self.assertEqual(len(row), stamp["width"], name)
+                    for cell in row:
+                        if cell == ".":
+                            continue
+                        self.assertIn(cell, self.meta, (name, cell))
+                        meta = self.meta[cell]
+                        self.assertEqual(meta["layer"], layer, name)
+                        want = "opaque" if layer == "ground" else "alpha"
+                        self.assertEqual(meta["alpha_class"], want, name)
+                        cw = meta.get("width_cells", 1)
+                        ch = meta.get("height_cells", 1)
+                        self.assertLessEqual(cw, stamp["width"], name)
+                        self.assertLessEqual(ch, stamp["height"], name)
+            w, h, rgba = jk.render_stamp_prefab(
+                stamp, self.data, self.meta, ts)
+            self.assertEqual((w, h),
+                             (stamp["width"] * ts, stamp["height"] * ts))
+            self.assertEqual(len(rgba), w * h * 4)
+            self.assertTrue(any(a > 0 for a in rgba[3::4]), name)
+        # tile pixel sizes match cell footprint metadata
+        for name in T2_KIT_NAMES:
+            meta = self.meta[name]
+            self.assertEqual(meta["width"], meta["width_cells"] * ts)
+            self.assertEqual(meta["height"], meta["height_cells"] * ts)
+            self.assertEqual(len(self.data[name]),
+                             meta["width"] * meta["height"] * 4)
+        self.assertEqual(
+            (self.meta["jungle_tree_a_2x2"]["width_cells"],
+             self.meta["jungle_tree_a_2x2"]["height_cells"]), (2, 2))
+        self.assertEqual(len(self.data["jungle_tree_a_2x2"]), 64 * 64 * 4)
+        for name in T2_KIT_NAMES - {"jungle_tree_a_2x2",
+                                    "jungle_tree_b_2x2"}:
+            self.assertEqual(
+                (self.meta[name]["width_cells"],
+                 self.meta[name]["height_cells"]), (1, 1), name)
+        for name in ("jungle_tree_a_2x2", "jungle_tree_b_2x2"):
+            self.assertEqual(
+                (self.meta[name]["width_cells"],
+                 self.meta[name]["height_cells"]), (2, 2), name)
+        # multi-cell footprints occupy only their top-left matrix cell
+        for stamp_name in ("tree_a_2x2", "tree_b_2x2"):
+            stamp = self.stamps["by_name"][stamp_name]
+            self.assertEqual(stamp["width"], 2)
+            self.assertEqual(stamp["height"], 2)
+            tall = stamp["layers"]["tall"]
+            self.assertEqual(tall[1][1], ".")
+            self.assertTrue(tall[0][0].endswith("_2x2"))
+        # contact sheet renders every stamp deterministically
+        sheet1 = jk.make_stamps_sheet(ts, self.result)
+        sheet2 = jk.make_stamps_sheet(ts, self.result)
+        self.assertEqual(sheet1, sheet2)
+        self.assertGreater(sheet1[0], 0)
+        self.assertGreater(sheet1[1], 0)
+
+    def test_road_piece_edge_compatibility(self):
+        ts = 32
+        road_names = {name for name in self.meta
+                      if name.startswith("jungle_road_")}
+        self.assertEqual(road_names, T2_ROAD_NAMES)
+        canonical = self.data["jungle_road_straight_h"]
+
+        def edges(data):
+            top = data[0:ts * 4]
+            bottom = data[(ts - 1) * ts * 4:ts * ts * 4]
+            left = b"".join(data[(y * ts) * 4:(y * ts) * 4 + 4]
+                            for y in range(ts))
+            right = b"".join(data[(y * ts + ts - 1) * 4:(y * ts + ts) * 4]
+                             for y in range(ts))
+            return top, bottom, left, right
+
+        canonical_edges = edges(canonical)
+        for name in road_names:
+            data = self.data[name]
+            self.assertTrue(all(a == 255 for a in data[3::4]), name)
+            self.assertEqual(edges(data), canonical_edges, name)
+            arms = self.meta[name].get("arms")
+            self.assertTrue(arms, name)
+            self.assertTrue(set(arms) <= set("NESW"), name)
+        self.assertEqual(set(jk.ROAD_ARMS.keys()), set(jk.ROAD_PIECES))
+
+    def test_sample_map_no_overlap_and_no_building_over_road(self):
+        parsed = self.sample_map
+        self.assertEqual((parsed["cols"], parsed["rows"]), (30, 18))
+        placements = parsed["placements"]
+        self.assertGreater(len(placements), 50)
+        occupied = {}
+        total_cells = 0
+        for placement in placements:
+            stamp = placement["stamp"]
+            total_cells += stamp["width"] * stamp["height"]
+            for dy in range(stamp["height"]):
+                for dx in range(stamp["width"]):
+                    key = (placement["x"] + dx, placement["y"] + dy)
+                    self.assertNotIn(key, occupied)
+                    occupied[key] = placement
+        self.assertEqual(len(occupied), total_cells)
+        road_cells = set()
+        building_cells = set()
+        tree_tall = []
+        for placement in placements:
+            stamp = placement["stamp"]
+            cells = {
+                (placement["x"] + dx, placement["y"] + dy)
+                for dy in range(stamp["height"])
+                for dx in range(stamp["width"])
+            }
+            if stamp["kind"] == "road":
+                road_cells |= cells
+            elif stamp["kind"] == "building":
+                building_cells |= cells
+            if stamp["kind"] == "tree":
+                tree_tall.append((placement, cells))
+        self.assertTrue(road_cells)
+        self.assertTrue(building_cells)
+        self.assertTrue(road_cells.isdisjoint(building_cells))
+        # the sample bridge crosses actual water tiles
+        bridges = [p for p in placements
+                   if p["name"] == "road_bridge_h"]
+        self.assertEqual(len(bridges), 1)
+        bridge = bridges[0]
+        for dx in range(bridge["stamp"]["width"]):
+            self.assertEqual(
+                parsed["terrain"][bridge["y"]][bridge["x"] + dx], "water")
+        # forest crowns are placed on the alpha tall layer
+        self.assertTrue(any(
+            'tall' in p["stamp"]["layers"] for p, _cells in tree_tall))
+        # overlapping stamps in a hand-written map are rejected
+        overlap_text = "\n".join([
+            "terrain:", "gggggg", "gggggg", "gggggg",
+            "gggggg", "gggggg", "gggggg",
+            "stamps:", "A.....", "......", ".H....",
+            "......", "......", "......",
+        ])
+        with self.assertRaises(ValueError) as cm:
+            sp.parse_map_text(overlap_text, self.stamps, 6, 6)
+        self.assertIn("overlap", str(cm.exception))
+        # out-of-bounds stamp footprint is rejected too
+        oob_text = "\n".join([
+            "terrain:", "gggggg", "gggggg", "gggggg",
+            "gggggg", "gggggg", "gggggg",
+            "stamps:", ".....A", "......", "......",
+            "......", "......", "......",
+        ])
+        with self.assertRaises(ValueError) as cm:
+            sp.parse_map_text(oob_text, self.stamps, 6, 6)
+        self.assertIn("exceeds map", str(cm.exception))
+
+    def test_t2_exports_tsx_and_tiles_h(self):
+        tree = ET.parse(str(HERE / "tileset.tsx"))
+        root = tree.getroot()
+        self.assertEqual(root.attrib["tilecount"], "449")
+        tiles = root.findall("tile")
+        self.assertEqual(len(tiles), 449)
+        by_name = {}
+        for tile in tiles:
+            props = {p.attrib["name"]: p.attrib["value"]
+                     for p in tile.findall("properties/property")}
+            by_name[props["name"]] = (int(tile.attrib["id"]), props)
+        for name in T2_KIT_NAMES:
+            meta = self.meta[name]
+            self.assertIn(name, by_name)
+            tid, props = by_name[name]
+            self.assertEqual(tid, self.ids[name])
+            self.assertEqual(props["biome"], "jungle")
+            self.assertEqual(props["layer"], meta["layer"])
+            self.assertEqual(props["alpha_class"], meta["alpha_class"])
+            self.assertEqual(int(props["width"]), meta["width"])
+            self.assertEqual(int(props["height"]), meta["height"])
+            self.assertEqual(int(props["width_cells"]), meta["width_cells"])
+            self.assertEqual(int(props["height_cells"]),
+                             meta["height_cells"])
+        self.assertEqual(int(by_name["jungle_tree_a_2x2"][1]["width"]), 64)
+        self.assertEqual(len(self.registry["_meta"]["hero_tiles"]), 1)
+        self.assertEqual(len(self.registry["_meta"]["animated_tiles"]), 1)
+        header = (HERE / "tiles.h").read_text()
+        self.assertIn("#define TILE_COUNT 449", header)
+        self.assertIn("#define TILE_JUNGLE_ROAD_STRAIGHT_H 369", header)
+        self.assertIn("#define TILE_JUNGLE_TREE_A_2X2", header)
+        self.assertIn('"jungle_bld_roof_a_center"', header)
+
+    def test_determinism_mock_and_committed_files(self):
+        parsed = self.sample_map
+        first = sp.render_screen_mock(parsed, self.result, 32)
+        second = sp.render_screen_mock(parsed, self.result, 32)
+        self.assertEqual(first, second)
+        self.assertEqual((first[0], first[1]), (960, 540))
+        self.assertEqual(gt.png_encode_rgba(*first),
+                         (HERE / "screen_mock_jungle.png").read_bytes())
+        sheet = jk.make_stamps_sheet(32, self.result)
+        self.assertEqual(gt.png_encode_rgba(*sheet),
+                         (HERE / "contact_sheet_jungle_stamps.png").read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
