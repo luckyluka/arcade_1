@@ -9,6 +9,7 @@
 #   make android             -> both Android cores
 #   make cli                 -> build/arcade1, the developer CLI
 #   make game  G=flyover     -> games/flyover/flyover.arc1
+#   make w0                  -> W0 debug stage: tmx2c + flyover_w0.arc1
 #   make live  G=flyover     -> play it in an SDL3 window
 #   make smoke G=flyover     -> 600-frame smoke run (exit 0)
 #   make verify G=flyover    -> build + warnings + smoke + determinism
@@ -214,6 +215,11 @@ smoke: game
 live: $(CLI_BIN)
 	$(CLI_BIN) run $(GAME_ARC) --live
 
+# W0 walking skeleton: compile the Tiled map + timeline, then build the
+# debug stage ROM (games/flyover/flyover_w0.arc1).
+w0: $(CLI_BIN)
+	python3 games/flyover/build_w0.py
+
 verify: $(CLI_BIN)
 	@if [ -f $(GAME_DIR)/level_lint.py ]; then python3 $(GAME_DIR)/level_lint.py $(GAME_DIR)/level.h; fi
 	@if [ -f $(GAME_DIR)/gen_attract.py ]; then python3 $(GAME_DIR)/gen_attract.py --check; fi
@@ -239,5 +245,5 @@ clean:
 	rm -f $(TARGET) $(A64_TARGET) $(A32_TARGET)
 	rm -rf $(TESTDIR)
 
-.PHONY: all clean cli cli-v04 cli-v05 game smoke live verify \
+.PHONY: all clean cli cli-v04 cli-v05 game smoke live w0 verify \
         android android-arm64 android-arm
