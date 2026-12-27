@@ -183,7 +183,7 @@ cli-v05: $(CLI_BIN)
 G        ?= flyover
 GUEST_CC ?= riscv64-unknown-elf-gcc
 GUEST_CFLAGS := -march=rv32im -mabi=ilp32 -Os -ffreestanding -nostdlib \
-                -nostartfiles -msmall-data-limit=0 -Wall -Wextra -Wpedantic
+                -nostartfiles -msmall-data-limit=0 -Wall -Wextra -Wpedantic -DA2_SPRITES
 GAME_DIR := games/$(G)
 GAME_SRC := $(GAME_DIR)/$(G).c
 GAME_ARC := $(GAME_DIR)/$(G).arc1
