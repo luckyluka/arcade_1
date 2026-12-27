@@ -32,6 +32,12 @@ def hash2(x, y, seed):
     return (h & 0xffffff) / 16777215.0
 
 
+def wrap_pix(x, ts):
+    """Periodic pixel coordinate with matching 0 / ts-1 endpoints."""
+    half = (ts - 1) // 2
+    return x if x <= half else x - (ts - 1)
+
+
 def smoothstep(t):
     t = clamp(t)
     return t * t * (3.0 - 2.0 * t)
@@ -67,6 +73,11 @@ def fbm(u, v, px, py, seed, octaves=2, gain=0.5):
     return total / norm
 
 
+def pfbm(u, v, px, py, seed, octaves=2, gain=0.5):
+    """Periodic fbm over u,v in [0,1] with px*py cells per tile."""
+    return fbm(u * px, v * py, px, py, seed, octaves, gain)
+
+
 def parse_hex(value):
     s = str(value).strip().lstrip("#")
     if len(s) != 6:
@@ -84,6 +95,10 @@ def mix_rgb(a, b, t):
     return (int(a[0] + (b[0] - a[0]) * t + 0.5),
             int(a[1] + (b[1] - a[1]) * t + 0.5),
             int(a[2] + (b[2] - a[2]) * t + 0.5))
+
+
+def luminance(rgb):
+    return 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]
 
 
 # ---------- minimal YAML subset loader for tileset.yaml ----------
@@ -194,33 +209,57 @@ def load_spec(path=None):
 TAU = math.tau
 
 
-def recipe_tone(recipe, x, y, ts, seed):
-    u = (x + 0.5) / ts
-    v = (y + 0.5) / ts
+def sand_mark_density(variant, variant_count):
+    """Per-variant pebble/mark density in [0.015, 0.125]."""
+    if variant_count <= 1:
+        return 0.07
+    return 0.015 + 0.11 * (variant % variant_count) / float(variant_count - 1)
+
+
+def recipe_tone(recipe, x, y, ts, seed, variant=0, variant_count=1,
+                denom=None):
+    if denom is None:
+        u = (x + 0.5) / float(ts)
+        v = (y + 0.5) / float(ts)
+    else:
+        u = x / float(denom)
+        v = y / float(denom)
+    wx = wrap_pix(x, ts)
+    wy = wrap_pix(y, ts)
     if recipe == "water":
-        n = fbm(u, v, 2, 2, seed, 2)
-        wave = 0.5 + 0.5 * math.sin(TAU * (v * 2.0 + 0.18 * math.sin(u * TAU) + n * 0.55))
+        n = pfbm(u, v, 2, 2, seed, 2)
+        phase = variant / float(max(1, variant_count))
+        wave = 0.5 + 0.5 * math.sin(
+            TAU * (v * 2.0 + phase + 0.18 * math.sin(u * TAU) + n * 0.55))
         return 0.20 + 0.50 * n + 0.30 * (wave - 0.5)
     if recipe == "water_anim":
         return 0.50
     if recipe == "sand":
-        n = fbm(u, v, 4, 4, seed, 2)
-        ripple = 0.5 + 0.5 * math.sin(TAU * (u * 3.0 + v * 2.0) + n * 2.4)
-        return 0.34 + 0.32 * n + 0.16 * (ripple - 0.5)
+        n = pfbm(u, v, 4, 4, seed, 2)
+        phase = variant / float(max(1, variant_count))
+        ripple = 0.5 + 0.5 * math.sin(
+            TAU * (u * 3.0 + v * 2.0 + phase) + n * 2.4)
+        tone = 0.34 + 0.32 * n + 0.16 * (ripple - 0.5)
+        density = sand_mark_density(variant, variant_count)
+        mark = hash2(wx, wy, seed + 23)
+        if mark < density:
+            tone += 0.20 if hash2(wx, wy, seed + 29) > 0.45 else -0.16
+        return tone
     if recipe == "grass":
-        n = fbm(u, v, 4, 4, seed, 2)
-        blade = hash2(x, y, seed + 5)
+        n = pfbm(u, v, 4, 4, seed, 2)
+        blade = hash2(wx, wy, seed + 5)
         return 0.26 + 0.42 * n + 0.16 * (blade - 0.5)
     if recipe == "jungle_floor":
-        n = fbm(u, v, 3, 3, seed, 2)
-        speck = hash2(x, y, seed + 9)
+        n = pfbm(u, v, 3, 3, seed, 2)
+        speck = hash2(wx, wy, seed + 9)
         return 0.14 + 0.46 * n + 0.14 * (speck - 0.5)
     if recipe == "asphalt":
-        n = fbm(u, v, 8, 8, seed, 1)
-        speck = hash2(x, y, seed + 3)
-        return 0.34 + 0.28 * n + 0.20 * (speck - 0.5)
+        # Clean road surface: low-contrast fine grain only.
+        n = pfbm(u, v, 8, 8, seed, 1)
+        speck = hash2(wx, wy, seed + 3)
+        return 0.50 + 0.07 * (n - 0.5) + 0.08 * (speck - 0.5)
     if recipe == "sidewalk_curb":
-        n = fbm(u, v, 4, 4, seed, 1)
+        n = pfbm(u, v, 4, 4, seed, 1)
         seam = (x % max(4, ts // 2) == 0) or (y % max(4, ts // 2) == 0)
         curb = y >= ts - max(2, ts // 8)
         rim = (x == 0 or y == 0)
@@ -233,8 +272,8 @@ def recipe_tone(recipe, x, y, ts, seed):
             tone += 0.24
         return tone
     if recipe == "concrete":
-        n = fbm(u, v, 4, 4, seed, 2)
-        stain = fbm(u, v, 2, 2, seed + 7, 1)
+        n = pfbm(u, v, 4, 4, seed, 2)
+        stain = pfbm(u, v, 2, 2, seed + 7, 1)
         line = (y % max(4, ts // 4) == 0)
         rim = (x == 0 or y == 0)
         tone = 0.46 + 0.24 * (n - 0.5) + 0.16 * (stain - 0.5)
@@ -247,7 +286,7 @@ def recipe_tone(recipe, x, y, ts, seed):
         row = y // max(2, ts // 4)
         gx = (x + (row % 2) * max(1, ts // 8)) % max(2, ts // 4)
         gy = y % max(2, ts // 4)
-        n = fbm(u, v, 4, 4, seed, 1)
+        n = pfbm(u, v, 4, 4, seed, 1)
         seam = (gx == 0 or gy == 0)
         tone = 0.30 + 0.34 * n + 0.16 * (1.0 - gy / float(max(3, ts // 4)))
         if seam:
@@ -260,7 +299,7 @@ def recipe_tone(recipe, x, y, ts, seed):
     if recipe == "roof_metal":
         period = max(2, ts // 4)
         gx = x % period
-        n = fbm(u, v, 4, 4, seed, 1)
+        n = pfbm(u, v, 4, 4, seed, 1)
         speck = hash2(x, y, seed + 11)
         tone = 0.36 + 0.24 * n + 0.16 * (speck - 0.5)
         if gx == 1:
@@ -276,7 +315,7 @@ def recipe_tone(recipe, x, y, ts, seed):
         row = y // max(2, ts // 4)
         gx = (x + (row % 2) * max(1, ts // 8)) % max(2, ts // 4)
         gy = y % max(2, ts // 4)
-        n = fbm(u, v, 4, 4, seed, 1)
+        n = pfbm(u, v, 4, 4, seed, 1)
         seam = (gx == 0 or gy == 0)
         tone = 0.28 + 0.32 * n + 0.18 * (1.0 - gy / float(max(3, ts // 4)))
         if seam:
@@ -287,7 +326,7 @@ def recipe_tone(recipe, x, y, ts, seed):
             tone -= 0.18
         return tone
     if recipe == "wall_windows":
-        n = fbm(u, v, 4, 4, seed, 2)
+        n = pfbm(u, v, 4, 4, seed, 2)
         tone = 0.42 + 0.30 * n
         win_x = (4 <= x < 12) or (20 <= x < 28) if ts >= 16 else (2 <= x < 5 or 7 <= x < 10)
         win_y = ((4 <= y < 11) or (19 <= y < 26)) if ts >= 16 else ((2 <= y < 5) or (7 <= y < 10))
@@ -308,7 +347,7 @@ def recipe_tone(recipe, x, y, ts, seed):
             tone -= 0.16
         return tone
     if recipe == "wall_south_slats":
-        n = fbm(u, v, 4, 4, seed, 1)
+        n = pfbm(u, v, 4, 4, seed, 1)
         slat = x % 3
         tone = 0.18 + 0.28 * n
         if slat == 1:
@@ -323,8 +362,31 @@ def recipe_tone(recipe, x, y, ts, seed):
     raise ValueError("unknown tile recipe %r" % recipe)
 
 
+MATERIAL_TARGETS = {
+    "water": (0.48, 0.17),
+    "sand": (0.50, 0.14),
+    "grass": (0.48, 0.13),
+    "jungle_floor": (0.45, 0.13),
+    "asphalt": (0.46, 0.045),
+    "sidewalk": (0.52, 0.15),
+    "concrete": (0.50, 0.14),
+    "roof_a": (0.42, 0.16),
+    "roof_b": (0.45, 0.16),
+    "roof_c": (0.42, 0.16),
+    "wall_face": (0.48, 0.20),
+    "wall_south": (0.35, 0.12),
+}
+
+
 class MaterialRenderer:
-    """Common seamless base + variant texture for one material."""
+    """Seamless common base + equalised variant texture for one material.
+
+    Every variant is scaled to the same target tone mean and contrast, then
+    blended towards one shared edge profile over a smooth border band.  Any
+    two variants of the same material therefore meet with identical edge
+    pixels on all four sides, while large-scale variation is left to the
+    coordinate tone map applied at map-build time.
+    """
 
     def __init__(self, ts, name, cfg, seed):
         self.ts = ts
@@ -333,63 +395,154 @@ class MaterialRenderer:
         self.recipe = cfg["recipe"]
         self.ramp = [parse_hex(c) for c in cfg["ramp"]]
         self.seed = seed
-        self.common = self._render_field(seed)
-        self.edge_rgb = self._make_edges()
+        self.variant_count = cfg.get("variants", 1)
+        self.target_mean, self.target_std = MATERIAL_TARGETS.get(
+            name, (0.50, 0.14))
+        self.edge_band = max(2, ts // 8)
+        self.blend_band = max(2, ts // 2)
+        self.common = self._build()
 
-    def _pixel(self, x, y, seed):
-        return ramp_pick(self.ramp, recipe_tone(self.recipe, x, y, self.ts, seed))
-
-    def _render_field(self, seed):
+    def _raw_field(self, seed, variant):
         ts = self.ts
-        buf = bytearray(ts * ts * 3)
+        out = [0.0] * (ts * ts)
         for y in range(ts):
+            row = y * ts
             for x in range(ts):
-                r, g, b = self._pixel(x, y, seed)
-                i = (y * ts + x) * 3
-                buf[i] = r
-                buf[i + 1] = g
-                buf[i + 2] = b
-        return bytes(buf)
+                out[row + x] = recipe_tone(
+                    self.recipe, x, y, ts, seed, variant,
+                    self.variant_count, denom=ts - 1 if ts > 1 else 1)
+        return out
 
-    def _make_edges(self):
+    def _normalize(self, field):
+        n = len(field)
+        mean = sum(field) / float(n)
+        var = sum((v - mean) * (v - mean) for v in field) / float(n)
+        std = math.sqrt(var)
+        scale = self.target_std / max(std, 1e-6)
+        tm = self.target_mean
+        return [tm + (v - mean) * scale for v in field]
+
+    def _build(self):
         ts = self.ts
-        return [self._pixel(along, 0, self.seed) for along in range(ts)]
+        n = ts * ts
+        ct = self._normalize(self._raw_field(self.seed, 0))
+        natural = self.recipe in ("water", "sand", "grass", "jungle_floor",
+                                  "asphalt")
+        if natural:
+            # Periodic coordinates and wrapped pixel hashes already make
+            # opposite edges equal; keep the texture interior untouched.
+            v_profile = [ct[y * ts] for y in range(ts)]
+            h_profile = [ct[x] for x in range(ts)]
+            c0 = ct[0]
+            v_profile[0] = v_profile[-1] = c0
+            h_profile[0] = h_profile[-1] = c0
+        else:
+            # Structured recipes (curbs, slabs, roofs, walls): share a
+            # blended one-dimensional edge profile so variants meet exactly.
+            c0 = 0.25 * (ct[0] + ct[ts - 1] +
+                         ct[(ts - 1) * ts] + ct[ts * ts - 1])
+            v_profile = [0.5 * (ct[y * ts] + ct[y * ts + ts - 1])
+                         for y in range(ts)]
+            h_profile = [0.5 * (ct[x] + ct[(ts - 1) * ts + x])
+                         for x in range(ts)]
+            v_profile[0] = v_profile[-1] = c0
+            h_profile[0] = h_profile[-1] = c0
+            for y in range(ts):
+                ct[y * ts] = v_profile[y]
+                ct[y * ts + ts - 1] = v_profile[y]
+            for x in range(ts):
+                ct[x] = h_profile[x]
+                ct[(ts - 1) * ts + x] = h_profile[x]
+        self.common_tone = ct
+        self.edge_v_tone = v_profile
+        self.edge_h_tone = h_profile
+        self.edge_v_rgb = [ramp_pick(self.ramp, t) for t in v_profile]
+        self.edge_h_rgb = [ramp_pick(self.ramp, t) for t in h_profile]
+        common = bytearray(ts * ts * 3)
+        for i, t in enumerate(ct):
+            r, g, b = ramp_pick(self.ramp, t)
+            j = i * 3
+            common[j] = r
+            common[j + 1] = g
+            common[j + 2] = b
+        return bytes(common)
 
     def variant(self, variant):
         ts = self.ts
-        vseed = self.seed + 1000 + variant * 137
-        out = bytearray(ts * ts * 4)
-        common = self.common
+        n = ts * ts
+        raw = self._normalize(
+            self._raw_field(self.seed + 1000 + variant * 137, variant))
+        common = self.common_tone
+        band = self.blend_band
+        comp = [0.0] * n
+        border = []
+        interior = []
         for y in range(ts):
-            d_y = min(y, ts - 1 - y)
             for x in range(ts):
-                d = min(x, ts - 1 - x, d_y)
-                i3 = (y * ts + x) * 3
-                i4 = (y * ts + x) * 4
+                i = y * ts + x
+                d = min(x, ts - 1 - x, y, ts - 1 - y)
                 if d == 0:
-                    r, g, b = common[i3], common[i3 + 1], common[i3 + 2]
+                    comp[i] = common[i]
+                    border.append(i)
                 else:
-                    vr, vg, vb = self._pixel(x, y, vseed)
-                    w = clamp(d / 2.0)
-                    r = int(common[i3] + (vr - common[i3]) * w + 0.5)
-                    g = int(common[i3 + 1] + (vg - common[i3 + 1]) * w + 0.5)
-                    b = int(common[i3 + 2] + (vb - common[i3 + 2]) * w + 0.5)
-                out[i4] = r
-                out[i4 + 1] = g
-                out[i4 + 2] = b
-                out[i4 + 3] = 255
-        # Exact shared edge profile across all variants and sides: left/right
-        # depend on y, top/bottom depend on x.
+                    w = 1.0 - smoothstep(d / float(band))
+                    comp[i] = common[i] * w + raw[i] * (1.0 - w)
+                    interior.append(i)
+        tm = self.target_mean
+        target_q = n * self.target_std * self.target_std
+        for _ in range(4):
+            mean = sum(comp) / float(n)
+            delta = (tm - mean) * n / float(len(interior))
+            for i in interior:
+                comp[i] += delta
+            qb = sum((comp[i] - tm) ** 2 for i in border)
+            qi = sum((comp[i] - tm) ** 2 for i in interior)
+            if qi > 1e-9 and target_q > qb:
+                factor = math.sqrt((target_q - qb) / qi)
+                for i in interior:
+                    comp[i] = tm + (comp[i] - tm) * factor
+        # Fine-tune interior tone offset so the quantised ramp mean
+        # luminance matches the shared target too (matters for recipes with
+        # strong seams/windows that quantise unevenly).
+        target_lum = luminance(ramp_pick(self.ramp, tm))
+        common_rgb = self.common
+        border_lum = 0.0
         for y in range(ts):
-            er, eg, eb = self.edge_rgb[y]
-            for x in (0, ts - 1):
-                i = (y * ts + x) * 4
-                out[i:i + 4] = bytes((er, eg, eb, 255))
-        for x in range(ts):
-            er, eg, eb = self.edge_rgb[x]
-            for y in (0, ts - 1):
-                i = (y * ts + x) * 4
-                out[i:i + 4] = bytes((er, eg, eb, 255))
+            for x in range(ts):
+                if x in (0, ts - 1) or y in (0, ts - 1):
+                    i3 = (y * ts + x) * 3
+                    border_lum += luminance(
+                        (common_rgb[i3], common_rgb[i3 + 1],
+                         common_rgb[i3 + 2]))
+        span = max(24.0, max(luminance(c) for c in self.ramp) -
+                   min(luminance(c) for c in self.ramp))
+        for _ in range(8):
+            total = border_lum
+            for i in interior:
+                total += luminance(ramp_pick(self.ramp, comp[i]))
+            err = target_lum - total / float(n)
+            if abs(err) < 0.05:
+                break
+            step = err / span
+            for i in interior:
+                comp[i] += step
+        out = bytearray(ts * ts * 4)
+        common_rgb = self.common
+        for y in range(ts):
+            for x in range(ts):
+                i = y * ts + x
+                i4 = i * 4
+                if x == 0 or y == 0 or x == ts - 1 or y == ts - 1:
+                    i3 = i * 3
+                    out[i4] = common_rgb[i3]
+                    out[i4 + 1] = common_rgb[i3 + 1]
+                    out[i4 + 2] = common_rgb[i3 + 2]
+                else:
+                    r, g, b = ramp_pick(self.ramp, comp[i])
+                    out[i4] = r
+                    out[i4 + 1] = g
+                    out[i4 + 2] = b
+                out[i4 + 3] = 255
         return bytes(out)
 
 
@@ -438,8 +591,8 @@ def _corner_bits(mask):
 def _edge_high(a, b, along, ts, seed):
     t = (along + 0.5) / ts
     base = a * (1.0 - t) + b * t
-    n = fbm((along + 0.5) / (ts * 1.0), 0.37, 3, 1, seed, 2) - 0.5
-    return (base + n * 0.36) > 0.5
+    n = fbm((along + 0.5) / (ts * 1.0), 0.37, 4, 1, seed, 4) - 0.5
+    return (base + n * 0.44) > 0.5
 
 
 def render_wang_tile(ts, low_mat, high_mat, mask, pair_seed, pair_index):
@@ -448,8 +601,11 @@ def render_wang_tile(ts, low_mat, high_mat, mask, pair_seed, pair_index):
     low = low_mat.common
     high = high_mat.common
     edge_seed = pair_seed + 53
-    tseed = pair_seed + 900 + mask * 19
+    tseed = pair_seed + 900
     warp_seed = pair_seed + 7
+    shore = low_mat.name == "water" and high_mat.name == "sand"
+    wet_rgb = high_mat.ramp[1]
+    foam_rgb = mix_rgb(low_mat.ramp[4], high_mat.ramp[4], 0.55)
     out = bytearray(ts * ts * 4)
     for y in range(ts):
         v = (y + 0.5) / ts
@@ -474,29 +630,49 @@ def render_wang_tile(ts, low_mat, high_mat, mask, pair_seed, pair_index):
                     is_high = _edge_high(tl, bl, y, ts, edge_seed)
                 else:
                     is_high = _edge_high(tr, br, y, ts, edge_seed)
-                if is_high:
-                    er, eg, eb = high_mat.edge_rgb[y if x in (0, ts - 1) else x]
+                mat = high_mat if is_high else low_mat
+                if x in (0, ts - 1):
+                    er, eg, eb = mat.edge_v_rgb[y]
                 else:
-                    er, eg, eb = low_mat.edge_rgb[y if x in (0, ts - 1) else x]
+                    er, eg, eb = mat.edge_h_rgb[x]
                 out[i4] = er
                 out[i4 + 1] = eg
                 out[i4 + 2] = eb
                 out[i4 + 3] = 255
                 continue
-            # warped bilinear corner field + low-frequency boundary noise
-            wx = fbm(u, v, 2, 2, warp_seed, 2) - 0.5
-            wy = fbm(u, v, 2, 2, warp_seed + 17, 2) - 0.5
-            uu = clamp(u + 0.20 * wx)
-            vv = clamp(v + 0.20 * wy)
+            # Stronger multi-octave warp on the corner field.
+            wx = fbm(u, v, 2, 2, warp_seed, 4) - 0.5
+            wy = fbm(u, v, 2, 2, warp_seed + 17, 4) - 0.5
+            uu = clamp(u + 0.34 * wx)
+            vv = clamp(v + 0.34 * wy)
             field = (tl * (1 - uu) * (1 - vv) + tr * uu * (1 - vv) +
                      br * uu * vv + bl * (1 - uu) * vv)
-            field += 0.18 * (fbm(u, v, 3, 3, warp_seed + 31, 2) - 0.5)
+            field += 0.24 * (fbm(u, v, 3, 3, warp_seed + 31, 3) - 0.5)
             is_high = field > 0.5
             base = high if is_high else low
-            delta = int((hash2(x, y, tseed) - 0.5) * 14)
-            out[i4] = max(0, min(255, base[i3] + delta))
-            out[i4 + 1] = max(0, min(255, base[i3 + 1] + delta))
-            out[i4 + 2] = max(0, min(255, base[i3 + 2] + delta))
+            r, g, b = base[i3], base[i3 + 1], base[i3 + 2]
+            if shore:
+                gn = fbm(u, v, 8, 8, warp_seed + 61, 2)
+                if field > 0.5:
+                    # Dark wet-sand fringe on the land side of the shore.
+                    lim = 0.585 + 0.045 * (gn - 0.5)
+                    if field < lim:
+                        k = clamp(1.0 - (field - 0.5) / max(0.02, lim - 0.5))
+                        r, g, b = mix_rgb((r, g, b), wet_rgb, k * 0.72)
+                else:
+                    # Broken light foam line on the water side.
+                    lim = 0.452 + 0.055 * (gn - 0.5)
+                    if field > lim:
+                        k = clamp((field - lim) / max(0.015, 0.5 - lim))
+                        if gn > 0.34:
+                            r, g, b = mix_rgb((r, g, b), foam_rgb,
+                                             min(1.0, k * 0.85 + 0.15))
+            d_edge = min(x, ts - 1 - x, y, ts - 1 - y)
+            amp = 14 if d_edge >= 2 else 3
+            delta = int((hash2(x, y, tseed) - 0.5) * amp)
+            out[i4] = max(0, min(255, r + delta))
+            out[i4 + 1] = max(0, min(255, g + delta))
+            out[i4 + 2] = max(0, min(255, b + delta))
             out[i4 + 3] = 255
     return bytes(out)
 
@@ -836,11 +1012,62 @@ def _fill_checker(buf, width, height, cell=8):
             buf[i + 3] = 255
 
 
-def _composite_rect(buf, width, ox, oy, src, sw, sh, composite_alpha=False):
+def _composite_rect(buf, width, ox, oy, src, sw, sh, composite_alpha=False,
+                    tone=None, tone_strength=0.14, tone_quad=None):
+    if tone_quad is not None:
+        t00, t10, t01, t11 = tone_quad
+        for y in range(sh):
+            fy = (y + 0.5) / sh
+            t0 = t00 + (t01 - t00) * fy
+            t1 = t10 + (t11 - t10) * fy
+            for x in range(sw):
+                fx = (x + 0.5) / sw
+                tv = t0 + (t1 - t0) * fx
+                factor = 1.0 + (tv - 0.5) * 2.0 * tone_strength
+                si = (y * sw + x) * 4
+                r, g, b, a = src[si:si + 4]
+                r = max(0, min(255, int(r * factor + 0.5)))
+                g = max(0, min(255, int(g * factor + 0.5)))
+                b = max(0, min(255, int(b * factor + 0.5)))
+                di = ((oy + y) * width + (ox + x)) * 4
+                if a == 255 or not composite_alpha:
+                    buf[di] = r
+                    buf[di + 1] = g
+                    buf[di + 2] = b
+                    buf[di + 3] = 255
+                elif a:
+                    br, bg, bb = buf[di], buf[di + 1], buf[di + 2]
+                    buf[di] = (r * a + br * (255 - a) + 127) // 255
+                    buf[di + 1] = (g * a + bg * (255 - a) + 127) // 255
+                    buf[di + 2] = (b * a + bb * (255 - a) + 127) // 255
+                    buf[di + 3] = 255
+        return
+    factor = 1.0 if tone is None else 1.0 + (tone - 0.5) * 2.0 * tone_strength
+    if factor == 1.0:
+        for y in range(sh):
+            for x in range(sw):
+                si = (y * sw + x) * 4
+                r, g, b, a = src[si:si + 4]
+                di = ((oy + y) * width + (ox + x)) * 4
+                if a == 255 or not composite_alpha:
+                    buf[di] = r
+                    buf[di + 1] = g
+                    buf[di + 2] = b
+                    buf[di + 3] = 255
+                elif a:
+                    br, bg, bb = buf[di], buf[di + 1], buf[di + 2]
+                    buf[di] = (r * a + br * (255 - a) + 127) // 255
+                    buf[di + 1] = (g * a + bg * (255 - a) + 127) // 255
+                    buf[di + 2] = (b * a + bb * (255 - a) + 127) // 255
+                    buf[di + 3] = 255
+        return
     for y in range(sh):
         for x in range(sw):
             si = (y * sw + x) * 4
             r, g, b, a = src[si:si + 4]
+            r = max(0, min(255, int(r * factor + 0.5)))
+            g = max(0, min(255, int(g * factor + 0.5)))
+            b = max(0, min(255, int(b * factor + 0.5)))
             di = ((oy + y) * width + (ox + x)) * 4
             if a == 255 or not composite_alpha:
                 buf[di] = r
@@ -954,6 +1181,11 @@ def terrain_rank(fx, fy):
     return 3
 
 
+def _tone_quad(tone_fn, gx, gy):
+    return (tone_fn(gx, gy), tone_fn(gx + 1, gy),
+            tone_fn(gx, gy + 1), tone_fn(gx + 1, gy + 1))
+
+
 PLACEMENT_W = 20
 PLACEMENT_H = 12
 
@@ -1043,10 +1275,27 @@ def paint_placement(ts, result):
     width = PLACEMENT_W * ts
     height = PLACEMENT_H * ts
     buf = bytearray(width * height * 4)
+    meta_by_name = {e["name"]: e["meta"] for e in result["entries"]}
     for gy in range(PLACEMENT_H):
         for gx in range(PLACEMENT_W):
-            tile = data[grid_names[gy][gx]]
-            _composite_rect(buf, width, gx * ts, gy * ts, tile, ts, ts)
+            tname = grid_names[gy][gx]
+            tile = data[tname]
+            meta = meta_by_name[tname]
+            kind = meta.get("kind")
+            if kind == "material":
+                m = meta["material"]
+                quad = _tone_quad(lambda x, y, m=m: tone_map(m, x, y),
+                                  gx, gy)
+            elif kind == "wang":
+                lm, hm = meta["wang_low"], meta["wang_high"]
+                quad = _tone_quad(
+                    lambda x, y, lm=lm, hm=hm:
+                    0.5 * (tone_map(lm, x, y) + tone_map(hm, x, y)),
+                    gx, gy)
+            else:
+                quad = None
+            _composite_rect(buf, width, gx * ts, gy * ts, tile, ts, ts,
+                            tone_quad=quad)
     # Saturated accents only on roofs and road markings: dashed centre lines.
     mark = (214, 178, 58, 255)
     cx = 11 * ts
@@ -1058,6 +1307,27 @@ def paint_placement(ts, result):
             for dx in (-max(1, ts // 16), 0, max(1, ts // 16)):
                 for x in range(cx + dx, min(width, cx + dx + max(1, ts // 16))):
                     _put_px(buf, width, x, y, mark)
+    return width, height, bytes(buf)
+
+
+def paint_material_field(ts, result, material, field_w=20, field_h=12,
+                         use_tone=True):
+    """Paint a flat field of one material with the coordinate tone map."""
+    ctx = result["context"]
+    data = _entry_data(result)
+    names = ctx["material_entries"][material]
+    count = len(names)
+    width = field_w * ts
+    height = field_h * ts
+    buf = bytearray(width * height * 4)
+    for gy in range(field_h):
+        for gx in range(field_w):
+            v = pick_variant(material, gx, gy, count=count)
+            tile = data[names[v]]
+            quad = (_tone_quad(lambda x, y: tone_map(material, x, y),
+                               gx, gy) if use_tone else None)
+            _composite_rect(buf, width, gx * ts, gy * ts, tile, ts, ts,
+                            tone_quad=quad)
     return width, height, bytes(buf)
 
 

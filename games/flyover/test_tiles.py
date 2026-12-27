@@ -78,9 +78,19 @@ def fixture_maps():
 def fixture_outputs(out_dir, override_dir, registry=None,
                     include_jungle=False):
     with fixture_maps():
-        outputs, new_registry, entries = gt.generate_outputs(
-            out_dir, out_dir / "tile_registry.json", override_dir, 32,
-            registry or {}, include_jungle=include_jungle)
+        if include_jungle:
+            old_gen = jt.generate_jungle
+            jt.generate_jungle = lambda ts, spec_path=None: cached_jungle(ts)
+            try:
+                outputs, new_registry, entries = gt.generate_outputs(
+                    out_dir, out_dir / "tile_registry.json", override_dir, 32,
+                    registry or {}, include_jungle=True)
+            finally:
+                jt.generate_jungle = old_gen
+        else:
+            outputs, new_registry, entries = gt.generate_outputs(
+                out_dir, out_dir / "tile_registry.json", override_dir, 32,
+                registry or {}, include_jungle=False)
     return outputs, new_registry, entries
 
 
@@ -88,6 +98,35 @@ def write_outputs(outputs):
     for path, data in outputs.items():
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+
+
+_JUNGLE_CACHE = {}
+_JUNGLE_GEN = jt.generate_jungle
+
+
+def _clone_jungle(result):
+    return {
+        "entries": [{"name": e["name"], "meta": dict(e["meta"]),
+                     "data": e["data"]} for e in result["entries"]],
+        "sets": result["sets"],
+        "wang_sets": result["wang_sets"],
+        "context": result["context"],
+    }
+
+
+def cached_jungle(ts=32):
+    key = int(ts)
+    if key not in _JUNGLE_CACHE:
+        _JUNGLE_CACHE[key] = _JUNGLE_GEN(key)
+    return _clone_jungle(_JUNGLE_CACHE[key])
+
+
+def _luminance_stats(data):
+    vals = [0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]
+            for i in range(0, len(data), 4)]
+    mean = sum(vals) / float(len(vals))
+    var = sum((v - mean) * (v - mean) for v in vals) / float(len(vals))
+    return mean, var ** 0.5
 
 
 class TilesT1aTests(unittest.TestCase):
@@ -206,7 +245,7 @@ class TilesT1bTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.spec = jt.load_spec()
-        cls.result = jt.generate_jungle(32)
+        cls.result = cached_jungle(32)
         cls.by_name = {e["name"]: e for e in cls.result["entries"]}
         cls.registry = json.loads((HERE / "tile_registry.json").read_text())
 
@@ -441,6 +480,127 @@ class TilesT1bTests(unittest.TestCase):
                 fixture_outputs(out, bad, registry=base_reg,
                                 include_jungle=True)
             self.assertIn("expected 128x128", str(cm.exception))
+
+
+class TilesT1cTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.spec = jt.load_spec()
+        cls.result = cached_jungle(32)
+        cls.data = {e["name"]: e["data"] for e in cls.result["entries"]}
+
+    def test_variant_mean_and_contrast_equalised(self):
+        for mat, cfg in self.spec["materials"].items():
+            means = []
+            stds = []
+            for v in range(cfg["variants"]):
+                mean, std = _luminance_stats(
+                    self.data["jungle_%s_v%d" % (mat, v)])
+                means.append(mean)
+                stds.append(std)
+            self.assertLessEqual(max(means) - min(means), 2.0,
+                                 "%s mean luminance spread" % mat)
+            self.assertLessEqual(max(stds) - min(stds), 2.5,
+                                 "%s contrast spread" % mat)
+        # Asphalt is deliberately a calm, low-contrast fine grain.
+        for v in range(self.spec["materials"]["asphalt"]["variants"]):
+            _, std = _luminance_stats(
+                self.data["jungle_asphalt_v%d" % v])
+            self.assertLessEqual(std, 2.0)
+
+    def test_variant_edge_compatibility_all_sides(self):
+        ts = 32
+        for mat, cfg in self.spec["materials"].items():
+            tiles = [self.data["jungle_%s_v%d" % (mat, v)]
+                     for v in range(cfg["variants"])]
+            total = 0
+            count = 0
+            for a in range(len(tiles)):
+                for b in range(len(tiles)):
+                    if a == b:
+                        continue
+                    ta, tb = tiles[a], tiles[b]
+                    # all four side pairings (right/left, left/right,
+                    # bottom/top, top/bottom)
+                    for y in range(ts):
+                        ia_r = (y * ts + ts - 1) * 4
+                        ib_l = (y * ts) * 4
+                        ia_l = (y * ts) * 4
+                        ib_r = (y * ts + ts - 1) * 4
+                        for side_a, side_b in ((ia_r, ib_l), (ia_l, ib_r)):
+                            for c in range(3):
+                                total += abs(ta[side_a + c] -
+                                             tb[side_b + c])
+                                count += 1
+                    for x in range(ts):
+                        ia_b = ((ts - 1) * ts + x) * 4
+                        ib_t = x * 4
+                        ia_t = x * 4
+                        ib_b = ((ts - 1) * ts + x) * 4
+                        for side_a, side_b in ((ia_b, ib_t), (ia_t, ib_b)):
+                            for c in range(3):
+                                total += abs(ta[side_a + c] -
+                                             tb[side_b + c])
+                                count += 1
+            mean_diff = total / float(count)
+            self.assertLessEqual(mean_diff, 1.0,
+                                 "%s edge mean diff %.3f" % (mat, mean_diff))
+
+    def test_painted_field_has_no_tile_grid(self):
+        ts = 32
+        field_w, field_h = 20, 12
+        for mat in ("water", "sand", "grass", "jungle_floor", "asphalt"):
+            w, h, rgba = jt.paint_material_field(
+                ts, self.result, mat, field_w, field_h)
+            self.assertEqual((w, h), (field_w * ts, field_h * ts))
+            means = [[0.0] * field_w for _ in range(field_h)]
+            for gy in range(field_h):
+                for gx in range(field_w):
+                    s = 0.0
+                    for y in range(ts):
+                        base = ((gy * ts + y) * w + gx * ts) * 4
+                        for x in range(ts):
+                            i = base + x * 4
+                            s += (0.299 * rgba[i] + 0.587 * rgba[i + 1] +
+                                  0.114 * rgba[i + 2])
+                    means[gy][gx] = s / float(ts * ts)
+
+            def lag_energy(d):
+                total = 0.0
+                n = 0
+                for y in range(field_h):
+                    for x in range(field_w - d):
+                        e = means[y][x + d] - means[y][x]
+                        total += e * e
+                        n += 1
+                for y in range(field_h - d):
+                    for x in range(field_w):
+                        e = means[y + d][x] - means[y][x]
+                        total += e * e
+                        n += 1
+                return total / float(n)
+
+            e_tile = lag_energy(1)  # 32 px lag
+            e_other = sum(lag_energy(d) for d in range(2, 6)) / 4.0
+            ratio = e_tile / max(e_other, 1e-9)
+            self.assertLessEqual(ratio, 0.5,
+                                 "%s 32px-lag grid ratio %.3f" % (mat, ratio))
+
+    def test_existing_biomes_artifacts_unchanged(self):
+        expected = {
+            "bg_tiles_assets.h":
+                "737818f404570c31d691fb220c26285061050c5d5aa25812f94a052e29344836",
+            "contact_sheet_sky.png":
+                "6f273d4941f7b0f110eadaab9f6cb72b6d54491f70225998a1a8136968099654",
+            "contact_sheet_farm.png":
+                "c431fe918d8d2c3599dac10602685421c75b71239b39583df0be93c6ccd2f40b",
+            "contact_sheet_forest.png":
+                "c9c58245e5e2627a5f2c746966f91fa1f0df31c218da840765b2563520c1dff5",
+            "contact_sheet_strat.png":
+                "4a7df96b6a8be29f8703321679aba03c8606ac8716e13775a3bf2eef78367239",
+        }
+        for name, digest in expected.items():
+            self.assertEqual(_sha((HERE / name).read_bytes()), digest, name)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
