@@ -1,0 +1,83 @@
+version: 1
+paths:
+  - id: none
+    kind: velocity
+    segments:
+      - dur: 0
+        vx: 0
+        vy: 0
+  - id: sweep_r
+    kind: velocity
+    segments:
+      - dur: 60
+        vx: 2
+        vy: 1
+      - dur: 999
+        vx: 0
+        vy: 2
+  - id: sweep_l
+    kind: velocity
+    segments:
+      - dur: 60
+        vx: -2
+        vy: 1
+      - dur: 999
+        vx: 0
+        vy: 2
+  - id: cross_r
+    kind: velocity
+    segments:
+      - dur: 90
+        vx: 4
+        vy: 0
+      - dur: 999
+        vx: 4
+        vy: 2
+  - id: cross_l
+    kind: velocity
+    segments:
+      - dur: 90
+        vx: -4
+        vy: 0
+      - dur: 999
+        vx: -4
+        vy: 2
+  - id: loop
+    kind: velocity
+    segments:
+      - dur: 45
+        vx: 2
+        vy: 2
+      - dur: 45
+        vx: -2
+        vy: -2
+      - dur: 999
+        vx: 0
+        vy: 2
+  - id: ambush
+    kind: velocity
+    segments:
+      - dur: 55
+        vx: 0
+        vy: -3
+      - dur: 35
+        vx: 1
+        vy: 0
+      - dur: 999
+        vx: 0
+        vy: -3
+  - id: weave
+    kind: velocity
+    segments:
+      - dur: 36
+        vx: 2
+        vy: 1
+      - dur: 36
+        vx: -2
+        vy: 1
+      - dur: 36
+        vx: 2
+        vy: 1
+      - dur: 999
+        vx: -2
+        vy: 2

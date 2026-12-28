@@ -1,4 +1,4 @@
-# FLYOVER example stage (.lvl v1) — exercises all 5 layers and all 6 object types.
+# FLYOVER example stage (.lvl v1.1) — exercises [profile], all 5 layers, and all 6 object types.
 
 [header]
 stage = stage_example
@@ -10,6 +10,13 @@ tileset = jungle_v1
 sprites = stage1_v1
 scroll_default = 2
 lead_rows = 2
+ramp = wscale_step:4,wscale_cap:2,boss_base:20,boss_per_wave:4
+
+[profile]
+keyframe row=0 alt=400
+keyframe row=4 alt=320
+keyframe row=7 alt=180
+region row_start=4 row_end=7 biome=forest tileset=forest_v1
 
 [legend]
 .. = empty
@@ -70,11 +77,16 @@ GR GR GR GR GR GR GR GR GR GR WT WT WT WT WT WT WT WT WT WT GR GR GR GR GR GR GR
 .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. .. ..
 
 [objects]
-path name=sweep_r points=2,1;8,3;14,6
+path name=chain_1 kind=waypoint points=2,1;8,3;14,6
 prop col=4 row=0 sub_x=8 sub_y=-8 sprite=tree_00 layer=tall
 target col=6 row=2 kind=g_turret angle=180 hp=3 drop=power
-wave col=15 row=3 recipe=pincer enemy=weaver count=4 interval=12 path=sweep_r drop=shield diff_min=0 diff_max=3
+wave col=15 row=3 sub_x=8 recipe=pincer enemy=weaver count=4 interval=12 path=sweep_r drop=shield diff_min=0 diff_max=3 y_off=60 pairs=2
+wave col=10 row=4 recipe=wall enemy=diver count=6 interval=0 path=chain_1 drop=none diff_min=0 diff_max=3 gap_x=400 gap_w=120
 zone col1=10 row1=3 col2=19 row2=7 kind=water value=river_main
 event col=0 row=0 kind=banner value=stage_1_start
+event col=0 row=1 kind=beat value=1
+event col=10 row=2 kind=struct value=bridge
+event col=5 row=4 kind=flak value=120,760,30
+event col=15 row=5 kind=wait_clear value=all
 event col=15 row=6 kind=boss value=boss_std
 event col=0 row=7 kind=stage_end value=clear

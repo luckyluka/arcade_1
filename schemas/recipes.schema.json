@@ -11,15 +11,30 @@
       "minItems": 1,
       "items": {
         "type": "object",
-        "required": ["id", "layout", "default_count", "spacing_x", "spacing_y", "default_path"],
+        "required": ["id", "layout", "enemy", "default_count", "spacing_x", "spacing_y", "default_path", "params"],
         "additionalProperties": false,
         "properties": {
           "id": { "type": "string", "minLength": 1 },
           "layout": { "type": "string", "minLength": 1 },
+          "enemy": { "type": "string", "minLength": 1 },
           "default_count": { "type": "integer", "minimum": 1, "maximum": 16 },
           "spacing_x": { "type": "integer", "minimum": 0 },
           "spacing_y": { "type": "integer", "minimum": 0 },
-          "default_path": { "type": "string", "minLength": 1 }
+          "default_path": { "type": "string", "minLength": 1 },
+          "params": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["name", "type", "min", "max"],
+              "additionalProperties": false,
+              "properties": {
+                "name": { "type": "string", "minLength": 1 },
+                "type": { "type": "string", "enum": ["int"] },
+                "min": { "type": "integer" },
+                "max": { "type": "integer" }
+              }
+            }
+          }
         }
       }
     }

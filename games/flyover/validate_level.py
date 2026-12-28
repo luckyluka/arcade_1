@@ -20,8 +20,16 @@ VALID_BIOMES = {"sky", "farmland", "forest", "stratosphere", "jungle"}
 VALID_LAYERS = {"gen_ground", "edit_ground", "decor", "tall", "overlay"}
 VALID_DROPS = {"none", "power", "shield", "bomb", "medal", "1up"}
 VALID_PROP_LAYERS = {"ground", "tall", "overlay"}
-VALID_EVENTS = {"scroll", "music", "mid_boss", "boss", "checkpoint", "stage_end", "banner"}
+VALID_EVENTS = {
+    "scroll", "music", "mid_boss", "boss", "checkpoint", "stage_end", "banner",
+    "wait_clear", "beat", "flak", "struct",
+}
+VALID_STRUCTS = {"airstrip", "bridge", "radar_bank", "convoy"}
 VALID_ZONES = {"no_spawn", "water", "set_piece"}
+WAVE_BASE_KEYS = {
+    "col", "row", "sub_x", "recipe", "enemy", "count", "interval",
+    "path", "drop", "diff_min", "diff_max",
+}
 
 
 def _parse_scalar(val: str):
@@ -122,6 +130,8 @@ def validate_against_schema(data, schema: dict, path: str = "$") -> list[str]:
             return [f"{path}: expected array, got {type(data).__name__}"]
         if "minItems" in schema and len(data) < schema["minItems"]:
             errs.append(f"{path}: expected at least {schema['minItems']} items")
+        if "maxItems" in schema and len(data) > schema["maxItems"]:
+            errs.append(f"{path}: expected at most {schema['maxItems']} items")
         item_schema = schema.get("items")
         if item_schema:
             for i, it in enumerate(data):
@@ -149,7 +159,7 @@ def validate_against_schema(data, schema: dict, path: str = "$") -> list[str]:
 def load_libraries(data_dir: Path = DATA_DIR, schema_dir: Path = SCHEMA_DIR):
     libs = {}
     errs = []
-    for name in ("enemies", "recipes", "patterns", "bosses", "difficulty"):
+    for name in ("enemies", "recipes", "patterns", "paths", "bosses", "difficulty"):
         ypath = data_dir / f"{name}.yaml"
         spath = schema_dir / f"{name}.schema.json"
         if not ypath.exists():
@@ -160,9 +170,16 @@ def load_libraries(data_dir: Path = DATA_DIR, schema_dir: Path = SCHEMA_DIR):
             continue
         obj = parse_yaml_subset(ypath.read_text(encoding="utf-8"))
         schema = json.loads(spath.read_text(encoding="utf-8"))
-        s_errs = validate_against_schema(obj, schema, name)
-        errs.extend(s_errs)
+        errs.extend(validate_against_schema(obj, schema, name))
         libs[name] = obj
+
+    enemy_ids = {e["id"] for e in libs.get("enemies", {}).get("enemies", [])}
+    vel_path_ids = {p["id"] for p in libs.get("paths", {}).get("paths", [])}
+    for r in libs.get("recipes", {}).get("recipes", []):
+        if r.get("enemy") not in enemy_ids:
+            errs.append(f"recipes[{r.get('id')}]: unknown enemy {r.get('enemy')!r}")
+        if r.get("default_path") not in vel_path_ids:
+            errs.append(f"recipes[{r.get('id')}]: unknown default_path {r.get('default_path')!r}")
     return libs, errs
 
 
@@ -178,11 +195,23 @@ def parse_int(val: str, name: str, errs: list[str], lo=None, hi=None):
     return n
 
 
+def parse_kv_tokens(tokens: list[str], lineno: int, errs: list[str]) -> dict[str, str]:
+    props = {}
+    for tok in tokens:
+        if "=" not in tok:
+            errs.append(f"line {lineno}: malformed property {tok!r}")
+            continue
+        k, v = tok.split("=", 1)
+        props[k] = v
+    return props
+
+
 def validate_lvl_text(text: str, libs: dict) -> list[str]:
     errs = []
     section = None
     cur_layer = None
     header = {}
+    profile_entries = []
     legend = {}
     layers = {}
     objects = []
@@ -204,7 +233,7 @@ def validate_lvl_text(text: str, libs: dict) -> list[str]:
                 else:
                     layers[lname] = []
                     section, cur_layer = "layer", lname
-            elif tag in ("header", "legend", "objects"):
+            elif tag in ("header", "profile", "legend", "objects"):
                 section, cur_layer = tag, None
             else:
                 errs.append(f"line {lineno}: unknown section [{tag}]")
@@ -217,6 +246,9 @@ def validate_lvl_text(text: str, libs: dict) -> list[str]:
                 continue
             k, v = [p.strip() for p in line.split("=", 1)]
             header[k] = v
+        elif section == "profile":
+            parts = line.split()
+            profile_entries.append((lineno, parts[0], parse_kv_tokens(parts[1:], lineno, errs)))
         elif section == "legend":
             if "=" not in line:
                 errs.append(f"line {lineno}: expected CODE = tile in [legend]")
@@ -229,15 +261,7 @@ def validate_lvl_text(text: str, libs: dict) -> list[str]:
             layers[cur_layer].append((lineno, line.split()))
         elif section == "objects":
             parts = line.split()
-            otype = parts[0]
-            props = {}
-            for tok in parts[1:]:
-                if "=" not in tok:
-                    errs.append(f"line {lineno}: malformed property {tok!r}")
-                    continue
-                k, v = tok.split("=", 1)
-                props[k] = v
-            objects.append((lineno, otype, props))
+            objects.append((lineno, parts[0], parse_kv_tokens(parts[1:], lineno, errs)))
         elif section != "bad_layer":
             errs.append(f"line {lineno}: content outside section: {line!r}")
 
@@ -253,6 +277,48 @@ def validate_lvl_text(text: str, libs: dict) -> list[str]:
     parse_int(header.get("scroll_default", "0"), "[header].scroll_default", errs, 1, 4)
     if "lead_rows" in header:
         parse_int(header["lead_rows"], "[header].lead_rows", errs, 0)
+    if "ramp" in header:
+        ramp_kv = {}
+        for part in header["ramp"].split(","):
+            if ":" not in part:
+                errs.append(f"[header].ramp: malformed entry {part!r}")
+                continue
+            rk, rv = part.split(":", 1)
+            ramp_kv[rk.strip()] = rv.strip()
+        req_ramp = {"wscale_step", "wscale_cap", "boss_base", "boss_per_wave"}
+        if set(ramp_kv.keys()) != req_ramp:
+            errs.append(f"[header].ramp: expected keys {sorted(req_ramp)}, got {sorted(ramp_kv.keys())}")
+        else:
+            parse_int(ramp_kv["wscale_step"], "[header].ramp.wscale_step", errs, 1)
+            parse_int(ramp_kv["wscale_cap"], "[header].ramp.wscale_cap", errs, 0)
+            parse_int(ramp_kv["boss_base"], "[header].ramp.boss_base", errs, 1)
+            parse_int(ramp_kv["boss_per_wave"], "[header].ramp.boss_per_wave", errs, 0)
+
+    # Validate [profile]
+    kf_rows = []
+    for lineno, ptype, props in profile_entries:
+        ctx = f"line {lineno} ([profile] {ptype})"
+        if ptype == "keyframe":
+            r = parse_int(props.get("row", ""), f"{ctx}.row", errs, 0, rows - 1)
+            parse_int(props.get("alt", ""), f"{ctx}.alt", errs, 0, 1000)
+            if r is not None:
+                if kf_rows and r < kf_rows[-1]:
+                    errs.append(f"{ctx}: keyframe row {r} < previous {kf_rows[-1]}")
+                kf_rows.append(r)
+        elif ptype == "region":
+            rs = parse_int(props.get("row_start", ""), f"{ctx}.row_start", errs, 0, rows - 1)
+            re_ = parse_int(props.get("row_end", ""), f"{ctx}.row_end", errs, 0, rows - 1)
+            if rs is not None and re_ is not None and rs > re_:
+                errs.append(f"{ctx}: row_start {rs} > row_end {re_}")
+            b = props.get("biome", "")
+            if b not in VALID_BIOMES:
+                errs.append(f"{ctx}: invalid biome {b!r}")
+            if not props.get("tileset"):
+                errs.append(f"{ctx}: missing tileset")
+        else:
+            errs.append(f"{ctx}: unknown [profile] entry {ptype!r}")
+    if kf_rows and kf_rows[0] != 0:
+        errs.append(f"[profile]: first keyframe must be at row 0 (got {kf_rows[0]})")
 
     # Validate layers
     for lname, lrows in layers.items():
@@ -267,14 +333,15 @@ def validate_lvl_text(text: str, libs: dict) -> list[str]:
 
     # Library lookup sets
     enemy_ids = {e["id"] for e in libs.get("enemies", {}).get("enemies", [])}
-    recipe_ids = {r["id"] for r in libs.get("recipes", {}).get("recipes", [])}
+    recipe_map = {r["id"]: r for r in libs.get("recipes", {}).get("recipes", [])}
+    vel_path_ids = {p["id"] for p in libs.get("paths", {}).get("paths", [])}
     boss_ids = {b["id"] for b in libs.get("bosses", {}).get("bosses", [])}
-    path_names = set()
+    waypoint_names = set()
     for lineno, otype, props in objects:
-        if otype == "path" and "name" in props:
-            if props["name"] in path_names:
+        if otype == "path" and props.get("kind", "waypoint") == "waypoint" and "name" in props:
+            if props["name"] in waypoint_names:
                 errs.append(f"line {lineno}: duplicate path name {props['name']!r}")
-            path_names.add(props["name"])
+            waypoint_names.add(props["name"])
 
     # Validate objects
     for lineno, otype, props in objects:
@@ -307,16 +374,22 @@ def validate_lvl_text(text: str, libs: dict) -> list[str]:
         elif otype == "wave":
             parse_int(props.get("col", ""), f"{ctx}.col", errs, 0, cols - 1)
             parse_int(props.get("row", ""), f"{ctx}.row", errs, 0, rows - 1)
-            rec = props.get("recipe", "")
+            if "sub_x" in props:
+                parse_int(props["sub_x"], f"{ctx}.sub_x", errs, -16, 16)
+            rec_id = props.get("recipe", "")
             en = props.get("enemy", "")
-            if rec not in recipe_ids:
-                errs.append(f"{ctx}: unknown recipe {rec!r}")
+            if rec_id not in recipe_map:
+                errs.append(f"{ctx}: unknown recipe {rec_id!r}")
             if en not in enemy_ids:
                 errs.append(f"{ctx}: unknown enemy {en!r}")
             parse_int(props.get("count", ""), f"{ctx}.count", errs, 1, 16)
             parse_int(props.get("interval", "0"), f"{ctx}.interval", errs, 0)
             pname = props.get("path", "none")
-            if pname != "none" and pname not in path_names:
+            if pname.startswith("velocity:"):
+                vname = pname.split(":", 1)[1]
+                if vname not in vel_path_ids:
+                    errs.append(f"{ctx}: unknown velocity path {vname!r}")
+            elif pname not in vel_path_ids and pname not in waypoint_names:
                 errs.append(f"{ctx}: unknown path {pname!r}")
             drop = props.get("drop", "none")
             if drop not in VALID_DROPS:
@@ -325,19 +398,36 @@ def validate_lvl_text(text: str, libs: dict) -> list[str]:
             dmax = parse_int(props.get("diff_max", "3"), f"{ctx}.diff_max", errs, 0, 3)
             if dmin is not None and dmax is not None and dmin > dmax:
                 errs.append(f"{ctx}: diff_min {dmin} > diff_max {dmax}")
+            if rec_id in recipe_map:
+                allowed = {p["name"]: p for p in recipe_map[rec_id].get("params", [])}
+                for pk, pv in props.items():
+                    if pk in WAVE_BASE_KEYS:
+                        continue
+                    if pk not in allowed:
+                        errs.append(f"{ctx}: param {pk!r} not declared for recipe {rec_id!r}")
+                    else:
+                        ps = allowed[pk]
+                        parse_int(pv, f"{ctx}.{pk}", errs, ps["min"], ps["max"])
         elif otype == "path":
-            if not props.get("name"):
-                errs.append(f"{ctx}: missing name")
-            pts = [p for p in props.get("points", "").split(";") if p]
-            if len(pts) < 2:
-                errs.append(f"{ctx}: path needs at least 2 points")
-            for pt in pts:
-                if "," not in pt:
-                    errs.append(f"{ctx}: invalid point {pt!r}")
-                else:
-                    cx, cy = pt.split(",", 1)
-                    parse_int(cx, f"{ctx}.point.x", errs, 0, cols - 1)
-                    parse_int(cy, f"{ctx}.point.y", errs, 0, rows - 1)
+            pkind = props.get("kind", "waypoint")
+            if pkind == "velocity":
+                if props.get("name", "") not in vel_path_ids:
+                    errs.append(f"{ctx}: unknown velocity path {props.get('name')!r}")
+            elif pkind == "waypoint":
+                if not props.get("name"):
+                    errs.append(f"{ctx}: missing name")
+                pts = [p for p in props.get("points", "").split(";") if p]
+                if len(pts) < 2:
+                    errs.append(f"{ctx}: path needs at least 2 points")
+                for pt in pts:
+                    if "," not in pt:
+                        errs.append(f"{ctx}: invalid point {pt!r}")
+                    else:
+                        cx, cy = pt.split(",", 1)
+                        parse_int(cx, f"{ctx}.point.x", errs, 0, cols - 1)
+                        parse_int(cy, f"{ctx}.point.y", errs, 0, rows - 1)
+            else:
+                errs.append(f"{ctx}: invalid path kind {pkind!r}")
         elif otype == "event":
             parse_int(props.get("col", ""), f"{ctx}.col", errs, 0, cols - 1)
             parse_int(props.get("row", ""), f"{ctx}.row", errs, 0, rows - 1)
@@ -349,6 +439,24 @@ def validate_lvl_text(text: str, libs: dict) -> list[str]:
                 errs.append(f"{ctx}: unknown boss {val!r}")
             elif kind == "scroll":
                 parse_int(val, f"{ctx}.value", errs, 1, 4)
+            elif kind == "beat":
+                parse_int(val, f"{ctx}.value", errs, 1)
+            elif kind == "struct":
+                if val not in VALID_STRUCTS:
+                    errs.append(f"{ctx}: invalid struct kind {val!r}")
+            elif kind == "flak":
+                fparts = val.split(",")
+                if len(fparts) != 3:
+                    errs.append(f"{ctx}: flak value must be x0,x1,burst_delay, got {val!r}")
+                else:
+                    x0 = parse_int(fparts[0], f"{ctx}.x0", errs, 0, 960)
+                    x1 = parse_int(fparts[1], f"{ctx}.x1", errs, 0, 960)
+                    parse_int(fparts[2], f"{ctx}.burst_delay", errs, 1)
+                    if x0 is not None and x1 is not None and x0 >= x1:
+                        errs.append(f"{ctx}: flak x0 {x0} >= x1 {x1}")
+            elif kind == "wait_clear":
+                if val not in ("all", "enemies"):
+                    errs.append(f"{ctx}: wait_clear value must be 'all' or 'enemies', got {val!r}")
             elif not val:
                 errs.append(f"{ctx}: missing value")
         elif otype == "zone":
@@ -380,6 +488,15 @@ def run_self_test() -> int:
         print("SELF-TEST FAIL (example):", ex_errs, file=sys.stderr)
         return 1
 
+    # Flat [profile] must stay valid
+    flat_lvl = example.replace(
+        "keyframe row=0 alt=400\nkeyframe row=4 alt=320\nkeyframe row=7 alt=180",
+        "keyframe row=0 alt=500\nkeyframe row=7 alt=500",
+    )
+    if validate_lvl_text(flat_lvl, libs):
+        print("SELF-TEST FAIL: flat profile unexpectedly failed", file=sys.stderr)
+        return 1
+
     # Injected error cases: each must produce at least one validation error.
     cases = {
         "bad_cols": example.replace("cols = 30", "cols = 16"),
@@ -388,6 +505,19 @@ def run_self_test() -> int:
         "bad_wave_path": example.replace("path=sweep_r", "path=missing_path"),
         "bad_zone_bounds": example.replace("col1=10 row1=3 col2=19 row2=7", "col1=25 row1=3 col2=10 row2=7"),
         "bad_boss_event": example.replace("value=boss_std", "value=unknown_boss"),
+        # E0b new rule negative tests:
+        "bad_ramp": example.replace("boss_per_wave:4", "bad_key:1"),
+        "bad_profile_row0": example.replace("keyframe row=0 alt=400", "keyframe row=1 alt=400"),
+        "bad_profile_order": example.replace("keyframe row=4 alt=320", "keyframe row=2 alt=320").replace("keyframe row=7 alt=180", "keyframe row=1 alt=180"),
+        "bad_profile_alt": example.replace("keyframe row=0 alt=400", "keyframe row=0 alt=1200"),
+        "bad_region_bounds": example.replace("row_start=4 row_end=7", "row_start=6 row_end=2"),
+        "bad_struct_kind": example.replace("kind=struct value=bridge", "kind=struct value=space_station"),
+        "bad_flak_range": example.replace("kind=flak value=120,760,30", "kind=flak value=800,120,30"),
+        "bad_wait_clear": example.replace("kind=wait_clear value=all", "kind=wait_clear value=forever"),
+        "bad_wave_sub_x": example.replace("sub_x=8", "sub_x=99"),
+        "bad_wave_unknown_param": example.replace("pairs=2", "pairs=2 bogus_param=5"),
+        "bad_wave_param_range": example.replace("pairs=2", "pairs=99"),
+        "bad_velocity_path": example.replace("path=sweep_r", "path=velocity:warp_loop"),
     }
     for name, bad_txt in cases.items():
         errs = validate_lvl_text(bad_txt, libs)
@@ -395,14 +525,20 @@ def run_self_test() -> int:
             print(f"SELF-TEST FAIL: injected case {name!r} unexpectedly passed", file=sys.stderr)
             return 1
 
-    # Schema negative test
+    # Schema negative tests
     bad_enemy = {"version": 1, "enemies": [{"id": "x", "domain": "space"}]}
-    schema = json.loads((SCHEMA_DIR / "enemies.schema.json").read_text(encoding="utf-8"))
-    if not validate_against_schema(bad_enemy, schema, "enemies"):
-        print("SELF-TEST FAIL: bad YAML schema test unexpectedly passed", file=sys.stderr)
+    e_schema = json.loads((SCHEMA_DIR / "enemies.schema.json").read_text(encoding="utf-8"))
+    if not validate_against_schema(bad_enemy, e_schema, "enemies"):
+        print("SELF-TEST FAIL: bad enemies schema test unexpectedly passed", file=sys.stderr)
         return 1
 
-    print(f"validate_level self-test: PASS (example + {len(cases)} injected .lvl errors + schema check)")
+    bad_path = {"version": 1, "paths": [{"id": "p", "kind": "bezier", "segments": []}]}
+    p_schema = json.loads((SCHEMA_DIR / "paths.schema.json").read_text(encoding="utf-8"))
+    if not validate_against_schema(bad_path, p_schema, "paths"):
+        print("SELF-TEST FAIL: bad paths schema test unexpectedly passed", file=sys.stderr)
+        return 1
+
+    print(f"validate_level self-test: PASS (example + flat profile + {len(cases)} injected .lvl errors + 2 schema checks)")
     return 0
 
 

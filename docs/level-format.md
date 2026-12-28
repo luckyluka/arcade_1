@@ -1,6 +1,6 @@
-# FLYOVER Level Format (`.lvl` v1) & Data Libraries
+# FLYOVER Level Format (`.lvl` v1.1) & Data Libraries
 
-Canonical plain-text stage format and YAML library contract for the FLYOVER level editor (`docs/flyover-level-editor.md` §5, card E0).
+Canonical plain-text stage format and YAML library contract for the FLYOVER level editor (`docs/flyover-level-editor.md` §5, cards E0 + E0b).
 
 ---
 
@@ -9,9 +9,10 @@ Canonical plain-text stage format and YAML library contract for the FLYOVER leve
 A `.lvl` file is UTF-8 plain text. Blank lines and `#` comments (full-line or trailing after whitespace) are ignored. Sections begin with `[section_name]` on their own line:
 
 1. `[header]` (required, once)
-2. `[legend]` (required, once)
-3. `[layer <name>]` (one per layer: `gen_ground`, `edit_ground`, `decor`, `tall`, `overlay`)
-4. `[objects]` (required, once — may be empty)
+2. `[profile]` (optional, at most once; defaults to a flat profile at the header biome)
+3. `[legend]` (required, once)
+4. `[layer <name>]` (one per layer: `gen_ground`, `edit_ground`, `decor`, `tall`, `overlay`)
+5. `[objects]` (required, once — may be empty)
 
 ---
 
@@ -29,95 +30,131 @@ Key-value pairs (`key = value`):
 | `tileset` | `string` | yes | Tileset registry id/version (e.g. `jungle_v1`) |
 | `sprites` | `string` | yes | Sprite registry id/version (e.g. `stage1_v1`) |
 | `scroll_default` | `int` | yes | Default scroll speed in px/frame (`1..4`) |
-| `lead_rows` | `int` | no | Trigger lead offset in rows (default `2`, i.e. `64` px) |
+| `lead_rows` | `int` | no | Trigger lead offset in rows (default `2`, i.e. `64` ground px) |
+| `ramp` | `spec` | no | Per-stage wave/boss scaling: `wscale_step:<int>,wscale_cap:<int>,boss_base:<int>,boss_per_wave:<int>`. Current game defaults: `wscale_step:4,wscale_cap:2,boss_base:20,boss_per_wave:4` (`wscale() = min(wave / 4, 2)` at `flyover.c:500-504`; `FOE_BOSS` `hp = 20 + 4 * wave` at `flyover.c:1123`). |
 
 ---
 
-## 3. `[legend]`
+## 3. `[profile]` (Altitude, Scroll Speed, Biome & Row Regions)
 
-Maps 2-character tile codes to tile names from the tileset registry (`CODE = tile_name`):
-- `CODE` is exactly 2 non-whitespace ASCII characters (e.g. `..` for empty/transparent, `GR` for `grass_00`).
-- `..` is reserved for empty/no-tile in `edit_ground`, `decor`, `tall`, and `overlay`.
+Defines the stage's vertical altitude profile and optional per-row-range biome/tileset overrides. A stage with a flat profile (one keyframe, or two keyframes with equal `alt`) is valid.
 
----
+- `keyframe row=<int> alt=<int>`: sorted non-decreasing by `row` (`0 <= row < rows`, `alt` in `0..1000`); the first keyframe must be at `row=0` and the last keyframe holds.
+- `region row_start=<int> row_end=<int> biome=<enum> tileset=<str>`: optional biome and tileset override for `row_start..row_end` (`0 <= row_start <= row_end < rows`).
 
-## 4. `[layer <name>]`
+### Altitude-Derived Rules
 
-Allowed layer names: `gen_ground`, `edit_ground`, `decor`, `tall`, `overlay`.
-- Each layer contains exactly `rows` data lines.
-- Each data line contains exactly `cols` (`30`) space-separated 2-char codes defined in `[legend]`.
-- Runtime composition: `edit_ground` overrides `gen_ground` wherever its cell is not `..`.
-
-### Row = Trigger Convention & Lead Offset
-
-- Row `0` is the **start of the stage** (`dist = 0` px); row `r` sits at `dist = r * tile_size` px.
-- A wave, target, prop, or event placed at `row` triggers when `dist >= max(0, row * tile_size - lead_rows * tile_size)`.
-- With `tile_size = 32` and `lead_rows = 2`, `lead_offset = 64` px, so formations and targets spawn just above the top edge (`y < 0`) before scrolling into view.
+When `[profile]` keyframes are present, `alt` (linearly interpolated in integer math between keyframes) derives:
+- **Scroll speed `scroll_v(alt)`:** `1` px/f (`alt >= 650`), `2` px/f (`350 <= alt < 650`), `3` px/f (`alt < 350`).
+- **Ground-hit gate (`ALT_GROUND = 350`):** `altitude = 1` (shots/bombs hit ground targets, turrets fire) when `alt < 350`, else `0`.
+- **Biome band (unless overridden by `region`):** `stratosphere` (`alt >= 750`), `sky` (`450 <= alt < 750`), `farmland` (`200 <= alt < 450`), `forest` (`alt < 200`).
 
 ---
 
-## 5. `[objects]`
+## 4. `[legend]` & `[layer <name>]`
 
-One object per line: `<type> <key>=<value> ...` (order of keys is free; no spaces around `=`).
+- `[legend]` maps 2-character codes (`CODE = tile_name`) from the tileset registry. `..` is reserved for empty/no-tile.
+- Allowed layer names: `gen_ground`, `edit_ground`, `decor`, `tall`, `overlay`.
+- Each layer contains `rows` lines × `cols` (`30`) space-separated 2-char codes.
+
+---
+
+## 5. Row-to-`dist` Mapping (`dist_of_row(r)`) & Trigger Convention
+
+In `flyover.c`, `dist` advances at a constant `DIST_STEP = 2` px/frame (`dist(t) = 2 * t`), while the ground scrolls by `scroll_v(alt_at(dist))` px/frame (`1..3` px/f). Authors place all tiles and objects in **ground-scroll rows** (`scroll = r * tile_size` px).
+
+- **Ground-scroll integral:**
+  `S(dist) = sum_{t=0 .. dist/2 - 1} scroll_v(alt_at(2 * t))`
+- **Inverse mapping `dist_of_row(r)`:**
+  `dist_of_row(r)` is the smallest `dist` (in steps of `DIST_STEP = 2`) such that `S(dist) >= r * tile_size`.
+- **Compiler requirement:** `stagec` **must** compute `dist_of_row(r)` and use it for every trigger.
+- **Row = Trigger & Lead Offset:** An object at `row = r` triggers when `dist >= trigger_dist(r)`, where the lead offset (`lead_rows`, default `2` rows = `64` ground px) is applied in row space before inverting:
+  `trigger_dist(r) = dist_of_row(max(0, r - lead_rows))`.
+
+### Example `dist_of_row(r)` Table (Current `profile[]`, `tile_size = 32`)
+
+| `row` | `scroll` (px) | `dist_of_row(row)` | `alt` | `scroll_v` | `biome` |
+|---:|---:|---:|---:|---:|---|
+| `0` | `0` | `0` | `1000` | `1` | `stratosphere` |
+| `50` | `1600` | `3200` | `792` | `1` | `stratosphere` |
+| `100` | `3200` | `6400` | `700` | `1` | `sky` |
+| `200` | `6400` | `11152` | `622` | `2` | `sky` |
+| `400` | `12800` | `17552` | `513` | `2` | `sky` |
+| `600` | `19200` | `23588` | `314` | `3` | `farmland` |
+| `700` | `22400` | `25722` | `219` | `3` | `farmland` |
+| `800` | `25600` | `27856` | `132` | `3` | `forest` |
+| `1000` | `32000` | `32122` | `0` | `3` | `forest` |
+
+---
+
+## 6. `[objects]`
+
+One object per line: `<type> <key>=<value> ...` (no spaces around `=`).
 
 ### Object Types & Properties
 
 1. **`prop`** — decorative sprite (supports 8 px sub-grid offset)
    - `col:int` (`0..29`), `row:int` (`0..rows-1`)
    - `sub_x:int` (`-16..16`, default `0`), `sub_y:int` (`-16..16`, default `0`)
-   - `sprite:string` (sprite registry id)
-   - `layer:enum` (`ground|tall|overlay`, default `tall`)
+   - `sprite:string`, `layer:enum` (`ground|tall|overlay`, default `tall`)
 
 2. **`target`** — destructible ground target
    - `col:int` (`0..29`), `row:int` (`0..rows-1`)
-   - `kind:string` (key in `data/enemies.yaml` ground targets or structures)
-   - `angle:int` (`0..359`, default `0`)
-   - `hp:int` (`>= 1`, optional override)
+   - `kind:string` (key in `data/enemies.yaml`)
+   - `angle:int` (`0..359`, default `0`), `hp:int` (`>= 1`, optional)
    - `drop:enum` (`none|power|shield|bomb|medal|1up`, default `none`)
 
 3. **`wave`** — enemy spawner cell
-   - `col:int` (`0..29`), `row:int` (`0..rows-1`)
+   - `col:int` (`0..29`), `row:int` (`0..rows-1`), `sub_x:int` (`-16..16`, default `0`)
    - `recipe:string` (key in `data/recipes.yaml`)
    - `enemy:string` (key in `data/enemies.yaml`)
-   - `count:int` (`1..16`)
-   - `interval:int` (`>= 0`, frames between spawns in recipe)
-   - `path:string` (named `path` object in this `.lvl`, or `none`)
+   - `count:int` (`1..16`), `interval:int` (`>= 0`)
+   - `path:string` (`none`, a `velocity` path id in `data/paths.yaml`, or a `waypoint` path name defined in this `.lvl`)
    - `drop:enum` (`none|power|shield|bomb|medal|1up`, default `none`)
    - `diff_min:int` (`0..3`, default `0`), `diff_max:int` (`0..3`, default `3`)
+   - **Named recipe params:** any extra `key=value` on a `wave` line is validated against `params` declared for that `recipe` in `data/recipes.yaml` (e.g. `gap_x`, `gap_w`, `start_x`, `end_x`, `y_band`, `dir`, `pairs`, `cx`, `divers`, `tanks`, `pickup_x`).
 
-4. **`path`** — named waypoint chain (in grid coordinates, `col,row`)
-   - `name:string` (unique within the stage)
-   - `points:string` (semicolon-separated `col,row` pairs, >= 2 points, e.g. `15,4;10,8;20,12`)
+4. **`path`** — two kinds:
+   - **`velocity` path** (defined in `data/paths.yaml`): references one of the 8 `path_tab` programs (`none`, `sweep_r`, `sweep_l`, `cross_r`, `cross_l`, `loop`, `ambush`, `weave`). **Compile target:** ROM `path_tab[]` index (`PATH_*`).
+   - **`waypoint` path** (authored in `.lvl`): `path name=<str> [kind=waypoint] points=<c1,r1;c2,r2;...>` (`>= 2` grid points). **Compile target:** compiled pixel-delta waypoint table in stage ROM.
 
 5. **`event`** — stage timeline marker
    - `col:int` (`0..29`), `row:int` (`0..rows-1`)
-   - `kind:enum` (`scroll|music|mid_boss|boss|checkpoint|stage_end|banner`)
-   - `value:string` (speed int, boss id from `data/bosses.yaml`, banner id, or cue name)
+   - `kind:enum`:
+     - `scroll`: override scroll speed (`1..4`)
+     - `music`: audio cue id
+     - `mid_boss` / `boss`: boss id from `data/bosses.yaml`
+     - `checkpoint` / `stage_end` / `banner`: marker/banner id
+     - `wait_clear`: holds script cursor until `enemies == 0` (`value=all` or `enemies`)
+     - `beat`: increments `wave` by `1` (driving HUD `WAVE`, `wscale()`, and `FOE_BOSS` HP `20 + 4 * wave`; `flyover.c:1784`); takes `value=1`
+     - `flak`: activates an AA flak zone firing 3-needle upward volleys (`vy = -6`) at `px` every `20` frames until `dist > x1` (`flyover.c:1526-1576, 1766-1770`); takes `value=<x0>,<x1>,<burst_delay>` (`0 <= x0 < x1`, `burst_delay >= 1`)
+     - `struct`: spawns a multi-part ground structure (`value` in `airstrip`, `bridge`, `radar_bank`, `convoy`) at `(col, row)`
 
 6. **`zone`** — rectangular gameplay region
    - `col1:int`, `row1:int`, `col2:int`, `row2:int` (`0 <= col1 <= col2 < 30`, `0 <= row1 <= row2 < rows`)
-   - `kind:enum` (`no_spawn|water|set_piece`)
-   - `value:string` (optional tag, e.g. set-piece id)
+   - `kind:enum` (`no_spawn|water|set_piece`), `value:string` (optional)
 
 ---
 
-## 6. YAML Libraries (`data/*.yaml`) & Schemas (`schemas/*.schema.json`)
+## 7. YAML Libraries (`data/*.yaml`) & Schemas (`schemas/*.schema.json`)
 
-- `data/enemies.yaml`: air and ground enemy definitions (`id`, `domain`, `hp`, `pts`, `speed_pct`, `vx`, `vy`, `pattern`, `fire_delay`).
-- `data/recipes.yaml`: formation spawner recipes (`id`, `layout`, `default_count`, `spacing_x`, `spacing_y`, `default_path`).
-- `data/patterns.yaml`: bullet emission patterns (`id`, `bullets`, `speed`, `spread_vx`, `stack_y`, `aimed`).
-- `data/bosses.yaml`: boss encounters (`id`, `hp_base`, `hp_per_wave`, `hold_y`, `vx`, `phases`).
-- `data/difficulty.yaml`: difficulty presets (`id`, `label`, `needle_vy`, `ace_bolt_vy`, `enemy_speed_pct`, `spawn_delay_pct`, `player_hp`).
+- `data/enemies.yaml` + `schemas/enemies.schema.json`
+- `data/recipes.yaml` + `schemas/recipes.schema.json` (each recipe declares `enemy`, `default_path`, and `params`)
+- `data/patterns.yaml` + `schemas/patterns.schema.json`
+- `data/paths.yaml` + `schemas/paths.schema.json` (the 8 `path_tab` velocity programs and their `(dur, vx, vy)` segments)
+- `data/bosses.yaml` + `schemas/bosses.schema.json`
+- `data/difficulty.yaml` + `schemas/difficulty.schema.json`
 
 ---
 
-## 7. Gaps: What the Current Game Cannot Yet Express
+## 8. Gaps: What the Current Game Cannot Yet Express
 
-Based on the Step 0 recon (`notes/levels-recon.md`), `games/flyover/flyover.c` cannot yet express:
+Based on `notes/levels-recon.md`, `games/flyover/flyover.c` cannot yet express:
 
 1. **5-layer tilemap & Wang transitions:** `draw_ground()` renders procedural colour bands/fields (the `FLYOVER_W0_STAGE` debug block only renders a minimal 2-layer Tiled map).
-2. **Data-driven recipes and bullet patterns:** `piece_*` formations and `fire_*` bullet patterns are imperative C functions, not loaded from `recipes.yaml` / `patterns.yaml`.
-3. **Multi-phase / multi-part bosses:** `FOE_BOSS` is a single `struct foe` slot with one `fire_arc` pattern and `hp = 20 + 4 * wave`, not a phase table from `bosses.yaml`.
-4. **Difficulty presets & `diff_min`/`diff_max` filtering:** Difficulty is a single compile-time `#define` block (`flyover.c:142-165`), not selectable presets.
-5. **Zones, props, and new event kinds:** `zone` (`no_spawn`, `water`, `set_piece`), `prop` sub-grid offsets, `checkpoint`, `stage_end`, `music` cues, and `event(scroll)` overrides do not exist yet (`scroll_v(alt)` is locked to altitude).
-6. **Extended pickups (`medal`, `1up`):** Only `power`, `shield`, and `bomb` exist today (`PICK_POWER..PICK_BOMB`, `flyover.c:175-177`).
+2. **`[profile]` row-keyed keyframes & `region` overrides:** `profile[]` is hardcoded in `(dist, alt)` space (`flyover.c:395-403`), and `biome`/`tileset` cannot be overridden by row range.
+3. **Data-driven recipes, named params, and `sub_x`:** `piece_*` formations are imperative C functions (`flyover.c:1594-1745`), not driven by `data/recipes.yaml` or per-wave `sub_x`/param overrides.
+4. **Waypoint paths:** `foes_update()` executes `path_tab[]` velocity segments (`flyover.c:2040-2077`), not compiled `.lvl` waypoint chains.
+5. **Per-stage `ramp` & difficulty presets:** `wscale()` (`wave / 4`, cap `2`), boss HP (`20 + 4 * wave`), and difficulty `#define`s are compile-time constants (`flyover.c:142-165, 500-504, 1123`), not per-stage `ramp` or `diff_min`/`diff_max` presets.
+6. **Multi-phase / multi-part bosses:** `FOE_BOSS` is a single `struct foe` slot with one `fire_arc` pattern (`flyover.c:2102-2113`).
+7. **Zones, props, new events, and extended pickups:** `zone`, `prop` sub-grid placement, `checkpoint`, `stage_end`, `music`, `event(scroll)` overrides, and `medal`/`1up` pickups do not exist yet.

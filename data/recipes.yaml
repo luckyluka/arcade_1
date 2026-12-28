@@ -2,55 +2,133 @@ version: 1
 recipes:
   - id: wall
     layout: line_gap
+    enemy: diver
     default_count: 8
     spacing_x: 96
     spacing_y: 14
     default_path: none
+    params:
+      - name: gap_x
+        type: int
+        min: 0
+        max: 960
+      - name: gap_w
+        type: int
+        min: 32
+        max: 480
   - id: rain
     layout: curve_stream
+    enemy: diver
     default_count: 6
     spacing_x: 48
     spacing_y: 48
     default_path: none
+    params:
+      - name: start_x
+        type: int
+        min: 0
+        max: 960
+      - name: end_x
+        type: int
+        min: 0
+        max: 960
   - id: pincer
     layout: dual_flank
+    enemy: weaver
     default_count: 4
     spacing_x: 0
     spacing_y: 52
     default_path: sweep_r
+    params:
+      - name: y_off
+        type: int
+        min: 0
+        max: 400
+      - name: pairs
+        type: int
+        min: 1
+        max: 6
   - id: sweep
     layout: cross_line
+    enemy: dart
     default_count: 5
     spacing_x: 64
     spacing_y: 28
     default_path: cross_r
+    params:
+      - name: dir
+        type: int
+        min: 0
+        max: 1
+      - name: y_band
+        type: int
+        min: 0
+        max: 400
   - id: nest
     layout: escort_center
+    enemy: sentry
     default_count: 5
     spacing_x: 48
     spacing_y: 52
     default_path: none
+    params:
+      - name: cx
+        type: int
+        min: 144
+        max: 816
+      - name: divers
+        type: int
+        min: 0
+        max: 8
   - id: curtain
     layout: tank_row
+    enemy: tank
     default_count: 2
     spacing_x: 168
     spacing_y: 24
     default_path: none
+    params:
+      - name: cx
+        type: int
+        min: 48
+        max: 912
+      - name: tanks
+        type: int
+        min: 1
+        max: 6
   - id: mirror
     layout: rival_line
+    enemy: ace
     default_count: 1
     spacing_x: 96
     spacing_y: 48
     default_path: none
+    params:
+      - name: cx
+        type: int
+        min: 0
+        max: 960
   - id: swarm
     layout: v_cluster
+    enemy: diver
     default_count: 6
     spacing_x: 56
     spacing_y: 36
     default_path: none
+    params:
+      - name: cx
+        type: int
+        min: 32
+        max: 928
   - id: ambush
     layout: rear_climb
+    enemy: weaver
     default_count: 3
     spacing_x: 128
     spacing_y: 48
-    default_path: ambush_up
+    default_path: ambush
+    params:
+      - name: cx
+        type: int
+        min: 40
+        max: 920
