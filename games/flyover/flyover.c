@@ -263,11 +263,15 @@ int gst_takeoffs = 0;         /* parked fighters that became foes    */
  * flyover_w0.arc1 debug build only; the normal ROM excludes this block so
  * G0 stays byte-identical. */
 int w0_stage_active = 1;      /* 1 = this build flies the W0 stage    */
-int w0_air_spawned = 0;       /* 1 once the timeline air wave fired   */
+int w0_air_spawned = 0;       /* 1 once the first .lvl wave fired     */
 int w0_stage_clear = 0;       /* 1 once the clear trigger fired       */
-int w0_target_hp = 0;         /* remaining hp of the Tiled target     */
+int w0_target_hp = 0;         /* remaining hp of the .lvl target      */
 int w0_target_alive = 0;      /* 1 while the target is alive          */
 int w0_target_kills = 0;      /* ground targets destroyed this run    */
+int w0_wave_dist = 0;         /* dist at the first wave trigger       */
+int w0_target_dist = 0;       /* dist when the target became active   */
+int w0_clear_dist = 0;        /* dist when stage_end fired            */
+int w0_waiting_clear = 0;     /* 1 while wait_clear holds the cursor  */
 #endif
 
 /* --- internal state ------------------------------------------------------ */
@@ -1795,65 +1799,176 @@ static void level_step(void)
 
 #ifdef FLYOVER_W0_STAGE
 /* --- W0 debug stage ------------------------------------------------------
- * One finite 30xN jungle map with ground/tall tile passes and a Tiled
- * object target, driven by timeline constants compiled by tmx2c.py.
- * Only this guarded block and a handful of guarded call sites exist in
- * flyover.c; the normal build strips all of them. */
+ * One finite 30xN jungle map driven by compiled .lvl tables from stagec.py:
+ * row 0 is the stage start drawn at the bottom of the screen, higher rows
+ * scroll downward from the top.  Only this guarded block and a handful of
+ * guarded call sites exist in flyover.c; the normal build strips all of them. */
+
+static int w0_wave_i;
+static int w0_ev_i;
+static int w0_target_armed;
+/* One persistent batch table per layer: the video FIFO executes queued
+ * batches at PRESENT, so layers cannot share one guest buffer. */
+static struct bg_inst w0_layer_inst[W0_LAYER_COUNT][W0_MAP_W * BG_VIS_ROWS];
+
+static int w0_row_y(int row)
+{
+    /* Row 0 sits at the screen bottom at scroll 0; higher rows enter from
+     * the top and move downward as scroll grows. */
+    return (SCREEN_H - W0_TILE_TS) - row * W0_TILE_TS + scroll;
+}
+
+static int w0_alt_at(int d)
+{
+    int i;
+    if (d <= w0_profile[0].dist)
+        return (int)w0_profile[0].alt;
+    for (i = 1; i < W0_PROFILE_N; i++) {
+        if (d <= w0_profile[i].dist) {
+            int d0 = w0_profile[i - 1].dist, d1 = w0_profile[i].dist;
+            int a0 = w0_profile[i - 1].alt, a1 = w0_profile[i].alt;
+            return a0 + ((a1 - a0) * (d - d0)) / (d1 - d0);
+        }
+    }
+    return (int)w0_profile[W0_PROFILE_N - 1].alt;
+}
+
+static int w0_scroll_speed(int row, int a)
+{
+    int i, v = scroll_v(a);
+    for (i = 0; i < W0_SCROLL_EVENT_COUNT; i++)
+        if (row >= (int)w0_scroll_events[i].row)
+            v = (int)w0_scroll_events[i].speed;
+    return v;
+}
 
 static void w0_reset(void)
 {
-    const struct w0_object *ob = &w0_objects[W0_GROUND_TARGET_INDEX];
     w0_air_spawned = 0;
     w0_stage_clear = 0;
-    w0_target_hp = (int)ob->hp;
-    w0_target_alive = (ob->hp > 0) ? 1 : 0;
+    w0_target_hp = 0;
+    w0_target_alive = 0;
     w0_target_kills = 0;
+    w0_wave_dist = 0;
+    w0_target_dist = 0;
+    w0_clear_dist = 0;
+    w0_waiting_clear = 0;
+    w0_wave_i = 0;
+    w0_ev_i = 0;
+    w0_target_armed = 0;
 }
 
 static void w0_target_rect(int *x, int *y, int *w, int *h)
 {
-    const struct w0_object *ob = &w0_objects[W0_GROUND_TARGET_INDEX];
-    *x = (int)ob->x;
-    *y = (int)ob->y - (W0_MAP_H - BG_VIS_ROWS) * BG_TILE_TS + scroll;
-    *w = (int)ob->w;
-    *h = (int)ob->h;
+#if W0_TARGET_COUNT > 0
+    const struct w0_target *t = &w0_targets[0];
+    int tw = go_w[t->kind];
+    int th = go_h[t->kind];
+    *x = (int)t->col * W0_TILE_TS + W0_TILE_TS / 2 - tw / 2;
+    *y = w0_row_y((int)t->row) + W0_TILE_TS / 2 - th / 2;
+    *w = tw;
+    *h = th;
+#else
+    *x = 0;
+    *y = 0;
+    *w = 0;
+    *h = 0;
+#endif
 }
 
-static void w0_spawn_air_wave(void)
+/* Spawn one compiled wave.  WALL/line_gap uses its named gap_x/gap_w params
+ * to leave an opening; other recipes fall back to a centered line. */
+static void w0_spawn_wave(const struct w0_wave *w)
 {
     int i;
-    int count = W0_AIR_COUNT;
-    int spacing = W0_AIR_SPACING;
-    for (i = 0; i < count; i++) {
-        int x;
-        if (W0_AIR_SIDE == 0)
-            x = 64 + i * spacing;
-        else if (W0_AIR_SIDE == 1)
-            x = SCREEN_W - 64 - i * spacing;
-        else
-            x = SCREEN_W / 2 + (i - (count - 1) / 2) * spacing;
-        if (x < 32)
-            x = 32;
-        if (x > SCREEN_W - 32)
-            x = SCREEN_W - 32;
-        spawn_foe_at(W0_AIR_ENEMY, x, HUD_H - 56, PATH_NONE, 99, i);
+    int count = (int)w->count;
+    int step_x = (int)w->spacing_x > 0 ? (int)w->spacing_x : 64;
+    int step_y = (int)w->spacing_y > 0 ? (int)w->spacing_y : 14;
+    if (w->layout == W0_LAYOUT_LINE_GAP) {
+        int xs[16];
+        int nxs = 0, x;
+        for (x = 40; x <= SCREEN_W - 108 && nxs < 16; x += step_x) {
+            if (x + 68 > (int)w->gap_x &&
+                x < (int)w->gap_x + (int)w->gap_w)
+                continue;
+            xs[nxs++] = x;
+        }
+        if (nxs == 0) {
+            xs[0] = SCREEN_W / 2 - 22;
+            nxs = 1;
+        }
+        for (i = 0; i < count; i++) {
+            int slot = i % nxs;
+            int band = i / nxs;
+            spawn_foe_at((int)w->enemy, xs[slot],
+                         HUD_H - 72 - (band % 3) * step_y,
+                         (int)w->path, 99, i);
+        }
+    } else {
+        for (i = 0; i < count; i++) {
+            int x = (int)w->col * W0_TILE_TS + (int)w->sub_x +
+                    (i - (count - 1) / 2) * step_x;
+            if (x < 32)
+                x = 32;
+            if (x > SCREEN_W - 32)
+                x = SCREEN_W - 32;
+            spawn_foe_at((int)w->enemy, x,
+                         HUD_H - 56 - (i % 3) * step_y,
+                         (int)w->path, 99, i);
+        }
     }
-    w0_air_spawned = 1;
-    if (wave < 1)
-        wave = 1;
 }
 
 static void w0_level_step(void)
 {
-    if (!w0_air_spawned && scroll >= W0_AIR_TRIGGER)
-        w0_spawn_air_wave();
-    if (!w0_stage_clear && scroll >= W0_CLEAR_TRIGGER)
-        w0_stage_clear = 1;
+    /* Waves and targets arm independently on their own triggers; only the
+     * ordered event cursor is held by wait_clear. */
+    while (w0_wave_i < W0_WAVE_COUNT &&
+           dist >= w0_waves[w0_wave_i].trigger_dist) {
+        w0_spawn_wave(&w0_waves[w0_wave_i]);
+        w0_wave_i++;
+        if (!w0_air_spawned) {
+            w0_air_spawned = 1;
+            w0_wave_dist = dist;
+        }
+        if (wave < 1)
+            wave = 1;
+    }
+#if W0_TARGET_COUNT > 0
+    if (!w0_target_armed && dist >= w0_targets[0].trigger_dist) {
+        w0_target_armed = 1;
+        w0_target_dist = dist;
+        w0_target_hp = w0_targets[0].hp;
+        w0_target_alive = (w0_target_hp > 0) ? 1 : 0;
+    }
+#endif
+    while (w0_ev_i < W0_EVENT_COUNT &&
+           dist >= w0_events[w0_ev_i].trigger_dist) {
+        const struct w0_event *e = &w0_events[w0_ev_i];
+        if (e->kind == W0_EV_WAIT_CLEAR && enemies > 0) {
+            w0_waiting_clear = 1;
+            break;
+        }
+        w0_ev_i++;
+        if (e->kind == W0_EV_WAIT_CLEAR) {
+            w0_waiting_clear = 0;
+        } else if (e->kind == W0_EV_STAGE_END) {
+            w0_stage_clear = 1;
+            w0_clear_dist = dist;
+        } else if (e->kind == W0_EV_BEAT) {
+            wave++;
+        } else if (e->kind == W0_EV_BANNER) {
+            banner = e->a;
+        }
+    }
+    if (w0_waiting_clear && enemies == 0)
+        w0_waiting_clear = 0;
 }
 
 static void w0_collide(void)
 {
-    const struct w0_object *ob = &w0_objects[W0_GROUND_TARGET_INDEX];
+#if W0_TARGET_COUNT > 0
+    const struct w0_target *t = &w0_targets[0];
     int tx, ty, tw, th, i;
     if (!w0_target_alive)
         return;
@@ -1877,96 +1992,59 @@ static void w0_collide(void)
         w0_target_alive = 0;
         w0_target_kills++;
         gkills++;
-        score_add(go_pts[ob->kind], 2);
+        score_add(go_pts[t->kind], 2);
         spawn_boom(tx + tw / 2 - 16, ty + th / 2 - 16,
-                   ob->kind == GO_BUILDING ? 1 : 0);
+                   t->kind == GO_BUILDING ? 1 : 0);
         sfx(700, 160, 14);
         break;
     }
+#endif
 }
 
 static void w0_draw_ground(void)
 {
-    const struct w0_object *ob = &w0_objects[W0_GROUND_TARGET_INDEX];
-    int y_off = scroll - (W0_MAP_H - BG_VIS_ROWS) * BG_TILE_TS;
-    int r, c, n = 0;
+    int layer, r, c, n;
 
-    for (r = 0; r < W0_MAP_H; r++) {
-        int y = r * BG_TILE_TS + y_off;
-        if (y <= -BG_TILE_TS || y >= SCREEN_H)
-            continue;
-        for (c = 0; c < W0_MAP_W; c++) {
-            unsigned short cell = w0_ground_cells[r * W0_MAP_W + c];
-            unsigned id, flags;
-            const unsigned int *pix;
-            struct bg_inst *in;
-            if ((cell & W0_CELL_ID_MASK) == 0)
+    for (layer = 0; layer < W0_LAYER_COUNT; layer++) {
+        const unsigned short *cells = w0_layers[layer];
+        struct bg_inst *batch = w0_layer_inst[layer];
+        n = 0;
+        for (r = 0; r < W0_MAP_H; r++) {
+            int y = w0_row_y(r);
+            if (y <= -W0_TILE_TS || y >= SCREEN_H)
                 continue;
-            id = (unsigned)(cell & W0_CELL_ID_MASK) - 1u;
-            pix = w0_tile_table[id];
-            if (!pix)
-                continue;
-            flags = 0u;
-            if (cell & W0_CELL_HFLIP)
-                flags |= 1u;
-            if (cell & W0_CELL_VFLIP)
-                flags |= 2u;
-            in = &bg_base_inst[n++];
-            in->x = (short)(c * BG_TILE_TS);
-            in->y = (short)y;
-            in->addr = (unsigned)pix;
-            in->w = (unsigned char)BG_TILE_TS;
-            in->h = (unsigned char)BG_TILE_TS;
-            in->bank = 0u;
-            in->flags = (unsigned char)flags;
-            in->alpha = 255u;
+            for (c = 0; c < W0_MAP_W; c++) {
+                unsigned short cell = cells[r * W0_MAP_W + c];
+                unsigned id;
+                const unsigned int *pix;
+                struct bg_inst *in;
+                if ((cell & W0_CELL_ID_MASK) == 0)
+                    continue;
+                id = (unsigned)(cell & W0_CELL_ID_MASK) - 1u;
+                pix = w0_tile_table[id];
+                if (!pix)
+                    continue;
+                in = &batch[n++];
+                in->x = (short)(c * W0_TILE_TS);
+                in->y = (short)y;
+                in->addr = (unsigned)pix;
+                in->w = (unsigned char)W0_TILE_TS;
+                in->h = (unsigned char)W0_TILE_TS;
+                in->bank = 0u;
+                in->flags = 0u;
+                in->alpha = 255u;
+            }
         }
+        if (n > 0)
+            gfx_sprite_rgba_batch(batch, n, (int)sizeof(batch[0]));
     }
-    if (n > 0)
-        gfx_sprite_rgba_batch(bg_base_inst, n,
-                              (int)sizeof(bg_base_inst[0]));
 
-    n = 0;
-    for (r = 0; r < W0_MAP_H; r++) {
-        int y = r * BG_TILE_TS + y_off;
-        if (y <= -BG_TILE_TS || y >= SCREEN_H)
-            continue;
-        for (c = 0; c < W0_MAP_W; c++) {
-            unsigned short cell = w0_tall_cells[r * W0_MAP_W + c];
-            unsigned id, flags;
-            const unsigned int *pix;
-            struct bg_inst *in;
-            if ((cell & W0_CELL_ID_MASK) == 0)
-                continue;
-            id = (unsigned)(cell & W0_CELL_ID_MASK) - 1u;
-            pix = w0_tile_table[id];
-            if (!pix)
-                continue;
-            flags = 0u;
-            if (cell & W0_CELL_HFLIP)
-                flags |= 1u;
-            if (cell & W0_CELL_VFLIP)
-                flags |= 2u;
-            in = &bg_cloud_inst[n++];
-            in->x = (short)(c * BG_TILE_TS);
-            in->y = (short)y;
-            in->addr = (unsigned)pix;
-            in->w = (unsigned char)BG_TILE_TS;
-            in->h = (unsigned char)BG_TILE_TS;
-            in->bank = 0u;
-            in->flags = (unsigned char)flags;
-            in->alpha = 255u;
-        }
-    }
-    if (n > 0)
-        gfx_sprite_rgba_batch(bg_cloud_inst, n,
-                              (int)sizeof(bg_cloud_inst[0]));
-
+#if W0_TARGET_COUNT > 0
     if (w0_target_alive) {
-        int tx, ty, tw, th;
+        int tx, ty, tw, th, kind = w0_targets[0].kind;
         w0_target_rect(&tx, &ty, &tw, &th);
         if (ty + th > HUD_H && ty < SCREEN_H) {
-            if (ob->kind == GO_TURRET) {
+            if (kind == GO_TURRET) {
                 arcade1_rect(tx, ty, tw, th, c_go[0]);
                 arcade1_rect(tx + 6, ty + 6, tw - 12, th - 12, c_go[1]);
                 arcade1_rect(tx + tw / 2 - 4, ty + th / 2, 8, th / 2 + 4,
@@ -1979,6 +2057,7 @@ static void w0_draw_ground(void)
             }
         }
     }
+#endif
 }
 
 static void w0_draw_overlay(void)
@@ -2824,19 +2903,21 @@ static void flight(unsigned pad)
 
 #ifdef FLYOVER_W0_STAGE
     if (w0_stage_active) {
-        /* W0 debug stage: fixed low-altitude jungle, constant ground
-         * scroll, finite map end. dist still advances for the HUD/state. */
+        /* W0 debug stage: compiled .lvl altitude profile, scroll speed and
+         * finite map. dist still advances for the HUD/state. */
         dist += DIST_STEP;
-        alt = 200;
-        biome = 2;
+        alt = w0_alt_at(dist);
+        biome = W0_BIOME;
         if (biome != applied) {
             apply_biome(biome);
             applied = biome;
         }
-        altitude = 1;
-        if (alt_flash > 0)
+        altitude = (alt < ALT_GROUND) ? 1 : 0;
+        if (altitude != prev_alt_gate)
+            alt_flash = 24;
+        else if (alt_flash > 0)
             alt_flash--;
-        step = 3;
+        step = w0_scroll_speed(scroll / W0_TILE_TS, alt);
         scroll += step;
         if (scroll > W0_MAP_TRAVEL)
             scroll = W0_MAP_TRAVEL;

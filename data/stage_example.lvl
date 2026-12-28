@@ -86,7 +86,7 @@ zone col1=10 row1=3 col2=19 row2=7 kind=water value=river_main
 event col=0 row=0 kind=banner value=stage_1_start
 event col=0 row=1 kind=beat value=1
 event col=10 row=2 kind=struct value=bridge
-event col=5 row=4 kind=flak value=120,760,30
+event col=5 row=4 kind=flak value=2,6,30
 event col=15 row=5 kind=wait_clear value=all
 event col=15 row=6 kind=boss value=boss_std
 event col=0 row=7 kind=stage_end value=clear

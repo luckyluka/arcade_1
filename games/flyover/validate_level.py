@@ -343,6 +343,9 @@ def validate_lvl_text(text: str, libs: dict) -> list[str]:
                 errs.append(f"line {lineno}: duplicate path name {props['name']!r}")
             waypoint_names.add(props["name"])
 
+    # Track scroll overrides for overlap check
+    scroll_rows = set()
+
     # Validate objects
     for lineno, otype, props in objects:
         ctx = f"line {lineno} ({otype})"
@@ -439,6 +442,12 @@ def validate_lvl_text(text: str, libs: dict) -> list[str]:
                 errs.append(f"{ctx}: unknown boss {val!r}")
             elif kind == "scroll":
                 parse_int(val, f"{ctx}.value", errs, 1, 4)
+                r_str = props.get("row", "")
+                if re.fullmatch(r"-?\d+", r_str):
+                    rv = int(r_str)
+                    if rv in scroll_rows:
+                        errs.append(f"{ctx}: overlapping scroll override at row {rv}")
+                    scroll_rows.add(rv)
             elif kind == "beat":
                 parse_int(val, f"{ctx}.value", errs, 1)
             elif kind == "struct":
@@ -447,13 +456,13 @@ def validate_lvl_text(text: str, libs: dict) -> list[str]:
             elif kind == "flak":
                 fparts = val.split(",")
                 if len(fparts) != 3:
-                    errs.append(f"{ctx}: flak value must be x0,x1,burst_delay, got {val!r}")
+                    errs.append(f"{ctx}: flak value must be row0,row1,burst_delay, got {val!r}")
                 else:
-                    x0 = parse_int(fparts[0], f"{ctx}.x0", errs, 0, 960)
-                    x1 = parse_int(fparts[1], f"{ctx}.x1", errs, 0, 960)
+                    r0 = parse_int(fparts[0], f"{ctx}.row0", errs, 0, rows - 1)
+                    r1 = parse_int(fparts[1], f"{ctx}.row1", errs, 0, rows - 1)
                     parse_int(fparts[2], f"{ctx}.burst_delay", errs, 1)
-                    if x0 is not None and x1 is not None and x0 >= x1:
-                        errs.append(f"{ctx}: flak x0 {x0} >= x1 {x1}")
+                    if r0 is not None and r1 is not None and r0 >= r1:
+                        errs.append(f"{ctx}: flak row0 {r0} >= row1 {r1}")
             elif kind == "wait_clear":
                 if val not in ("all", "enemies"):
                     errs.append(f"{ctx}: wait_clear value must be 'all' or 'enemies', got {val!r}")
@@ -475,6 +484,144 @@ def validate_lvl_text(text: str, libs: dict) -> list[str]:
             errs.append(f"{ctx}: unknown object type {otype!r}")
 
     return errs
+
+
+def scroll_v_of(alt: int) -> int:
+    return 1 if alt >= 650 else (2 if alt >= 350 else 3)
+
+
+def alt_at_dist(profile: list[tuple[int, int]], d: int) -> int:
+    """Runtime-equivalent alt_at(dist) using C integer division (trunc to zero)."""
+    def cdiv(a: int, b: int) -> int:
+        q = abs(a) // abs(b)
+        return q if (a >= 0) == (b >= 0) else -q
+    if d <= profile[0][0]:
+        return profile[0][1]
+    for i in range(1, len(profile)):
+        if d <= profile[i][0]:
+            d0, a0 = profile[i - 1]
+            d1, a1 = profile[i]
+            return a0 + cdiv((a1 - a0) * (d - d0), d1 - d0)
+    return profile[-1][1]
+
+
+def simulate_scroll(rows: int, tile_size: int, dist_of_row: list[int],
+                    profile: list[tuple[int, int]],
+                    scroll_overrides: dict[int, int] | None = None) -> list[float]:
+    """Simulate the runtime flight loop (dist += 2, alt_at(dist), scroll_v)
+    and return signed row drift at each row's dist_of_row trigger.
+
+    Runtime order: a frame increments dist first, computes alt/scroll speed at
+    that new dist, then advances scroll (see flyover.c flight()).  A scroll
+    override is selected from the current scroll row, matching
+    compute_dist_of_rows().
+    """
+    overrides = sorted((scroll_overrides or {}).items())
+    ov_idx = 0
+    cur_ov = None
+    drift = [0.0] * rows
+    by_dist: dict[int, list[int]] = {}
+    for r, d in enumerate(dist_of_row):
+        by_dist.setdefault(d, []).append(r)
+    if 0 in by_dist:
+        for r in by_dist[0]:
+            drift[r] = -float(r)
+    last_d = max(dist_of_row) if dist_of_row else 0
+    s = 0
+    for d in range(2, last_d + 1, 2):
+        cur_row = s // tile_size
+        while ov_idx < len(overrides) and overrides[ov_idx][0] <= cur_row:
+            cur_ov = overrides[ov_idx][1]
+            ov_idx += 1
+        step = cur_ov if cur_ov is not None else scroll_v_of(alt_at_dist(profile, d))
+        s += step
+        if d in by_dist:
+            for r in by_dist[d]:
+                drift[r] = s / float(tile_size) - r
+    return drift
+
+
+def compute_dist_of_rows(rows: int, tile_size: int, keyframes: list[tuple[int, int]],
+                         scroll_overrides: dict[int, int]) -> tuple[list[int], list[tuple[int, int]]]:
+    """Compute row-space dist_of_row(0..rows-1) and emit a densified dist-keyed profile.
+
+    The row-space integral uses the row-keyed altitude profile.  The emitted
+    dist-keyed profile samples that curve at every row boundary (so runtime
+    linear interpolation stays close to the ground-scroll integral) and adds
+    exact keyframes at the 650 and 350 scroll/gate thresholds.
+    """
+    if not keyframes:
+        keyframes = [(0, 500)]
+    # alt(r) from row-keyed profile; r is expressed in rows.
+    def alt_row_px(r_px: float) -> int:
+        r = r_px / tile_size
+        if r <= keyframes[0][0]:
+            return keyframes[0][1]
+        for i in range(1, len(keyframes)):
+            r0, a0 = keyframes[i - 1]
+            r1, a1 = keyframes[i]
+            if r <= r1:
+                if r1 == r0:
+                    return a1
+                return int(round(a0 + (a1 - a0) * (r - r0) / (r1 - r0)))
+        return keyframes[-1][1]
+
+    sorted_ov = sorted(scroll_overrides.items())
+    ov_idx = 0
+    cur_ov = None
+
+    s = 0
+    d = 0
+    dist_of_row = [0] * rows
+    ri = 0
+    while ri < rows:
+        while ri < rows and s >= ri * tile_size:
+            dist_of_row[ri] = d
+            ri += 1
+        if ri >= rows:
+            break
+        cur_row = s // tile_size
+        while ov_idx < len(sorted_ov) and sorted_ov[ov_idx][0] <= cur_row:
+            cur_ov = sorted_ov[ov_idx][1]
+            ov_idx += 1
+        step = cur_ov if cur_ov is not None else scroll_v_of(alt_row_px(s))
+        s += step
+        d += 2
+
+    # Sample at every row boundary, then insert threshold crossings.
+    pts: list[tuple[int, int]] = []
+    for r in range(rows):
+        pt = (dist_of_row[r], alt_row_px(r * tile_size))
+        if not pts or pt[0] > pts[-1][0]:
+            if not pts or pt[1] != pts[-1][1]:
+                pts.append(pt)
+    if not pts:
+        pts = [(0, keyframes[0][1])]
+    # Always keep a row-0 point at dist 0.
+    if pts[0][0] != 0:
+        pts.insert(0, (0, alt_row_px(0)))
+
+    dist_prof: list[tuple[int, int]] = [pts[0]]
+    for i in range(1, len(pts)):
+        d1, a1 = pts[i]
+        d0, a0 = pts[i - 1]
+        extras = []
+        for thr in (650, 350):
+            if (a0 > thr > a1) or (a0 < thr < a1):
+                # Integer interpolation along the segment; clamp inside (d0,d1).
+                dt = d0 + ((thr - a0) * (d1 - d0)) // (a1 - a0)
+                if dt <= d0:
+                    dt = d0 + 1
+                elif dt >= d1:
+                    dt = d1 - 1
+                extras.append((dt, thr))
+        extras.sort(key=lambda t: t[0])
+        for dt, thr in extras:
+            if dt > dist_prof[-1][0]:
+                dist_prof.append((dt, thr))
+        if d1 > dist_prof[-1][0]:
+            dist_prof.append((d1, a1))
+    return dist_of_row, dist_prof
 
 
 def run_self_test() -> int:
@@ -512,7 +659,9 @@ def run_self_test() -> int:
         "bad_profile_alt": example.replace("keyframe row=0 alt=400", "keyframe row=0 alt=1200"),
         "bad_region_bounds": example.replace("row_start=4 row_end=7", "row_start=6 row_end=2"),
         "bad_struct_kind": example.replace("kind=struct value=bridge", "kind=struct value=space_station"),
-        "bad_flak_range": example.replace("kind=flak value=120,760,30", "kind=flak value=800,120,30"),
+        "bad_flak_range": example.replace("kind=flak value=2,6,30", "kind=flak value=6,2,30"),
+        "bad_flak_row_oob": example.replace("kind=flak value=2,6,30", "kind=flak value=2,99,30"),
+        "bad_scroll_overlap": example + "\nevent col=0 row=1 kind=scroll value=3\nevent col=2 row=1 kind=scroll value=2\n",
         "bad_wait_clear": example.replace("kind=wait_clear value=all", "kind=wait_clear value=forever"),
         "bad_wave_sub_x": example.replace("sub_x=8", "sub_x=99"),
         "bad_wave_unknown_param": example.replace("pairs=2", "pairs=2 bogus_param=5"),
@@ -536,6 +685,46 @@ def run_self_test() -> int:
     p_schema = json.loads((SCHEMA_DIR / "paths.schema.json").read_text(encoding="utf-8"))
     if not validate_against_schema(bad_path, p_schema, "paths"):
         print("SELF-TEST FAIL: bad paths schema test unexpectedly passed", file=sys.stderr)
+        return 1
+
+    # E0b/W0 Step 0: test dist_of_row + dist-keyed profile (650/350 thresholds)
+    # and verify runtime simulation (alt_at(dist), scroll_v) lands within 1 row.
+    cases_prof = [
+        ("stairs", [(0, 1000), (20, 650), (45, 350), (70, 100)], True),
+        ("linear", [(0, 1000), (89, 0)], True),
+        ("rising", [(0, 100), (50, 800)], True),
+        ("flat", [(0, 500), (89, 500)], False),
+        ("steep", [(0, 0), (1, 1000), (89, 1000)], True),
+    ]
+    for name, kfs, crosses in cases_prof:
+        dist_rows, dprof = compute_dist_of_rows(90, 32, kfs, {})
+        if crosses and (not any(a == 650 for _, a in dprof) or
+                        not any(a == 350 for _, a in dprof)):
+            print(f"SELF-TEST FAIL: {name} dist profile missing 650/350 keyframes",
+                  file=sys.stderr)
+            return 1
+        drift = simulate_scroll(90, 32, dist_rows, dprof)
+        if any(abs(x) > 1.0 for x in drift):
+            worst = max(abs(x) for x in drift)
+            print(f"SELF-TEST FAIL: {name} runtime profile drifted {worst:.2f} rows",
+                  file=sys.stderr)
+            return 1
+
+    # Scroll override: integrated into dist_of_row and runtime simulation.
+    base_rows, base_prof = compute_dist_of_rows(30, 32, [(0, 800)], {})
+    ov_rows, ov_prof = compute_dist_of_rows(30, 32, [(0, 800)], {10: 3})
+    if base_rows[5] != ov_rows[5]:
+        print("SELF-TEST FAIL: scroll override changed rows before its row",
+              file=sys.stderr)
+        return 1
+    if ov_rows[20] >= base_rows[20]:
+        print("SELF-TEST FAIL: scroll override did not reduce dist_of_row",
+              file=sys.stderr)
+        return 1
+    drift_ov = simulate_scroll(30, 32, ov_rows, ov_prof, {10: 3})
+    if any(abs(x) > 1.0 for x in drift_ov):
+        print("SELF-TEST FAIL: scroll override runtime simulation drifted",
+              file=sys.stderr)
         return 1
 
     print(f"validate_level self-test: PASS (example + flat profile + {len(cases)} injected .lvl errors + 2 schema checks)")

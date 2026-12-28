@@ -42,10 +42,10 @@ Defines the stage's vertical altitude profile and optional per-row-range biome/t
 - `keyframe row=<int> alt=<int>`: sorted non-decreasing by `row` (`0 <= row < rows`, `alt` in `0..1000`); the first keyframe must be at `row=0` and the last keyframe holds.
 - `region row_start=<int> row_end=<int> biome=<enum> tileset=<str>`: optional biome and tileset override for `row_start..row_end` (`0 <= row_start <= row_end < rows`).
 
-### Altitude-Derived Rules
+### Altitude-Derived Rules & Compiler Thresholds
 
-When `[profile]` keyframes are present, `alt` (linearly interpolated in integer math between keyframes) derives:
-- **Scroll speed `scroll_v(alt)`:** `1` px/f (`alt >= 650`), `2` px/f (`350 <= alt < 650`), `3` px/f (`alt < 350`).
+When `[profile]` keyframes `(row, alt)` are present, `stagec` converts them to a `dist`-keyed `profile[]` using `dist_of_row(row)` and **inserts extra keyframes wherever linear interpolation crosses `alt = 650` and `alt = 350`** so `scroll_v(alt)` and `ALT_GROUND` transitions align accurately in `dist` space:
+- **Scroll speed `scroll_v(alt)`:** `1` px/f (`alt >= 650`), `2` px/f (`350 <= alt < 650`), `3` px/f (`alt < 350`), unless overridden by a `scroll` event.
 - **Ground-hit gate (`ALT_GROUND = 350`):** `altitude = 1` (shots/bombs hit ground targets, turrets fire) when `alt < 350`, else `0`.
 - **Biome band (unless overridden by `region`):** `stratosphere` (`alt >= 750`), `sky` (`450 <= alt < 750`), `farmland` (`200 <= alt < 450`), `forest` (`alt < 200`).
 
@@ -59,15 +59,22 @@ When `[profile]` keyframes are present, `alt` (linearly interpolated in integer 
 
 ---
 
+### Row Direction (Layers, Objects, and Editor)
+
+Rows in `.lvl` are listed in **time order**: **`row 0` is first = stage start = drawn at the bottom of the screen**, and higher row numbers scroll downward into view from the top as `scroll` increases. This convention applies identically to:
+- **`[layer <name>]` blocks:** line `0` is `row 0` (stage start), line `rows - 1` is the end of the stage.
+- **`[objects]`:** `row`, `row1..row2`, and `path` waypoint `row` coordinates.
+- **In-ROM editor:** scrolling forward in time moves toward higher `row` indices.
+
 ## 5. Row-to-`dist` Mapping (`dist_of_row(r)`) & Trigger Convention
 
-In `flyover.c`, `dist` advances at a constant `DIST_STEP = 2` px/frame (`dist(t) = 2 * t`), while the ground scrolls by `scroll_v(alt_at(dist))` px/frame (`1..3` px/f). Authors place all tiles and objects in **ground-scroll rows** (`scroll = r * tile_size` px).
+In `flyover.c`, `dist` advances at a constant `DIST_STEP = 2` px/frame (`dist(t) = 2 * t`), while the ground scrolls by `eff_scroll_v(row, alt)` px/frame (`scroll_v(alt_at(dist))` or the active `scroll` event override from its `row` onward). Authors place all tiles and objects in **ground-scroll rows** (`scroll = r * tile_size` px).
 
 - **Ground-scroll integral:**
-  `S(dist) = sum_{t=0 .. dist/2 - 1} scroll_v(alt_at(2 * t))`
+  `S(dist) = sum_{t=0 .. dist/2 - 1} eff_scroll_v(S(2*t) / tile_size, alt_at(2 * t))`
 - **Inverse mapping `dist_of_row(r)`:**
   `dist_of_row(r)` is the smallest `dist` (in steps of `DIST_STEP = 2`) such that `S(dist) >= r * tile_size`.
-- **Compiler requirement:** `stagec` **must** compute `dist_of_row(r)` and use it for every trigger.
+- **Compiler requirement:** `stagec` **must** compute `dist_of_row(r)` (including any `scroll` event overrides) and use it for every trigger. Overlapping/duplicate `scroll` overrides at the same `row` are lint errors.
 - **Row = Trigger & Lead Offset:** An object at `row = r` triggers when `dist >= trigger_dist(r)`, where the lead offset (`lead_rows`, default `2` rows = `64` ground px) is applied in row space before inverting:
   `trigger_dist(r) = dist_of_row(max(0, r - lead_rows))`.
 
@@ -121,13 +128,13 @@ One object per line: `<type> <key>=<value> ...` (no spaces around `=`).
 5. **`event`** — stage timeline marker
    - `col:int` (`0..29`), `row:int` (`0..rows-1`)
    - `kind:enum`:
-     - `scroll`: override scroll speed (`1..4`)
+     - `scroll`: override scroll speed (`1..4`) from this `row` onward; `dist_of_row()` integrates with active overrides, and overlapping `scroll` overrides at the same `row` fail lint
      - `music`: audio cue id
      - `mid_boss` / `boss`: boss id from `data/bosses.yaml`
      - `checkpoint` / `stage_end` / `banner`: marker/banner id
      - `wait_clear`: holds script cursor until `enemies == 0` (`value=all` or `enemies`)
      - `beat`: increments `wave` by `1` (driving HUD `WAVE`, `wscale()`, and `FOE_BOSS` HP `20 + 4 * wave`; `flyover.c:1784`); takes `value=1`
-     - `flak`: activates an AA flak zone firing 3-needle upward volleys (`vy = -6`) at `px` every `20` frames until `dist > x1` (`flyover.c:1526-1576, 1766-1770`); takes `value=<x0>,<x1>,<burst_delay>` (`0 <= x0 < x1`, `burst_delay >= 1`)
+     - `flak`: activates an AA flak zone firing 3-needle upward volleys (`vy = -6`) at `px` every `20` frames until `dist > dist_of_row(row1)` (`flyover.c:1526-1576, 1766-1770`); `value=<row0>,<row1>,<burst_delay>` (`0 <= row0 < row1 < rows`, `burst_delay >= 1`), converted to `dist` by the compiler via `dist_of_row`
      - `struct`: spawns a multi-part ground structure (`value` in `airstrip`, `bridge`, `radar_bank`, `convoy`) at `(col, row)`
 
 6. **`zone`** — rectangular gameplay region
