@@ -87,6 +87,35 @@ def run(cmd):
     return proc.stdout
 
 
+def dirty_changes_under(source):
+    """Return git status lines for uncommitted changes under *source*.
+
+    Returns an empty list if *source* is not inside a git work tree (for
+    example a `git archive` export), where the clean-checkout test cannot
+    apply.
+    """
+    try:
+        top = subprocess.run(
+            ["git", "-C", str(source), "rev-parse", "--show-toplevel"],
+            text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    except OSError:
+        return []
+    if top.returncode != 0:
+        return []
+    root = Path(top.stdout.strip()).resolve()
+    try:
+        rel = Path(source).resolve().relative_to(root)
+    except ValueError:
+        return []
+    proc = subprocess.run(
+        ["git", "-C", str(root), "status", "--porcelain",
+         "--untracked-files=normal", "--", str(rel)],
+        text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        raise RuntimeError("git status failed: %s" % proc.stderr.strip())
+    return [line for line in proc.stdout.splitlines() if line.strip()]
+
+
 def make_variant(source, dest, biome_id):
     """Symlink the source tree and patch only a temp flyover.c copy."""
     dest.mkdir(parents=True)
@@ -361,6 +390,9 @@ def main():
                     help="arcade1 CLI (default: %(default)s)")
     ap.add_argument("--diff-dir", default=str(DIFF_DIR),
                     help="where mismatch diff PNGs are written")
+    ap.add_argument("--allow-dirty", action="store_true",
+                    help="run even if the source tree has uncommitted changes "
+                         "(baselines from a dirty tree are not authoritative)")
     args = ap.parse_args()
 
     cli = Path(args.cli).resolve()
@@ -371,6 +403,19 @@ def main():
         raise SystemExit("missing source: %s" % (source / "flyover.c"))
     if not INPUT.exists():
         raise SystemExit("missing fixed input: %s" % INPUT)
+
+    if not args.allow_dirty:
+        dirty = dirty_changes_under(source)
+        if dirty:
+            print("compare.py: refusing to run: uncommitted changes under %s "
+                  "(baselines are only valid from a clean checkout)" % source,
+                  file=sys.stderr)
+            for line in dirty[:20]:
+                print("  " + line, file=sys.stderr)
+            if len(dirty) > 20:
+                print("  ... (%d more)" % (len(dirty) - 20), file=sys.stderr)
+            print("commit/stash these or pass --allow-dirty", file=sys.stderr)
+            return 2
 
     with tempfile.TemporaryDirectory(prefix="flyover-g0-") as td:
         work = Path(td)

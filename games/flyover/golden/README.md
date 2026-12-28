@@ -50,6 +50,10 @@ nonzero on a mismatch. It prints the first differing frame and writes diff
 images to `build/golden_diff/` (changed pixels red, unchanged pixels dimmed
 baseline). Python standard library only.
 
+Baselines are only valid from a clean checkout. `compare.py` refuses to run
+if `git status` shows uncommitted changes under the source tree (including
+untracked files); pass `--allow-dirty` only for local experiments.
+
 To regenerate the baseline after an intentional renderer change:
 
 ```sh

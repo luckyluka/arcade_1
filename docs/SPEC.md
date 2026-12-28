@@ -216,6 +216,14 @@ new commands/batches below and do not use OAM tiles.
   buffers and increments `STATUS`
 - FIFO depth: 256 entries × 4 bytes = 1 KiB
 - Power-on: FIFO empty, compositor idle
+- Each FIFO entry snapshots the command and its parameter registers
+  (`X`, `Y`, `W`, `H`, `ADDR`, `COLOR`, `PAL_BANK`, `FLAGS`, `MAP_ADDR`,
+  `TILE_ADDR`, `COLS`, `ROWS`, `CAM_X`, `CAM_Y`) when queued. It does **not**
+  snapshot the contents of guest memory referenced by those addresses.
+  Commands execute when `PRESENT` drains the FIFO, so instance tables, image
+  data, tile/cell maps and bitmap descriptors must remain unchanged until that
+  drain. Mutating a batch instance table after issuing a command but before
+  `PRESENT` changes what the earlier queued command draws.
 
 ### 5.6 Commands (`CMD` or FIFO word)
 
