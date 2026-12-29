@@ -1,4 +1,4 @@
-# arc1-syms crc32=0x7fe10071
+# arc1-syms crc32=0x85f808ea
 20000734 b alt_ground
 200003c8 b band_h
 2000072c b bombs

@@ -5,23 +5,32 @@ Alpha is extracted by treating the dominant corner colour as background
 (magenta-free SD output). Each sprite is cropped to its opaque bbox, then
 letterboxed onto the target canvas. Deterministic.
 """
-import sys, math
+import sys, math, glob as _g
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
 ROOT = Path(__file__).resolve().parent
-REPO = ROOT.parent.parent
+REPO = ROOT
+ASSETS = ROOT / "assets"
 OUT = ROOT / "dragons.h"
 
 # (name, source glob or file, target w, target h, frames)
+ASSET = {
+    "spr_player":   "players/player-dragon-{i+1}-*.png",
+    "spr_enemy":    "players/enemy-red-imp-1-*.png",
+    "spr_boss":     "players/enemy-big-winged-demon-*.png",
+    "spr_fireball": "effects/projectile-fire-orb-small-*.png",
+    "spr_expl_l":   "effects/explosion-frame-1-*.png",
+    "spr_pickup":   "effects/powerup-gold-star-*.png",
+}
 SPECS = [
-    ("spr_player",   "dragon_player/raw_{i:03d}.png", 48, 60, 2),
-    ("spr_enemy",    "dragon_enemy/raw_000.png",   40, 46, 1),
-    ("spr_boss",     "dragon_boss/raw_000.png",        96, 88, 1),
-    ("spr_fireball", "fx_fireball/raw_000.png",         6, 18, 1),
-    ("spr_expl_l",   "fx_explosion/raw_000.png",       64, 64, 1),
-    ("spr_pickup",   "fx_pickup/raw_000.png",          24, 24, 1),
+    ("spr_player",   "players/player-dragon-{idx}-*.png", 48, 60, 4),
+    ("spr_enemy",    "players/enemy-red-imp-1-*.png",      40, 46, 1),
+    ("spr_boss",     "players/enemy-big-winged-demon-*.png", 96, 88, 1),
+    ("spr_fireball", "effects/projectile-fire-orb-small-*.png", 6, 18, 1),
+    ("spr_expl_l",   "effects/explosion-frame-1-*.png",   64, 64, 1),
+    ("spr_pickup",   "effects/powerup-gold-star-*.png",    24, 24, 1),
 ]
 
 
@@ -65,7 +74,12 @@ def main():
     frames = []
     for name, pat, tw, th, nf in SPECS:
         for i in range(nf):
-            f = REPO / "spritegen" / "out" / (pat.format(i=i))
+            fpattern = pat.format(idx=i + 1) if "{idx}" in pat else pat
+            fpath = ASSETS / fpattern
+            matches = sorted(_g.glob(str(fpath)))
+            if not matches:
+                print("MISSING", fpattern); sys.exit(1)
+            f = Path(matches[0])
             if not f.exists():
                 print("MISSING", f); sys.exit(1)
             im = cutout(Image.open(f), tw, th)
