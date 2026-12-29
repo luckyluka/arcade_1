@@ -35,8 +35,8 @@
 #define SPD2 2,  6, 12,  2, 5, 36   /* Magma  */
 
 #define SHIP_COUNT 3
-#define SHIP_W SPR_PLAYER_W
-#define SHIP_H SPR_PLAYER_H
+#define SHIP_W SPR_PLAYER_0_W
+#define SHIP_H SPR_PLAYER_0_H
 
 /* ---------- foes ---------- */
 #define FOE_MAX 16
@@ -537,7 +537,7 @@ static void draw_player(void)
     int flags = 0u;
     if (invuln > 0 && (invuln / 4) % 2) return; /* blink */
     arcade1_sprite_rgba(px - SHIP_W / 2, py - SHIP_H,
-                        spr_player_rgba, SHIP_W, SHIP_H, flags);
+                        spr_player_0_rgba, SHIP_W, SHIP_H, flags);
 }
 
 static void draw_foes(void)
@@ -575,7 +575,8 @@ static void draw_pickups(void)
         struct drop *d = &drops[i];
         if (d->age < 0) continue;
         unsigned col = (d->kind == 0) ? C_GOLD : (d->kind == 1) ? 0xa8d8ffu : 0xff4040u;
-        arcade1_rect(d->x - 8, d->y - 8, 16, 16, col);
+        arcade1_sprite_rgba(d->x - 12, d->y - 12, spr_pickup_rgba, 24, 24, 0u);
+        arcade1_rect(d->x - 4, d->y - 4, 8, 8, col);
     }
 }
 
