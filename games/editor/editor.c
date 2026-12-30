@@ -1,6 +1,17 @@
 #include "arcade1.h"
 #include "project.h"
 
+#define PREG(base) (*(volatile unsigned int *)(ARCADE1_MMIO_BASE + 0x400u + (base)))
+#define PREG_VERSION 0x00u
+#define PREG_CMD     0x04u
+#define PREG_STATUS  0x08u
+#define PREG_ID      0x0Cu
+#define PREG_ADDR    0x10u
+#define PREG_LEN     0x14u
+#define PREG_NAME    0x18u
+#define PREG_TYPE    0x1Cu
+#define PREG_RESULT  0x20u
+
 #define SCREEN_W 960
 #define SCREEN_H 540
 
@@ -64,14 +75,59 @@ static unsigned tile_colours[TILE_COUNT];
 
 static void load_project(void)
 {
+    static const char name[] = PROJECT_NAME;
+    uint32_t addr = (uint32_t)(uintptr_t)name;
+
     memset(level, 0, sizeof(level));
-    project_missing = 1;
-    project_ready = 0;
+
+    PREG(PREG_NAME) = addr;
+    PREG(PREG_CMD) = ARCADE1_PROJECT_FIND;
+    if (PREG(PREG_STATUS) != ARCADE1_STORE_OK) {
+        if (PREG(PREG_STATUS) == ARCADE1_STORE_NOT_FOUND) {
+            project_missing = 1;
+            project_ready = 0;
+        }
+        return;
+    }
+    project_id = PREG(PREG_ID);
+
+    PREG(PREG_ID) = project_id;
+    PREG(PREG_ADDR) = (uint32_t)(uintptr_t)level;
+    PREG(PREG_LEN) = sizeof(level);
+    PREG(PREG_CMD) = ARCADE1_PROJECT_READ;
+    if (PREG(PREG_STATUS) != ARCADE1_STORE_OK ||
+        PREG(PREG_RESULT) != sizeof(level)) {
+        memset(level, 0, sizeof(level));
+        return;
+    }
+    project_ready = 1;
+    project_missing = 0;
 }
 
 static void save_project(void)
 {
-    /* Project store persistence disabled: new MMIO-based API not yet wired. */
+    if (project_ready) {
+        PREG(PREG_ID) = project_id;
+        PREG(PREG_TYPE) = PROJECT_TYPE | (PROJECT_VERSION << 16);
+        PREG(PREG_ADDR) = (uint32_t)(uintptr_t)level;
+        PREG(PREG_LEN) = sizeof(level);
+        PREG(PREG_CMD) = ARCADE1_PROJECT_UPDATE;
+        return;
+    }
+
+    if (project_missing) {
+        static const char name[] = PROJECT_NAME;
+        PREG(PREG_NAME) = (uint32_t)(uintptr_t)name;
+        PREG(PREG_TYPE) = PROJECT_TYPE | (PROJECT_VERSION << 16);
+        PREG(PREG_ADDR) = (uint32_t)(uintptr_t)level;
+        PREG(PREG_LEN) = sizeof(level);
+        PREG(PREG_CMD) = ARCADE1_PROJECT_CREATE;
+        if (PREG(PREG_STATUS) == ARCADE1_STORE_OK) {
+            project_id = PREG(PREG_ID);
+            project_ready = 1;
+            project_missing = 0;
+        }
+    }
 }
 
 static void init_tile_colours(void)
