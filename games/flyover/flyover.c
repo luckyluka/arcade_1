@@ -87,22 +87,31 @@
  */
 #include "arcade1.h"
 #include "asset.h"
-#include "assets.h"
 #include "level.h"
 #include "text.h"
-#include "ship8_half_rgba.h"
-#ifdef A2_SPRITES
-#include "sprites_rgba.h"
+#ifndef A2_SPRITES
+#define A2_SPRITES 1
 #endif
+#if A2_SPRITES
+#include "sprites_rgba.h"
+/* The A2 player art is 48x60 but the gameplay box and hit box stay on
+ * the 24x24 player cell (12x12 hit box at its centre). */
+#define PLAYER_W 24
+#define PLAYER_H 24
+#else
+#include "assets.h"
+#include "ship8_half_rgba.h"
 #include "orb_pickup_assets.h"
 #include "effects/bolt_cyan/bolt_cyan_assets.h"
 #include "effects/needle_cyan/needle_cyan_assets.h"
 #include "boom_combined_assets.h"
+#endif
 #include "bg_tiles_assets.h"
 #ifdef FLYOVER_W0_STAGE
 #include "w0_stage.h"
 #endif
 
+#if !A2_SPRITES
 /* 8-bpp effect frame tables (each _fNN is a separate static array) */
 static const unsigned char *const bolt_cyan_frames[BOLT_CYAN_FRAMES] = {
     bolt_cyan_f00, bolt_cyan_f01, bolt_cyan_f02, bolt_cyan_f03
@@ -120,6 +129,7 @@ static const unsigned char *const boom_small_frames[BOOM_SMALL_FRAMES] = {
     boom_small_f04, boom_small_f05, boom_small_f06, boom_small_f07,
     boom_small_f08, boom_small_f09, boom_small_f10, boom_small_f11
 };
+#endif
 
 #define SCREEN_W 960
 #define SCREEN_H 540
@@ -293,6 +303,10 @@ static int last_tap;          /* frame of the last B tap: the bomb's
 static int bomb_mark;         /* score at the last free bomb: every
                                * 3000 points the store refills        */
 static int applied = -1;      /* biome whose table is loaded; -1 = none */
+#if A2_SPRITES
+static int a2_bank;           /* player bank: -1 left, 0 centre, 1 right */
+static int a2_muzzle;         /* frames left on the muzzle flash        */
+#endif
 static int snd_timer, snd_len, snd_f0, snd_f1;
 static unsigned c_hud, c_score, c_lives, c_panel, c_edge, c_title, c_sub;
 static unsigned c_warn;        /* the pre-shot tell's red bar            */
@@ -330,7 +344,22 @@ static struct bg_inst bg_cloud_inst[BG_TILE_COLS * BG_VIS_ROWS];
 #define PATH_COUNT   8
 
 struct foe  { int x, y, kind, hp, vx, vy, fire, t, hold, ay, path, unit_idx; };
-struct shot { int x, y, vx, vy, team, age, dmg; }; /* team 0 = yours, 1 = theirs */
+/* A2 projectile styles (the legacy draw path ignores spr). */
+#define SHOT_NEEDLE 0
+#define SHOT_P1     1
+#define SHOT_P2     2
+#define SHOT_P3     3
+#define SHOT_HEAVY  4
+#define SHOT_ORB_S  5
+#define SHOT_ORB_M  6
+#define SHOT_RING   7
+#define SHOT_BEAM   8
+/* Explosion classes: x,y are the blast centre under A2. */
+#define BOOM_SMALL  0
+#define BOOM_MED    1
+#define BOOM_LARGE  2
+#define BOOM_BOMB   3
+struct shot { int x, y, vx, vy, team, age, dmg, spr; }; /* team 0 = yours, 1 = theirs */
 struct boom { int x, y, big, age; };          /* age < 0 = free */
 struct drop { int x, y, kind, age; };         /* age < 0 = free  */
 static struct foe  foes[FOE_MAX];
@@ -350,8 +379,14 @@ struct gobj { int x, y, kind, st, hp, fire; };
 static struct gobj gobjs[GOBJ_MAX];
 static const unsigned char go_hp[GO_KINDS]  = { 3, 4 };
 static const int           go_pts[GO_KINDS] = { 150, 100 };
+#if A2_SPRITES
+/* A2 ground art: a 36x36 turret base with barrel, a 64x48 AA battery. */
+static const unsigned char go_w[GO_KINDS]   = { 36, 64 };
+static const unsigned char go_h[GO_KINDS]   = { 44, 48 };
+#else
 static const unsigned char go_w[GO_KINDS]   = { 44, 60 };
 static const unsigned char go_h[GO_KINDS]   = { 44, 52 };
+#endif
 
 /* --- multi-part ground structures (authored, tied to dist) ------------
  * Ground structures replace the hash-scattered gobjs. Each is a set of
@@ -507,6 +542,311 @@ static int wscale(void)
     return s > 2 ? 2 : s;
 }
 
+#if A2_SPRITES
+/* --- A2 sprite-table helpers -------------------------------------------
+ * Every runtime sprite comes from the generated id-indexed table in
+ * sprites_rgba.h (built from sprite_registry.json).  Coordinates here are
+ * screen pixels; a2_draw_center() centres an image on (cx,cy). */
+static int a2_angle16(int vx, int vy)
+{
+    static const short dx[16] = {
+        0, 383, 707, 924, 1000, 924, 707, 383,
+        0, -383, -707, -924, -1000, -924, -707, -383
+    };
+    static const short dy[16] = {
+        -1000, -924, -707, -383, 0, 383, 707, 924,
+        1000, 924, 707, 383, 0, -383, -707, -924
+    };
+    int i, best = 0, bestd = -2147483647;
+    if (vx == 0 && vy == 0)
+        return 8;
+    for (i = 0; i < 16; i++) {
+        int d = vx * dx[i] + vy * dy[i];
+        if (d > bestd) {
+            bestd = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+static int a2_angle8(int vx, int vy)
+{
+    static const short dx[8] = { 0, 707, 1000, 707, 0, -707, -1000, -707 };
+    static const short dy[8] = { -1000, -707, 0, 707, 1000, 707, 0, -707 };
+    int i, best = 0, bestd = -2147483647;
+    if (vx == 0 && vy == 0)
+        return 4;
+    for (i = 0; i < 8; i++) {
+        int d = vx * dx[i] + vy * dy[i];
+        if (d > bestd) {
+            bestd = d;
+            best = i;
+        }
+    }
+    return best;
+}
+
+static void a2_draw_id(int id, int x, int y, unsigned flags)
+{
+    const spr_rgba_t *s;
+    if (id < 1 || id >= SPR_RGBA_COUNT)
+        return;
+    s = &spr_rgba_table[id];
+    if (!s->pix)
+        return;
+    gfx_sprite_rgba(x, y, s->pix, s->w, s->h, flags);
+}
+
+static void a2_draw_center(int id, int cx, int cy, unsigned flags)
+{
+    const spr_rgba_t *s;
+    if (id < 1 || id >= SPR_RGBA_COUNT)
+        return;
+    s = &spr_rgba_table[id];
+    if (!s->pix)
+        return;
+    gfx_sprite_rgba(cx - (int)s->w / 2, cy - (int)s->h / 2,
+                    s->pix, s->w, s->h, flags);
+}
+
+static int a2_frame_id(int first, int count, int period, int age)
+{
+    int f = 0;
+    if (count > 1 && period > 0)
+        f = (age / period) % count;
+    return first + f;
+}
+
+/* Animate using the period recorded in the registry table. */
+static int a2_anim(int first, int count, int age)
+{
+    int period = 0;
+    if (first >= 1 && first < SPR_RGBA_COUNT)
+        period = spr_rgba_table[first].period;
+    return a2_frame_id(first, count, period, age);
+}
+
+/* Aircraft shadows sit a constant (+8,+12) px down-right of the sprite. */
+static void a2_draw_center_shadow(int id, int cx, int cy, unsigned flags)
+{
+    a2_draw_center(id, cx + 8, cy + 12, flags);
+}
+
+static int a2_foe_bank(const struct foe *f)
+{
+    return f->vx < 0 ? -1 : (f->vx > 0 ? 1 : 0);
+}
+
+static int a2_foe_heli_id(int first, int age)
+{
+    return a2_frame_id(first, 4, 8, age);
+}
+
+/* Ground turret: base centred on (cx,cy), barrel rotated toward (tx,ty). */
+static void a2_draw_turret(int cx, int cy, int tx, int ty)
+{
+    int ang = a2_angle16(tx - cx, ty - cy);
+    a2_draw_id(SPR_ID_G_TURRET_BASE, cx - 18, cy - 18, 0);
+    a2_draw_id(SPR_ID_G_TURRET_BARREL_A0 + ang, cx - 8, cy - 14, 0);
+}
+
+/* One ground object at its box top-left (x,y). Used by the live pool and
+ * by the W0 stage target, so both stay on the same A1 art. */
+static void a2_draw_gobj(int kind, int x, int y, int fire)
+{
+    if (kind == GO_TURRET) {
+        int cx = x + (int)go_w[GO_TURRET] / 2;
+        int cy = y + 8 + 18;
+        a2_draw_turret(cx, cy, px + PLAYER_W / 2, py + PLAYER_H / 2);
+        if (altitude && fire <= 24 &&
+            y + (int)go_h[GO_TURRET] + 8 <= SCREEN_H)
+            arcade1_rect(x + (int)go_w[GO_TURRET] / 2 - 10,
+                         y + (int)go_h[GO_TURRET] + 2, 20, 4, c_warn);
+    } else {
+        int f = fire <= 24 ? 1 : (frame_no / 10) & 1;
+        a2_draw_id(SPR_ID_G_AA_BATTERY_F0 + f, x, y, 0);
+    }
+}
+
+/* Explosion classes: 0 small (32 px), 1 medium (64 px), 2 large
+ * (128 px), 3 player bomb blast (160 px). */
+static const unsigned char a2_boom_count[4] = { 6, 8, 10, 8 };
+static const unsigned char a2_boom_dur[4]   = { 18, 24, 36, 30 };
+static const unsigned short a2_boom_first[4] = {
+    SPR_ID_FX_EXPL_S_F0, SPR_ID_FX_EXPL_M_F0,
+    SPR_ID_FX_EXPL_L_F0, SPR_ID_FX_BOMB_BLAST_F0
+};
+
+static int a2_boom_class(int cls)
+{
+    return (cls < 0 || cls > 3) ? 0 : cls;
+}
+
+static void a2_draw_boom(const struct boom *b)
+{
+    int cls = a2_boom_class(b->big);
+    int n = a2_boom_count[cls], f;
+    if (b->age < 0)
+        return;
+    f = (b->age * n) / a2_boom_dur[cls];
+    if (f >= n)
+        f = n - 1;
+    a2_draw_center(a2_boom_first[cls] + f, b->x, b->y, 0);
+}
+
+static void a2_draw_shot(const struct shot *s)
+{
+    if (s->team == 0) {
+        if (s->spr == SHOT_HEAVY) {
+            int ang = a2_angle16(s->vx, s->vy);
+            a2_draw_center(SPR_ID_MISSILE_P_A0 + ang, s->x, s->y, 0);
+        } else {
+            int base = s->spr == SHOT_P2 ? SPR_ID_SHOT_P2_P1 :
+                       s->spr == SHOT_P3 ? SPR_ID_SHOT_P3_P1 :
+                                           SPR_ID_SHOT_P1_P1;
+            a2_draw_center(a2_anim(base, 2, s->age), s->x, s->y, 0);
+        }
+    } else {
+        int ang = a2_angle16(s->vx, s->vy);
+        switch (s->spr) {
+        case SHOT_ORB_S:
+            a2_draw_center(a2_anim(SPR_ID_EB_ORB_S_F0, 2, s->age),
+                           s->x, s->y, 0);
+            break;
+        case SHOT_ORB_M:
+            a2_draw_center(a2_anim(SPR_ID_EB_ORB_M_F0, 2, s->age),
+                           s->x, s->y, 0);
+            break;
+        case SHOT_RING:
+            a2_draw_center(a2_anim(SPR_ID_EB_RING_F0, 2, s->age),
+                           s->x, s->y, 0);
+            break;
+        case SHOT_BEAM:
+            a2_draw_center(a2_anim(SPR_ID_EB_BEAM_F0, 2, s->age),
+                           s->x, s->y, 0);
+            break;
+        default:
+            a2_draw_center(SPR_ID_EB_NEEDLE_A0 + ang, s->x, s->y, 0);
+            break;
+        }
+    }
+}
+
+static void a2_draw_drop(const struct drop *d)
+{
+    int base = d->kind == PICK_SHIELD ? SPR_ID_PK_MEDAL_SPIN_0 :
+               d->kind == PICK_BOMB ? SPR_ID_PK_BOMB_SPIN_0 :
+                                      SPR_ID_PK_POWER_SPIN_0;
+    a2_draw_id(a2_anim(base, 4, frame_no), d->x, d->y, 0);
+}
+
+static void a2_foe_draw(const struct foe *f)
+{
+    unsigned fl = (f->vy < 0) ? 0u : 2u;
+    int bank = a2_foe_bank(f);
+    int id;
+    switch (f->kind) {
+    case FOE_DIVER:
+        a2_draw_center_shadow(SPR_ID_E_SCOUT_SHADOW, f->x, f->y, fl);
+        a2_draw_center(SPR_ID_E_SCOUT, f->x, f->y, fl);
+        break;
+    case FOE_WEAVER:
+    case FOE_ACE:
+        if (f->kind == FOE_ACE && f->vx == 0)
+            bank = 0;
+        id = bank < 0 ? SPR_ID_E_INTERCEPTOR_BANK_L :
+             bank > 0 ? SPR_ID_E_INTERCEPTOR_BANK_R :
+                        SPR_ID_E_INTERCEPTOR_BANK_C;
+        a2_draw_center_shadow(SPR_ID_E_INTERCEPTOR_SHADOW, f->x, f->y, fl);
+        a2_draw_center(id, f->x, f->y, fl);
+        break;
+    case FOE_SENTRY:
+    case FOE_SHARK:
+        a2_draw_center_shadow(SPR_ID_E_HELI_SHADOW, f->x, f->y, fl);
+        a2_draw_center(a2_foe_heli_id(SPR_ID_E_HELI_F0, frame_no),
+                       f->x, f->y, fl);
+        a2_draw_center(a2_foe_heli_id(SPR_ID_E_HELI_ROTOR_0, frame_no + 2),
+                       f->x, f->y, fl);
+        break;
+    case FOE_DART:
+    case FOE_SLIME:
+        a2_draw_center(a2_frame_id(SPR_ID_E_DRONE_SPIN_0, 4, 8, frame_no),
+                       f->x, f->y, fl);
+        break;
+    case FOE_TANK: {
+        int hp0 = foe_hp[FOE_TANK];
+        int dmg = (f->hp * 3 > hp0 * 2) ? 0 :
+                  (f->hp * 3 > hp0) ? 1 : 2;
+        id = dmg == 0 ? SPR_ID_E_CARRIER :
+             dmg == 1 ? SPR_ID_E_CARRIER_DAMAGED :
+                        SPR_ID_E_CARRIER_CRITICAL;
+        a2_draw_center_shadow(SPR_ID_E_CARRIER_SHADOW, f->x, f->y, fl);
+        a2_draw_center(id, f->x, f->y, fl);
+        if (dmg > 0)
+            a2_draw_center(a2_frame_id(SPR_ID_FX_SMOKE_F0, 6, 12, frame_no),
+                           f->x - 24 + dmg * 8, f->y - 8, 0);
+        break;
+    }
+    case FOE_JACK:
+        a2_draw_center_shadow(SPR_ID_M_GUNSHIP_SHADOW, f->x, f->y, fl);
+        a2_draw_center(a2_frame_id(SPR_ID_M_GUNSHIP_F0, 4, 8, frame_no),
+                       f->x, f->y, fl);
+        a2_draw_center(a2_frame_id(SPR_ID_M_GUNSHIP_ROTOR_0, 4, 8,
+                                   frame_no + 2), f->x, f->y, fl);
+        break;
+    case FOE_BOSS: {
+        int topx = f->x - 84;
+        int topy = f->y - 96;
+        int dmg = (boss_max > 0 && f->hp * 3 > boss_max * 2) ? 0 :
+                  (boss_max > 0 && f->hp * 3 > boss_max) ? 1 : 2;
+        int tcx = (px + PLAYER_W / 2) - (topx + 38);
+        int tcy = (py + PLAYER_H / 2) - (topy + 48);
+        int ang = a2_angle16(tcx, tcy);
+        a2_draw_id(SPR_ID_B_ARM_L_ARM_L_D0 + dmg, topx + 0, topy + 48, 0);
+        a2_draw_id(SPR_ID_B_ARM_R_ARM_R_D0 + dmg, topx + 112, topy + 48, 0);
+        a2_draw_id(SPR_ID_B_BODY_BODY_D0 + dmg, topx + 36, topy + 48, 0);
+        a2_draw_id(SPR_ID_B_TURRET_L_TURRET_L_A0 + ang,
+                   topx + 20, topy + 30, 0);
+        tcx = (px + PLAYER_W / 2) - (topx + 130);
+        tcy = (py + PLAYER_H / 2) - (topy + 48);
+        ang = a2_angle16(tcx, tcy);
+        a2_draw_id(SPR_ID_B_TURRET_R_TURRET_R_A0 + ang,
+                   topx + 112, topy + 30, 0);
+        a2_draw_id(SPR_ID_B_CORE_CORE_D0 + ((frame_no / 8) & 1),
+                   topx + 68, topy + 80, 0);
+        break;
+    }
+    default:
+        break;
+    }
+}
+
+static void foe_box(int kind, int *cx, int *cy, int *cw, int *ch,
+                    int *w, int *h)
+{
+    int bw = 0, bh = 0, sw = 0, sh = 0;
+    switch (kind) {
+    case FOE_DIVER:  sw = 30;  sh = 34;  bw = 18; bh = 20; break;
+    case FOE_WEAVER: sw = 40;  sh = 46;  bw = 22; bh = 22; break;
+    case FOE_SENTRY: sw = 56;  sh = 56;  bw = 24; bh = 24; break;
+    case FOE_DART:   sw = 20;  sh = 20;  bw = 12; bh = 12; break;
+    case FOE_TANK:   sw = 112; sh = 84;  bw = 64; bh = 36; break;
+    case FOE_ACE:    sw = 40;  sh = 46;  bw = 22; bh = 22; break;
+    case FOE_SHARK:  sw = 56;  sh = 56;  bw = 24; bh = 24; break;
+    case FOE_SLIME:  sw = 20;  sh = 20;  bw = 12; bh = 12; break;
+    case FOE_JACK:   sw = 96;  sh = 88;  bw = 48; bh = 36; break;
+    case FOE_BOSS:   sw = 168; sh = 192; bw = 96; bh = 96; break;
+    default: break;
+    }
+    if (cx) *cx = -(bw / 2);
+    if (cy) *cy = -(bh / 2);
+    if (cw) *cw = bw;
+    if (ch) *ch = bh;
+    if (w)  *w = sw;
+    if (h)  *h = sh;
+}
+#else
 /* One sprite per kind — the draw and collision paths share it. */
 static const sprite4_ref *foe_ref(int kind)
 {
@@ -569,6 +909,7 @@ static const unsigned char *drop_frame(int kind, int idx)
     return idx == 0 ? orb_green_f00 : idx == 1 ? orb_green_f01 :
            idx == 2 ? orb_green_f02 : orb_green_f03;
 }
+#endif
 
 /* --- choosable ships (card 11.8) ----------------------------------------- */
 #define SHIP_COUNT 3
@@ -678,6 +1019,68 @@ static int overlap(int ax, int ay, int aw, int ah,
     return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 }
 
+/* Collision boxes are deliberately separate from the drawn art.  Under
+ * A2 the player's 48x60 sprite gets a 12x12 hit box at the centre of the
+ * 24x24 player cell; the old build keeps its legacy boxes. */
+static void player_box(int *x, int *y, int *w, int *h)
+{
+#if A2_SPRITES
+    *x = px + 6;
+    *y = py + 6;
+    *w = 12;
+    *h = 12;
+#else
+    *x = px + player_frames[0].cx;
+    *y = py + player_frames[0].cy;
+    *w = player_frames[0].cw;
+    *h = player_frames[0].ch;
+#endif
+}
+
+static void shot_box(const struct shot *s, int *x, int *y, int *w, int *h)
+{
+#if A2_SPRITES
+    if (s->team == 0) {
+        if (s->dmg > 1) {
+            *w = 6; *h = 16;
+        } else {
+            *w = 4; *h = 12;
+        }
+    } else {
+        *w = 4; *h = 10;
+    }
+    *x = s->x - *w / 2;
+    *y = s->y - *h / 2;
+#else
+    if (s->team == 0) {
+        *x = s->x + bolt_frames[0].cx;
+        *y = s->y + bolt_frames[0].cy;
+        *w = bolt_frames[0].cw;
+        *h = bolt_frames[0].ch;
+    } else {
+        *x = s->x + needle_frames[0].cx;
+        *y = s->y + needle_frames[0].cy;
+        *w = needle_frames[0].cw;
+        *h = needle_frames[0].ch;
+    }
+#endif
+}
+
+static void drop_box(const struct drop *d, int *x, int *y, int *w, int *h)
+{
+#if A2_SPRITES
+    *x = d->x;
+    *y = d->y;
+    *w = 24;
+    *h = 24;
+#else
+    *x = d->x + 20;
+    *y = d->y + 20;
+    *w = 24;
+    *h = 24;
+#endif
+}
+
 /* 32-bit avalanche hash: ground-object slots derive from this, never from
  * a table that could drift between builds. */
 static unsigned hash(unsigned x)
@@ -712,6 +1115,7 @@ static void init_world(void)
      * SPRITE8 (0xA) commands; legacy mode silently drops them. */
     GFX_REG_VIDEO_MODE = 0x3u;
 
+#if !A2_SPRITES
     /* the sixteen spritegen palettes land in banks 0..15 — every bank is
      * full after card 11.3 (assets.h declares them; asset_sprite4 selects
      * the bank per draw, this loads them) */
@@ -734,6 +1138,9 @@ static void init_world(void)
     gfx_pal_upload(5 * 256, boom_combined_pal_main, 256);   /* bank 5: boom_s+boom_b (shared) */
     /* bank 6: legacy boom_b palette; RGBA tile backgrounds need no bank */
     gfx_pal_upload(15 * 256, orb_pickup_pal_main, 256);   /* bank 15: pickup orbs (shared) */
+#else
+    (void)0;
+#endif
 
     c_hud    = arcade1_rgb(0x18, 0x1C, 0x28);
     c_score  = arcade1_rgb(0xFF, 0xE0, 0x60);
@@ -824,17 +1231,27 @@ static void pools_clear(void)
 static void fire_needle(struct foe *f)
 {
     int s;
+    int ew, eh;
     for (s = 0; s < SH_MAX; s++)
         if (shs[s].age < 0)
             break;
     if (s == SH_MAX)
         return;
+#if A2_SPRITES
+    foe_box(f->kind, 0, 0, 0, 0, &ew, &eh);
+    shs[s].x = f->x;
+    shs[s].y = f->y + eh / 2 - 2;
+    shs[s].vx = (px + PLAYER_W / 2 > f->x) ? 1 : -1;  /* lean at you */
+#else
+    (void)ew; (void)eh;
     shs[s].x = f->x + 16;
     shs[s].y = f->y + 30;
     shs[s].vx = (px + PLAYER_W / 2 > f->x + 17) ? 1 : -1;  /* lean at you */
+#endif
     shs[s].vy = NEEDLE_VY;
     shs[s].team = 1;
     shs[s].dmg = 1;
+    shs[s].spr = SHOT_NEEDLE;
     shs[s].age = 0;
 }
 
@@ -844,13 +1261,25 @@ static void fire_needle(struct foe *f)
 static void fire_aimed(struct foe *f)
 {
     int s, dx, dy, v;
+    int mx, my;
     for (s = 0; s < SH_MAX; s++)
         if (shs[s].age < 0)
             break;
     if (s == SH_MAX)
         return;
-    dx = (px + PLAYER_W / 2) - (f->x + 17);
-    dy = (py + PLAYER_H / 2) - (f->y + 30);
+#if A2_SPRITES
+    {
+        int ew, eh;
+        foe_box(f->kind, 0, 0, 0, 0, &ew, &eh);
+        mx = f->x;
+        my = f->y + eh / 2 - 2;
+    }
+#else
+    mx = f->x + 17;
+    my = f->y + 30;
+#endif
+    dx = (px + PLAYER_W / 2) - mx;
+    dy = (py + PLAYER_H / 2) - my;
     if (dy < 24)
         dy = 24;                     /* muzzle-to-player, never ~0 */
     v = (NEEDLE_VY * dx) / dy;
@@ -858,12 +1287,18 @@ static void fire_aimed(struct foe *f)
         v = NEEDLE_VY;
     if (v < -NEEDLE_VY)
         v = -NEEDLE_VY;
+#if A2_SPRITES
+    shs[s].x = mx;
+    shs[s].y = my;
+#else
     shs[s].x = f->x + 16;
     shs[s].y = f->y + 30;
+#endif
     shs[s].vx = v;
     shs[s].vy = NEEDLE_VY;
     shs[s].team = 1;
     shs[s].dmg = 1;
+    shs[s].spr = SHOT_NEEDLE;
     shs[s].age = 0;
 }
 
@@ -872,6 +1307,18 @@ static void fire_aimed(struct foe *f)
 static void fire_spray(struct foe *f)
 {
     int d;
+    int mx, my;
+#if A2_SPRITES
+    {
+        int ew, eh;
+        foe_box(f->kind, 0, 0, 0, 0, &ew, &eh);
+        mx = f->x;
+        my = f->y + eh / 2 - 4;
+    }
+#else
+    mx = f->x + 16;
+    my = f->y + 40;
+#endif
     for (d = -1; d <= 1; d++) {
         int s;
         for (s = 0; s < SH_MAX; s++)
@@ -879,12 +1326,13 @@ static void fire_spray(struct foe *f)
                 break;
         if (s == SH_MAX)
             return;
-        shs[s].x = f->x + 16;
-        shs[s].y = f->y + 40;
+        shs[s].x = mx;
+        shs[s].y = my;
         shs[s].vx = d;
         shs[s].vy = NEEDLE_VY;
         shs[s].team = 1;
         shs[s].dmg = 1;
+        shs[s].spr = SHOT_NEEDLE;
         shs[s].age = 0;
     }
 }
@@ -901,12 +1349,18 @@ static void fire_twin(struct foe *f)
                 break;
         if (s == SH_MAX)
             return;
+#if A2_SPRITES
+        shs[s].x = f->x + (side ? 10 : -10);
+        shs[s].y = f->y + 10;
+#else
         shs[s].x = f->x + (side ? ACE_W - 6 : 2);
         shs[s].y = f->y + 20;
+#endif
         shs[s].vx = 0;
         shs[s].vy = ACE_BOLT_VY;
         shs[s].team = 1;
         shs[s].dmg = 1;
+        shs[s].spr = SHOT_NEEDLE;
         shs[s].age = 0;
     }
 }
@@ -925,12 +1379,18 @@ static void fire_arc(struct foe *f)
                 break;
         if (s == SH_MAX)
             return;
+#if A2_SPRITES
+        shs[s].x = f->x + d * 12;
+        shs[s].y = f->y + 80;
+#else
         shs[s].x = f->x + foe_ref(f->kind)->w / 2 - 1 + d * 6;
         shs[s].y = f->y + foe_ref(f->kind)->h - 6;
+#endif
         shs[s].vx = d;
         shs[s].vy = NEEDLE_VY;
         shs[s].team = 1;
         shs[s].dmg = 1;
+        shs[s].spr = SHOT_NEEDLE;
         shs[s].age = 0;
     }
 }
@@ -939,8 +1399,15 @@ static void fire_arc(struct foe *f)
 static void fire_ground(const struct gobj *g)
 {
     int b, dx, dy, v;
-    dx = (px + PLAYER_W / 2) - (g->x + go_w[g->kind] / 2);
-    dy = (py + PLAYER_H / 2) - (g->y + go_h[g->kind] / 2);
+#if A2_SPRITES
+    int mx = g->x + go_w[g->kind] / 2;
+    int my = g->y + 26;
+#else
+    int mx = g->x + go_w[g->kind] / 2 - 1;
+    int my = g->y + go_h[g->kind] - 2;
+#endif
+    dx = (px + PLAYER_W / 2) - mx;
+    dy = (py + PLAYER_H / 2) - my;
     if (dy < 24)
         dy = 24;
     v = (NEEDLE_VY * dx) / dy;
@@ -955,12 +1422,13 @@ static void fire_ground(const struct gobj *g)
                 break;
         if (s == SH_MAX)
             return;
-        shs[s].x = g->x + go_w[g->kind] / 2 - 1;
-        shs[s].y = g->y + go_h[g->kind] - 2 - b * 10;
+        shs[s].x = mx;
+        shs[s].y = my - b * 10;
         shs[s].vx = v;
         shs[s].vy = NEEDLE_VY;
         shs[s].team = 1;
         shs[s].dmg = 1;
+        shs[s].spr = SHOT_NEEDLE;
         shs[s].age = 0;
     }
 }
@@ -969,6 +1437,18 @@ static void fire_ground(const struct gobj *g)
 static void fire_sniper(struct foe *f)
 {
     int b;
+    int mx, my;
+#if A2_SPRITES
+    {
+        int ew, eh;
+        foe_box(f->kind, 0, 0, 0, 0, &ew, &eh);
+        mx = f->x;
+        my = f->y + eh / 2 - 2;
+    }
+#else
+    mx = f->x + foe_ref(f->kind)->w / 2 - 1;
+    my = f->y + foe_ref(f->kind)->h;
+#endif
     for (b = 0; b < 3; b++) {
         int s;
         for (s = 0; s < SH_MAX; s++)
@@ -976,12 +1456,13 @@ static void fire_sniper(struct foe *f)
                 break;
         if (s == SH_MAX)
             return;
-        shs[s].x = f->x + foe_ref(f->kind)->w / 2 - 1;
-        shs[s].y = f->y + foe_ref(f->kind)->h - b * 10;
+        shs[s].x = mx;
+        shs[s].y = my - b * 10;
         shs[s].vx = 0;
         shs[s].vy = 6;
         shs[s].team = 1;
         shs[s].dmg = 1;
+        shs[s].spr = SHOT_NEEDLE;
         shs[s].age = 0;
     }
 }
@@ -995,12 +1476,18 @@ static void fire_mine(struct foe *f)
             break;
     if (s == SH_MAX)
         return;
+#if A2_SPRITES
+    shs[s].x = f->x;
+    shs[s].y = f->y;
+#else
     shs[s].x = f->x + foe_ref(f->kind)->w / 2 - 1;
     shs[s].y = f->y + foe_ref(f->kind)->h / 2;
+#endif
     shs[s].vx = 0;
     shs[s].vy = 1;
     shs[s].team = 1;
     shs[s].dmg = 1;
+    shs[s].spr = SHOT_NEEDLE;
     shs[s].age = 0;
 }
 
@@ -1100,9 +1587,14 @@ static void damage_gobj(struct gobj *g, int dmg)
     g->st = 2;
     gkills++;
     score_add(go_pts[g->kind], 2);
+#if A2_SPRITES
+    spawn_boom(g->x + go_w[g->kind] / 2, g->y + go_h[g->kind] / 2,
+               g->kind == GO_BUILDING ? BOOM_LARGE : BOOM_MED);
+#else
     spawn_boom(g->x + go_w[g->kind] / 2 - (g->kind == GO_BUILDING ? 32 : 16),
                g->y + go_h[g->kind] / 2 - (g->kind == GO_BUILDING ? 32 : 16),
                g->kind == GO_BUILDING);
+#endif
     sfx(700, 160, 14);
 }
 
@@ -1380,17 +1872,31 @@ static void damage_gpart(struct gstruct *gs, int pi, int dmg)
             struct gpart *qt = &gs->parts[q];
             if (qt->st == 1) {
                 qt->st = 0;
+#if A2_SPRITES
+                spawn_boom(qt->x + qt->w / 2, qt->y + qt->h / 2, BOOM_LARGE);
+#else
                 spawn_boom(qt->x + qt->w / 2 - 16, qt->y + qt->h / 2 - 16, 1);
+#endif
             }
         }
+#if A2_SPRITES
+        spawn_boom(pt->x + pt->w / 2, pt->y + pt->h / 2, BOOM_LARGE);
+#else
         spawn_boom(pt->x + pt->w / 2 - 16, pt->y + pt->h / 2 - 16, 1);
+#endif
         sfx(1400, 120, 30);
         return;
     }
 
     score_add(100, 1);
+#if A2_SPRITES
+    spawn_boom(pt->x + pt->w / 2, pt->y + pt->h / 2,
+               (pt->role == GP_CORE || pt->role == GP_PARKED) ?
+               BOOM_LARGE : BOOM_MED);
+#else
     spawn_boom(pt->x + pt->w / 2 - 16, pt->y + pt->h / 2 - 16,
                pt->role == GP_CORE || pt->role == GP_PARKED);
+#endif
     sfx(700, 160, 14);
 
     if (gs->kind == GST_AIRSTRIP && pt->role == GP_PARKED)
@@ -1471,6 +1977,36 @@ static void gstructs_draw(void)
                     arcade1_rect(dx, pt->y + pt->h / 2 - 1, 6, 2, c_go[0]);
                 break;
             }
+#if A2_SPRITES
+            case GP_PARKED:
+                a2_draw_center_shadow(SPR_ID_E_SCOUT_SHADOW,
+                                      pt->x + pt->w / 2,
+                                      pt->y + pt->h / 2, 0);
+                a2_draw_center(SPR_ID_E_SCOUT, pt->x + pt->w / 2,
+                               pt->y + pt->h / 2, 0);
+                break;
+            case GP_FLANK:
+                a2_draw_turret(pt->x + pt->w / 2, pt->y + pt->h / 2,
+                               px + PLAYER_W / 2, py + PLAYER_H / 2);
+                break;
+            case GP_CORE:
+                a2_draw_center(SPR_ID_B_CORE_CORE_D0 + ((frame_no / 8) & 1),
+                               pt->x + pt->w / 2, pt->y + pt->h / 2, 0);
+                break;
+            case GP_RADAR:
+                a2_draw_center(a2_frame_id(SPR_ID_G_RADAR_A0, 4, 16,
+                                           frame_no),
+                               pt->x + pt->w / 2, pt->y + pt->h / 2, 0);
+                break;
+            case GP_BUNKER:
+                a2_draw_center(SPR_ID_G_TURRET_BASE,
+                               pt->x + pt->w / 2, pt->y + pt->h / 2, 0);
+                break;
+            case GP_CAR:
+                a2_draw_center(SPR_ID_G_TANK_A4,
+                               pt->x + pt->w / 2, pt->y + pt->h / 2, 0);
+                break;
+#else
             case GP_PARKED:
                 asset_sprite4(&parked_frames[0], pt->x, pt->y, 0);
                 break;
@@ -1489,6 +2025,7 @@ static void gstructs_draw(void)
             case GP_CAR:
                 asset_sprite4(&convoy_frames[0], pt->x, pt->y, 0);
                 break;
+#endif
             }
         }
     }
@@ -1499,8 +2036,10 @@ static void collide_structs(void)
     int i, p, j;
     for (i = 0; i < SH_MAX; i++) {
         struct shot *s = &shs[i];
+        int sx, sy, sw, sh;
         if (s->age < 0 || s->team != 0)
             continue;
+        shot_box(s, &sx, &sy, &sw, &sh);
         for (j = 0; j < GST_MAX; j++) {
             struct gstruct *gs = &gstructs[j];
             if (gs->st != 1)
@@ -1509,8 +2048,7 @@ static void collide_structs(void)
                 struct gpart *pt = &gs->parts[p];
                 if (pt->st != 1 || pt->hp <= 0)
                     continue;
-                if (!overlap(s->x + bolt_frames[0].cx, s->y + bolt_frames[0].cy,
-                             bolt_frames[0].cw, bolt_frames[0].ch,
+                if (!overlap(sx, sy, sw, sh,
                              pt->x, pt->y, pt->w, pt->h))
                     continue;
                 s->age = -1;
@@ -1539,40 +2077,50 @@ static void flak_update(void)
     if (flak_timer > 0) {
         if (--flak_timer == 0) {
             /* fire a 3-needle volley up from ground at player's column */
+#if A2_SPRITES
+            int cx = px + PLAYER_W / 2;
+            int spread = 6;
+#else
+            int cx = px + PLAYER_W / 2 - 1;
+            int spread = 7;
+#endif
             for (s = 0; s < SH_MAX; s++)
                 if (shs[s].age < 0)
                     break;
             if (s < SH_MAX) {
-                shs[s].x = px + PLAYER_W / 2 - 1;
+                shs[s].x = cx;
                 shs[s].y = HUD_H + band_h + 4;
                 shs[s].vx = 0;
                 shs[s].vy = -6;
                 shs[s].team = 1;
                 shs[s].dmg = 1;
+                shs[s].spr = SHOT_NEEDLE;
                 shs[s].age = 0;
             }
             for (s = 0; s < SH_MAX; s++)
                 if (shs[s].age < 0)
                     break;
             if (s < SH_MAX) {
-                shs[s].x = px + PLAYER_W / 2 - 7;
+                shs[s].x = cx - spread;
                 shs[s].y = HUD_H + band_h + 4;
                 shs[s].vx = -1;
                 shs[s].vy = -6;
                 shs[s].team = 1;
                 shs[s].dmg = 1;
+                shs[s].spr = SHOT_NEEDLE;
                 shs[s].age = 0;
             }
             for (s = 0; s < SH_MAX; s++)
                 if (shs[s].age < 0)
                     break;
             if (s < SH_MAX) {
-                shs[s].x = px + PLAYER_W / 2 + 7;
+                shs[s].x = cx + spread;
                 shs[s].y = HUD_H + band_h + 4;
                 shs[s].vx = 1;
                 shs[s].vy = -6;
                 shs[s].team = 1;
                 shs[s].dmg = 1;
+                shs[s].spr = SHOT_NEEDLE;
                 shs[s].age = 0;
             }
             flak_timer = 20;        /* 20 frames between bursts (~1/3 s) */
@@ -1773,12 +2321,20 @@ static void level_step(void)
             flak_timer = e->b;
             flak_active = 1;
             break;
-        case EV_BOSS:
+        case EV_BOSS: {
+#if A2_SPRITES
+            int bw, bh;
+            foe_box(FOE_BOSS, 0, 0, 0, 0, &bw, &bh);
+            spawn_foe_at(FOE_BOSS, SCREEN_W / 2, -bh / 2,
+                         PATH_NONE, 1, 0);
+#else
             spawn_foe_at(FOE_BOSS,
                          (SCREEN_W - foe_ref(FOE_BOSS)->w) / 2,
                          -foe_ref(FOE_BOSS)->h, PATH_NONE, 1, 0);
+#endif
             wait_clear = 1;
             return;
+        }
         case EV_WAIT_CLEAR:
             if (enemies > 0) {
                 wait_clear = 1;
@@ -1977,11 +2533,11 @@ static void w0_collide(void)
         return;
     for (i = 0; i < SH_MAX; i++) {
         struct shot *s = &shs[i];
+        int sx, sy, sw, sh;
         if (s->age < 0 || s->team != 0)
             continue;
-        if (!overlap(s->x + bolt_frames[0].cx, s->y + bolt_frames[0].cy,
-                     bolt_frames[0].cw, bolt_frames[0].ch,
-                     tx, ty, tw, th))
+        shot_box(s, &sx, &sy, &sw, &sh);
+        if (!overlap(sx, sy, sw, sh, tx, ty, tw, th))
             continue;
         s->age = -1;
         hits_landed++;
@@ -1993,8 +2549,12 @@ static void w0_collide(void)
         w0_target_kills++;
         gkills++;
         score_add(go_pts[t->kind], 2);
+#if A2_SPRITES
+        spawn_boom(tx + tw / 2, ty + th / 2, BOOM_MED);
+#else
         spawn_boom(tx + tw / 2 - 16, ty + th / 2 - 16,
                    t->kind == GO_BUILDING ? 1 : 0);
+#endif
         sfx(700, 160, 14);
         break;
     }
@@ -2044,6 +2604,9 @@ static void w0_draw_ground(void)
         int tx, ty, tw, th, kind = w0_targets[0].kind;
         w0_target_rect(&tx, &ty, &tw, &th);
         if (ty + th > HUD_H && ty < SCREEN_H) {
+#if A2_SPRITES
+            a2_draw_gobj(kind, tx, ty, 0);
+#else
             if (kind == GO_TURRET) {
                 arcade1_rect(tx, ty, tw, th, c_go[0]);
                 arcade1_rect(tx + 6, ty + 6, tw - 12, th - 12, c_go[1]);
@@ -2055,6 +2618,7 @@ static void w0_draw_ground(void)
                 arcade1_rect(tx + 10, ty + th - 18, 12, 12, c_go[5]);
                 arcade1_rect(tx + tw - 22, ty + th - 18, 12, 12, c_go[5]);
             }
+#endif
         }
     }
 #endif
@@ -2081,10 +2645,17 @@ static void spawn_wave(void)
         for (s = 0; s < FOE_MAX; s++)
             if (foes[s].hp <= 0)
                 break;
-        if (s < FOE_MAX)
+        if (s < FOE_MAX) {
+#if A2_SPRITES
+            int bw, bh;
+            foe_box(FOE_BOSS, 0, 0, 0, 0, &bw, &bh);
+            spawn_foe(s, FOE_BOSS, SCREEN_W / 2, -bh / 2, 0);
+#else
             spawn_foe(s, FOE_BOSS,
                       (SCREEN_W - foe_ref(FOE_BOSS)->w) / 2,
                       -foe_ref(FOE_BOSS)->h, 0);   /* fully above the screen */
+#endif
+        }
         return;
     }
     for (k = 0; k < FOE_KINDS; k++) {
@@ -2167,6 +2738,15 @@ static void foes_update(void)
         foe_box(f->kind, 0, 0, 0, 0, &w, &eh);
         /* shared wall bounce for non-cross paths */
         if (f->path != PATH_CROSS_R && f->path != PATH_CROSS_L) {
+#if A2_SPRITES
+            if (f->x < w / 2 + 8) {
+                f->x = w / 2 + 8;
+                f->vx = 1;
+            } else if (f->x > SCREEN_W - w / 2 - 8) {
+                f->x = SCREEN_W - w / 2 - 8;
+                f->vx = -1;
+            }
+#else
             if (f->x < 8) {
                 f->x = 8;
                 f->vx = 1;
@@ -2174,6 +2754,7 @@ static void foes_update(void)
                 f->x = SCREEN_W - w - 8;
                 f->vx = -1;
             }
+#endif
         }
         if (f->path != PATH_NONE && f->path < PATH_COUNT) {
             path_step(f);
@@ -2308,8 +2889,13 @@ static void booms_update(void)
         if (b->age < 0)
             continue;
         b->age++;
+#if A2_SPRITES
+        if (b->age >= a2_boom_dur[a2_boom_class(b->big)])
+            b->age = -1;
+#else
         if (b->age >= (b->big ? BOOM_BIG_FRAMES * 3 : BOOM_SMALL_FRAMES * 2))
             b->age = -1;
+#endif
     }
 }
 
@@ -2352,8 +2938,13 @@ static void spawn_drop(const struct foe *f)
             break;
     if (i == PICK_MAX)
         return;
+#if A2_SPRITES
+    drops[i].x = f->x - 12;
+    drops[i].y = f->y - 12;
+#else
     drops[i].x = f->x + foe_ref(f->kind)->w / 2 - 16;
     drops[i].y = f->y + foe_ref(f->kind)->h / 2 - 16;
+#endif
     drops[i].kind = k;
     drops[i].age = 0;
     n_drops++;
@@ -2398,9 +2989,18 @@ static void damage_foe(struct foe *f, int dmg)
     kills++;
     score_add(foe_pts[f->kind], 1);
     foe_box(f->kind, &ebx, &eby, &ebw, &ebh, &ew, &eh);
+#if A2_SPRITES
+    /* A2 boom coordinates are the blast centre; one class per hull. */
+    spawn_boom(f->x, f->y,
+               f->kind == FOE_BOSS || f->kind == FOE_TANK ||
+               f->kind == FOE_JACK ? BOOM_LARGE :
+               (f->kind == FOE_DART || f->kind == FOE_SLIME) ?
+               BOOM_SMALL : BOOM_MED);
+#else
     /* the boss goes down in the big blast, the fleet in the small one */
     spawn_boom(f->x + ew / 2 - 32, f->y + eh / 2 - 32,
                f->kind == FOE_BOSS);
+#endif
     spawn_drop(f);
     sfx(900, 220, 12);
     if (f->kind == FOE_BOSS)
@@ -2418,7 +3018,12 @@ static void fire_bolt(void)
         if (s == SH_MAX)
             break;
         shs[s].x = px + vol_dx[v][k][n];
+#if A2_SPRITES
+        shs[s].y = py - 4;
+        shs[s].spr = k >= 3 ? SHOT_P3 : (k >= 2 ? SHOT_P2 : SHOT_P1);
+#else
         shs[s].y = py + 8;
+#endif
         shs[s].vx = vol_vx[v][k][n];
         shs[s].vy = -7;
         shs[s].team = 0;
@@ -2427,6 +3032,9 @@ static void fire_bolt(void)
     }
     shots += n;
     fire_timer = sd->fire_delay;
+#if A2_SPRITES
+    a2_muzzle = 6;
+#endif
     sfx(1600, 800, 5);
 }
 
@@ -2441,8 +3049,14 @@ static void fire_heavy(void)
             break;
     if (s == SH_MAX)
         return;
+#if A2_SPRITES
+    shs[s].x = px + PLAYER_W / 2;
+    shs[s].y = py - 4;
+    shs[s].spr = SHOT_HEAVY;
+#else
     shs[s].x = px + PLAYER_W / 2 - 8;
     shs[s].y = py + 4;
+#endif
     shs[s].vx = 0;
     shs[s].vy = -6;
     shs[s].team = 0;
@@ -2451,6 +3065,9 @@ static void fire_heavy(void)
     shots++;
     fire_timer = 30;
     charge = 0;
+#if A2_SPRITES
+    a2_muzzle = 6;
+#endif
     sfx(1200, 400, 8);
 }
 
@@ -2475,7 +3092,11 @@ static void use_bomb(void)
             if (gobjs[i].st == 1)
                 damage_gobj(&gobjs[i], 4);
     in_clear = 0;
+#if A2_SPRITES
+    spawn_boom(px + PLAYER_W / 2, py + PLAYER_H / 2, BOOM_BOMB);
+#else
     spawn_boom(px + PLAYER_W / 2 - 64, py + PLAYER_H / 2 - 64, 1);
+#endif
     sfx(1400, 120, 30);
 }
 
@@ -2501,7 +3122,11 @@ static void player_hit(int dmg)
     chain_t = 0;
     hit_t = 0;
     lives--;
+#if A2_SPRITES
+    spawn_boom(px + PLAYER_W / 2, py + PLAYER_H / 2, BOOM_LARGE);
+#else
     spawn_boom(px + PLAYER_W / 2 - 64, py + PLAYER_H / 2 - 64, 1);
+#endif
     sfx(600, 40, 45);
     if (lives <= 0) {
         hp = 0;
@@ -2527,21 +3152,23 @@ static void player_hit(int dmg)
 static void collide(void)
 {
     int i, j;
-    const sprite4_ref *pref = &player_frames[0];
+    int plx, ply, plw, plh;
+    player_box(&plx, &ply, &plw, &plh);
 
     /* your bolts vs the fleet */
     for (i = 0; i < SH_MAX; i++) {
         struct shot *s = &shs[i];
+        int sx, sy, sw, sh;
         if (s->age < 0 || s->team != 0)
             continue;
+        shot_box(s, &sx, &sy, &sw, &sh);
         for (j = 0; j < FOE_MAX; j++) {
             struct foe *f = &foes[j];
             int ebx, eby, ebw, ebh, ew, eh;
             if (f->hp <= 0)
                 continue;
             foe_box(f->kind, &ebx, &eby, &ebw, &ebh, &ew, &eh);
-            if (!overlap(s->x + bolt_frames[0].cx, s->y + bolt_frames[0].cy,
-                         bolt_frames[0].cw, bolt_frames[0].ch,
+            if (!overlap(sx, sy, sw, sh,
                          f->x + ebx, f->y + eby, ebw, ebh))
                 continue;
             s->age = -1;
@@ -2556,14 +3183,15 @@ static void collide(void)
     if (altitude)
         for (i = 0; i < SH_MAX; i++) {
             struct shot *s = &shs[i];
+            int sx, sy, sw, sh;
             if (s->age < 0 || s->team != 0)
                 continue;
+            shot_box(s, &sx, &sy, &sw, &sh);
             for (j = 0; j < GOBJ_MAX; j++) {
                 struct gobj *g = &gobjs[j];
                 if (g->st != 1)
                     continue;
-                if (!overlap(s->x + bolt_frames[0].cx, s->y + bolt_frames[0].cy,
-                             bolt_frames[0].cw, bolt_frames[0].ch,
+                if (!overlap(sx, sy, sw, sh,
                              g->x, g->y, go_w[g->kind], go_h[g->kind]))
                     continue;
                 s->age = -1;
@@ -2584,11 +3212,11 @@ static void collide(void)
     /* pickups vs you: touch collects, even mid-invulnerability */
     for (i = 0; i < PICK_MAX; i++) {
         struct drop *d = &drops[i];
+        int dx, dy, dw, dh;
         if (d->age < 0)
             continue;
-        /* fx.py orbs are 64x64; hit the centre 24x24 */
-        if (!overlap(d->x + 20, d->y + 20, 24, 24,
-                     px + pref->cx, py + pref->cy, pref->cw, pref->ch))
+        drop_box(d, &dx, &dy, &dw, &dh);
+        if (!overlap(dx, dy, dw, dh, plx, ply, plw, plh))
             continue;
         d->age = -1;
         picks++;
@@ -2610,11 +3238,11 @@ static void collide(void)
     /* their needles vs you — the shield eats the first hit and breaks */
     for (i = 0; i < SH_MAX; i++) {
         struct shot *s = &shs[i];
+        int sx, sy, sw, sh;
         if (s->age < 0 || s->team != 1)
             continue;
-        if (overlap(s->x + needle_frames[0].cx, s->y + needle_frames[0].cy,
-                    needle_frames[0].cw, needle_frames[0].ch,
-                    px + pref->cx, py + pref->cy, pref->cw, pref->ch)) {
+        shot_box(s, &sx, &sy, &sw, &sh);
+        if (overlap(sx, sy, sw, sh, plx, ply, plw, plh)) {
             s->age = -1;
             if (shield) {
                 shield = 0;
@@ -2636,14 +3264,18 @@ static void collide(void)
             continue;
         foe_box(f->kind, &ebx, &eby, &ebw, &ebh, &ew, &eh);
         if (overlap(f->x + ebx, f->y + eby, ebw, ebh,
-                    px + pref->cx, py + pref->cy, pref->cw, pref->ch)) {
+                    plx, ply, plw, plh)) {
             if (f->kind == FOE_BOSS) {
                 damage_foe(f, 3);
             } else {
                 f->hp = 0;
                 enemies--;
-    spawn_boom(f->x + ew / 2 - 32,
-               f->y + eh / 2 - 32, 0);
+#if A2_SPRITES
+                spawn_boom(f->x, f->y, BOOM_MED);
+#else
+                spawn_boom(f->x + ew / 2 - 32,
+                           f->y + eh / 2 - 32, 0);
+#endif
             }
             if (shield) {
                 shield = 0;
@@ -2671,7 +3303,11 @@ static void drops_update(void)
         if (d->age < 0)
             continue;
         d->y += 6;
+#if A2_SPRITES
+        tx = px + PLAYER_W / 2 - 12;           /* your column, drop-centred */
+#else
         tx = px + PLAYER_W / 2 - 16;           /* your column, drop-centred */
+#endif
         if (d->x + 2 < tx)
             d->x += 4;
         else if (d->x - 2 > tx)
@@ -2750,6 +3386,10 @@ static void reset_flight(void)
     fire_timer = 0;
     invuln = 90;
     spawn_timer = FIRST_WAVE_T;     /* a calm opening: time to find the pad */
+#if A2_SPRITES
+    a2_bank = 0;
+    a2_muzzle = 0;
+#endif
 #ifdef FLYOVER_W0_STAGE
     if (w0_stage_active) {
         scroll = 0;
@@ -2963,6 +3603,10 @@ static void flight(unsigned pad)
         hit_t--;
     if (fire_timer > 0)
         fire_timer--;
+#if A2_SPRITES
+    if (a2_muzzle > 0)
+        a2_muzzle--;
+#endif
 
     if (pad & BTN_RIGHT)
         px_fp += sd->speed_fp;
@@ -2982,6 +3626,9 @@ static void flight(unsigned pad)
         py_fp = (SCREEN_H - PLAYER_H) << 4;
     px = px_fp >> 4;
     py = py_fp >> 4;
+#if A2_SPRITES
+    a2_bank = (pad & BTN_LEFT) ? -1 : ((pad & BTN_RIGHT) ? 1 : 0);
+#endif
 
     if ((pad & BTN_A) && fire_timer <= 0)
         fire_bolt();
@@ -3138,7 +3785,13 @@ static void draw_gobjs(void)
         if (g->st == 2) {
             arcade1_rect(g->x + 4, g->y + 8, w - 8, h - 16, c_go[4]);
             arcade1_rect(g->x + 12, g->y + 16, w - 24, h - 32, c_go[0]);
-        } else if (g->kind == GO_TURRET) {
+        }
+#if A2_SPRITES
+        else {
+            a2_draw_gobj(g->kind, g->x, g->y, g->fire);
+        }
+#else
+        else if (g->kind == GO_TURRET) {
             arcade1_rect(g->x, g->y, w, h, c_go[0]);
             arcade1_rect(g->x + 6, g->y + 6, w - 12, h - 12, c_go[1]);
             arcade1_rect(g->x + w / 2 - 4, g->y + h / 2, 8, h / 2 + 4, c_go[0]);
@@ -3150,6 +3803,7 @@ static void draw_gobjs(void)
             arcade1_rect(g->x + 10, g->y + h - 18, 12, 12, c_go[5]);
             arcade1_rect(g->x + w - 22, g->y + h - 18, 12, 12, c_go[5]);
         }
+#endif
     }
 }
 
@@ -3297,69 +3951,47 @@ static void draw(void)
      * flip back nose-up so they never fly board-first. */
     for (i = 0; i < FOE_MAX; i++) {
         struct foe *f = &foes[i];
-        const sprite4_ref *r;
-        unsigned fl;
         if (f->hp <= 0)
             continue;
-        r = foe_ref(f->kind);
-        fl = (f->vy < 0) ? 0u : 2u;
-#ifdef A2_SPRITES
-        if (f->kind == FOE_DIVER)
-            gfx_sprite_rgba(f->x - SPR_E_SCOUT_W / 2, f->y - SPR_E_SCOUT_H / 2,
-                        spr_e_scout_rgba, SPR_E_SCOUT_W, SPR_E_SCOUT_H, fl);
-        else if (f->kind == FOE_WEAVER)
-            gfx_sprite_rgba(f->x - SPR_E_INTERCEPTOR_BANK_C_W / 2, f->y - SPR_E_INTERCEPTOR_BANK_C_H / 2,
-                        spr_e_interceptor_bank_c_rgba, SPR_E_INTERCEPTOR_BANK_C_W, SPR_E_INTERCEPTOR_BANK_C_H, fl);
-        else if (f->kind == FOE_SENTRY || f->kind == FOE_SHARK)
-            gfx_sprite_rgba(f->x - SPR_E_HELI_F0_W / 2, f->y - SPR_E_HELI_F0_H / 2,
-                        spr_e_heli_f0_rgba, SPR_E_HELI_F0_W, SPR_E_HELI_F0_H, fl);
-        else if (f->kind == FOE_DART || f->kind == FOE_SLIME)
-            gfx_sprite_rgba(f->x - SPR_E_DRONE_SPIN_0_W / 2, f->y - SPR_E_DRONE_SPIN_0_H / 2,
-                        spr_e_drone_spin_0_rgba, SPR_E_DRONE_SPIN_0_W, SPR_E_DRONE_SPIN_0_H, fl);
-        else if (f->kind == FOE_ACE || f->kind == FOE_TANK)
-            gfx_sprite_rgba(f->x - SPR_E_CARRIER_W / 2, f->y - SPR_E_CARRIER_H / 2,
-                        spr_e_carrier_rgba, SPR_E_CARRIER_W, SPR_E_CARRIER_H, fl);
-        else if (f->kind == FOE_JACK)
-            gfx_sprite_rgba(f->x - SPR_M_GUNSHIP_F0_W / 2, f->y - SPR_M_GUNSHIP_F0_H / 2,
-                        spr_m_gunship_f0_rgba, SPR_M_GUNSHIP_F0_W, SPR_M_GUNSHIP_F0_H, fl);
-        else if (f->kind == FOE_BOSS)
-            gfx_sprite_rgba(f->x - SPR_M_GUNSHIP_F0_W / 2, f->y - SPR_M_GUNSHIP_F0_H / 2,
-                        spr_m_gunship_f0_rgba, SPR_M_GUNSHIP_F0_W, SPR_M_GUNSHIP_F0_H, fl);
-        else
-            asset_sprite4(r, f->x, f->y, f->vy < 0 ? 2u : 0u);
+#if A2_SPRITES
+        a2_foe_draw(f);
 #else
-        if (f->kind == 0)
-            gfx_sprite_rgba(f->x - SHIP8_003_W / 2, f->y - SHIP8_003_H / 2,
-                        ship8_003_rgba, SHIP8_003_W, SHIP8_003_H, fl);
-        else if (f->kind == 1)
-            gfx_sprite_rgba(f->x - SHIP8_008_W / 2, f->y - SHIP8_008_H / 2,
-                        ship8_008_rgba, SHIP8_008_W, SHIP8_008_H, fl);
-        else if (f->kind == 2)
-            gfx_sprite_rgba(f->x - SHIP8_009_W / 2, f->y - SHIP8_009_H / 2,
-                        ship8_009_rgba, SHIP8_009_W, SHIP8_009_H, fl);
-        else if (f->kind == 3)
-            gfx_sprite_rgba(f->x - SHIP8_010_W / 2, f->y - SHIP8_010_H / 2,
-                        ship8_010_rgba, SHIP8_010_W, SHIP8_010_H, fl);
-        else if (f->kind == 4)
-            gfx_sprite_rgba(f->x - SHIP8_011_W / 2, f->y - SHIP8_011_H / 2,
-                        ship8_011_rgba, SHIP8_011_W, SHIP8_011_H, fl);
-        else if (f->kind == 5)
-            gfx_sprite_rgba(f->x - SHIP8_012_W / 2, f->y - SHIP8_012_H / 2,
-                        ship8_012_rgba, SHIP8_012_W, SHIP8_012_H, fl);
-        else if (f->kind == 6)
-            gfx_sprite_rgba(f->x - SHIP8_014_W / 2, f->y - SHIP8_014_H / 2,
-                        ship8_014_rgba, SHIP8_014_W, SHIP8_014_H, fl);
-        else if (f->kind == 7)
-            gfx_sprite_rgba(f->x - SHIP8_015_W / 2, f->y - SHIP8_015_H / 2,
-                        ship8_015_rgba, SHIP8_015_W, SHIP8_015_H, fl);
-        else if (f->kind == 8)
-            gfx_sprite_rgba(f->x - SHIP8_016_W / 2, f->y - SHIP8_016_H / 2,
-                        ship8_016_rgba, SHIP8_016_W, SHIP8_016_H, fl);
-        else if (f->kind == 9)
-            gfx_sprite_rgba(f->x - SHIP8_013_W / 2, f->y - SHIP8_013_H / 2,
-                        ship8_013_rgba, SHIP8_013_W, SHIP8_013_H, fl);
-        else
-            asset_sprite4(r, f->x, f->y, f->vy < 0 ? 2u : 0u);
+        {
+            const sprite4_ref *r = foe_ref(f->kind);
+            unsigned fl = (f->vy < 0) ? 0u : 2u;
+            if (f->kind == 0)
+                gfx_sprite_rgba(f->x - SHIP8_003_W / 2, f->y - SHIP8_003_H / 2,
+                            ship8_003_rgba, SHIP8_003_W, SHIP8_003_H, fl);
+            else if (f->kind == 1)
+                gfx_sprite_rgba(f->x - SHIP8_008_W / 2, f->y - SHIP8_008_H / 2,
+                            ship8_008_rgba, SHIP8_008_W, SHIP8_008_H, fl);
+            else if (f->kind == 2)
+                gfx_sprite_rgba(f->x - SHIP8_009_W / 2, f->y - SHIP8_009_H / 2,
+                            ship8_009_rgba, SHIP8_009_W, SHIP8_009_H, fl);
+            else if (f->kind == 3)
+                gfx_sprite_rgba(f->x - SHIP8_010_W / 2, f->y - SHIP8_010_H / 2,
+                            ship8_010_rgba, SHIP8_010_W, SHIP8_010_H, fl);
+            else if (f->kind == 4)
+                gfx_sprite_rgba(f->x - SHIP8_011_W / 2, f->y - SHIP8_011_H / 2,
+                            ship8_011_rgba, SHIP8_011_W, SHIP8_011_H, fl);
+            else if (f->kind == 5)
+                gfx_sprite_rgba(f->x - SHIP8_012_W / 2, f->y - SHIP8_012_H / 2,
+                            ship8_012_rgba, SHIP8_012_W, SHIP8_012_H, fl);
+            else if (f->kind == 6)
+                gfx_sprite_rgba(f->x - SHIP8_014_W / 2, f->y - SHIP8_014_H / 2,
+                            ship8_014_rgba, SHIP8_014_W, SHIP8_014_H, fl);
+            else if (f->kind == 7)
+                gfx_sprite_rgba(f->x - SHIP8_015_W / 2, f->y - SHIP8_015_H / 2,
+                            ship8_015_rgba, SHIP8_015_W, SHIP8_015_H, fl);
+            else if (f->kind == 8)
+                gfx_sprite_rgba(f->x - SHIP8_016_W / 2, f->y - SHIP8_016_H / 2,
+                            ship8_016_rgba, SHIP8_016_W, SHIP8_016_H, fl);
+            else if (f->kind == 9)
+                gfx_sprite_rgba(f->x - SHIP8_013_W / 2, f->y - SHIP8_013_H / 2,
+                            ship8_013_rgba, SHIP8_013_W, SHIP8_013_H, fl);
+            else
+                asset_sprite4(r, f->x, f->y, f->vy < 0 ? 2u : 0u);
+        }
 #endif
         /* The tell: a gun foe marks itself for the last 0.4 s before it
          * shoots (fire counts down to 0 only when a shot is coming —
@@ -3375,6 +4007,20 @@ static void draw(void)
         }
     }
 
+#if A2_SPRITES
+    for (i = 0; i < SH_MAX; i++) {
+        struct shot *s = &shs[i];
+        if (s->age < 0)
+            continue;
+        a2_draw_shot(s);
+    }
+    for (i = 0; i < PICK_MAX; i++) {
+        struct drop *d = &drops[i];
+        if (d->age < 0)
+            continue;
+        a2_draw_drop(d);
+    }
+#else
     for (i = 0; i < SH_MAX; i++) {
         struct shot *s = &shs[i];
         if (s->age < 0)
@@ -3404,17 +4050,32 @@ static void draw(void)
                     drop_frame(d->kind, (frame_no / 4) % drop_frames(d->kind)),
                     64, 64, 15u, 0u);
     }
+#endif
 
     /* two looks for two kinds of grace: a scratch (hit_t) flickers fast,
      * every 2 frames; a respawn or a shield break blinks slowly, every 8 */
+#if A2_SPRITES
+    if (state == 0 || state == 3 ||
+        (state == 1 && (!invuln ||
+                        (((invuln >> (hit_t > 0 ? 1 : 3)) & 1) == 0)))) {
+        int cx = px + PLAYER_W / 2;
+        int cy = py + PLAYER_H / 2;
+        int first = a2_bank < 0 ? SPR_ID_SHIP_PLAYER_BANK_L_F1 :
+                    a2_bank > 0 ? SPR_ID_SHIP_PLAYER_BANK_R_F1 :
+                                  SPR_ID_SHIP_PLAYER_BANK_C_F1;
+        a2_draw_center_shadow(SPR_ID_SHIP_PLAYER_SHADOW, cx, cy, 0);
+        a2_draw_center(first + ((frame_no / 6) & 1), cx, cy, 0);
+        if (a2_muzzle > 0) {
+            int mf = (6 - a2_muzzle) / 2;
+            if (mf > 2)
+                mf = 2;
+            a2_draw_center(SPR_ID_FX_MUZZLE_F0 + mf, cx, py - 4, 0);
+        }
+    }
+#else
     if (state == 0 || state == 3 ||
         (state == 1 && (!invuln ||
                         (((invuln >> (hit_t > 0 ? 1 : 3)) & 1) == 0))))
-#ifdef A2_SPRITES
-        gfx_sprite_rgba(px + PLAYER_W / 2 - SPR_SHIP_PLAYER_BANK_C_F1_W / 2,
-                    py + PLAYER_H - SPR_SHIP_PLAYER_BANK_C_F1_H,
-                    spr_ship_player_bank_c_f1_rgba, SPR_SHIP_PLAYER_BANK_C_F1_W, SPR_SHIP_PLAYER_BANK_C_F1_H, 0u);
-#else
         gfx_sprite_rgba(px + PLAYER_W / 2 - SHIP8_007_W / 2,
                     py + PLAYER_H - SHIP8_007_H,
                     ship8_007_rgba, SHIP8_007_W, SHIP8_007_H, 0u);
@@ -3465,6 +4126,9 @@ static void draw(void)
         struct boom *b = &booms[i];
         if (b->age < 0)
             continue;
+#if A2_SPRITES
+        a2_draw_boom(b);
+#else
         if (b->big) {
             int f = b->age / 3;
             if (f >= BOOM_BIG_FRAMES)
@@ -3478,6 +4142,7 @@ static void draw(void)
             gfx_sprite8(b->x - 16, b->y - 16, boom_small_frames[f],
                         BOOM_SMALL_W, BOOM_SMALL_H, 5u, 0u);
         }
+#endif
     }
 
     draw_hud();
