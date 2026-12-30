@@ -17,6 +17,8 @@
 #   make verify G=flyover    -> build + warnings + smoke + determinism
 #   make clean               -> remove the build outputs (`make cli` restores)
 
+
+
 .DEFAULT_GOAL := all
 
 CC      ?= gcc
@@ -28,7 +30,8 @@ LDFLAGS += -shared
 TARGET  := arcade1_libretro.so
 SRC     := src/arcade1/machine.c src/arcade1/memory.c src/arcade1/cpu.c \
            src/arcade1/exec.c src/arcade1/timer.c src/arcade1/video.c \
-           src/arcade1/audio.c src/arcade1/rom.c src/libretro/libretro.c
+           src/arcade1/audio.c src/arcade1/rom.c src/libretro/libretro.c \
+		   src/arcade1/project_store.c
 
 # Everything buildable lands here (gitignored): the CLI, the generated
 # sdk_data.c, and whatever a run writes. Order-only ("|") so its presence
@@ -81,10 +84,14 @@ android-arm64: $(A64_TARGET)
 android-arm: $(A32_TARGET)
 
 $(A64_TARGET): $(SRC)
-	$(A64_CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) $(ZLIB_LIBS)
+	$(A64_CC) $(CFLAGS) -DARCADE1_V05 \
+		-DARCADE1_WIDTH=960 -DARCADE1_HEIGHT=540 \
+		$(LDFLAGS) -o $@ $(SRC) $(ZLIB_LIBS)
 
 $(A32_TARGET): $(SRC)
-	$(A32_CC) $(CFLAGS) $(LDFLAGS) -o $@ $(SRC) $(ZLIB_LIBS)
+	$(A32_CC) $(CFLAGS) -DARCADE1_V05 \
+		-DARCADE1_WIDTH=960 -DARCADE1_HEIGHT=540 \
+		$(LDFLAGS) -o $@ $(SRC) $(ZLIB_LIBS)
 
 $(TESTDIR):
 	@mkdir -p $(TESTDIR)
