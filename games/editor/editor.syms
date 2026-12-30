@@ -1,0 +1,13 @@
+# arc1-syms crc32=0x166dc305
+200006bc b active_tile
+200006c0 B _ebss
+20000008 D _edata
+20000020 b level
+200006b0 b previous_pad
+20000008 B _sbss
+20000000 D _sdata
+20000004 d sel_h
+20000000 d sel_w
+200006b4 b sel_x
+200006b8 b sel_y
+20000008 b tile_colours
