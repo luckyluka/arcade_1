@@ -105,7 +105,7 @@ $(TESTDIR):
 # GENERATOR does, and programs/ is archived: archive/programs/ is its source
 # now.
 CLI_BIN    := $(TESTDIR)/arcade1
-CLI_SRC    := archive/tools/arcade1.c src/arcade1/machine.c \
+CLI_SRC    := src/cli/arcade1.c src/arcade1/machine.c \
               src/arcade1/memory.c src/arcade1/cpu.c src/arcade1/exec.c \
               src/arcade1/timer.c src/arcade1/video.c src/arcade1/audio.c \
               src/arcade1/rom.c src/arcade1/store.c src/arcade1/project.c \
@@ -115,13 +115,13 @@ CLI_SRC    := archive/tools/arcade1.c src/arcade1/machine.c \
 SDK_FILES  := crt0.S link.ld arcade1.h gfx.h arcade1_map.h asset.h text.h project.h
 SDK_DATA   := $(TESTDIR)/sdk_data.c
 
-$(SDK_DATA): $(addprefix archive/programs/,$(SDK_FILES)) \
-        archive/tools/gen_sdk_data.awk archive/tools/sdk_data.h | $(TESTDIR)
+$(SDK_DATA): $(addprefix src/arcade1/,$(SDK_FILES)) \
+        src/arcade1/gen_sdk_data.awk src/arcade1/sdk_data.h | $(TESTDIR)
 	@{ echo "/* GENERATED from archive/programs by gen_sdk_data.awk — do not edit. */"; \
 	   echo '#include "sdk_data.h"'; \
 	   for f in $(SDK_FILES); do \
 	     echo "const char sdk_$$(printf '%s' $$f | tr . _ )[] ="; \
-	     awk -f archive/tools/gen_sdk_data.awk archive/programs/$$f; \
+	     awk -f src/arcade1/gen_sdk_data.awk src/arcade1/$$f; \
 	     echo '    ;'; \
 	   done; \
 	   echo '/* The embedded set, in embed order — `arcade1 info` lists it. */'; \
@@ -134,11 +134,11 @@ $(SDK_DATA): $(addprefix archive/programs/,$(SDK_FILES)) \
 	   echo '    (unsigned)(sizeof sdk_files / sizeof sdk_files[0]);'; \
 	 } > $@.tmp && mv $@.tmp $@
 
-$(CLI_BIN): $(CLI_SRC) archive/tools/sdk_data.h $(SDK_DATA) \
-        archive/tests/state_hash.h | $(TESTDIR)
+$(CLI_BIN): $(CLI_SRC) src/arcade1/sdk_data.h $(SDK_DATA) \
+        src/arcade1/state_hash.h | $(TESTDIR)
 	$(CC) $(CFLAGS) $(PLAY_CFLAGS) -DARCADE1_V05 \
 	    -DARCADE1_WIDTH=960 -DARCADE1_HEIGHT=540 \
-	    -Iarchive/tests -Iarchive/tools -Isrc/cli -Iarcforge/c \
+	    -Isrc/arcade1 -Isrc/cli -Iarcforge/c \
 	    -o $@ $(CLI_SRC) $(SDK_DATA) $(PLAY_LIBS) $(ZLIB_LIBS)
 
 cli: $(CLI_BIN)
@@ -172,15 +172,15 @@ bggen-demo-golden: bggen-demo
 	cmp build/bggen_demo.run1 build/bggen_demo.run2
 
 # v1/v2 ARC1 packer
-build/packarc1: archive/tools/packarc1.c src/arcade1/rom.c src/arcade1/memory.h src/arcade1/rom.h | $(TESTDIR)
-	$(CC) $(CFLAGS) -I src/arcade1 -o $@ archive/tools/packarc1.c src/arcade1/rom.c $(ZLIB_LIBS)
+build/packarc1: src/arcade1/packarc1.c src/arcade1/rom.c src/arcade1/memory.h src/arcade1/rom.h | $(TESTDIR)
+	$(CC) $(CFLAGS) -I src/arcade1 -o $@ src/arcade1/packarc1.c src/arcade1/rom.c $(ZLIB_LIBS)
 
 # Legacy v0.4 machine build: 480x270, 256-entry palette, 4-bpp sprites.
 # Kept separate so v0.4 games/goldens can still be built and run.
 CLI_V04_BIN  := $(TESTDIR)/arcade1-v04
-$(CLI_V04_BIN): $(CLI_SRC) archive/tools/sdk_data.h $(SDK_DATA) \
-        archive/tests/state_hash.h | $(TESTDIR)
-	$(CC) $(CFLAGS) $(PLAY_CFLAGS) -Iarchive/tests -Iarchive/tools -Isrc/cli -Iarcforge/c \
+$(CLI_V04_BIN): $(CLI_SRC) src/arcade1/sdk_data.h $(SDK_DATA) \
+        src/arcade1/state_hash.h | $(TESTDIR)
+	$(CC) $(CFLAGS) $(PLAY_CFLAGS) -Isrc/arcade1 -Isrc/cli -Iarcforge/c \
 	    -o $@ $(CLI_SRC) $(SDK_DATA) $(PLAY_LIBS) $(ZLIB_LIBS)
 
 cli-v04: $(CLI_V04_BIN)
