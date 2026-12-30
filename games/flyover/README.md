@@ -258,21 +258,23 @@ The fleet's six kinds map to ships by silhouette separation (card 11.1):
 diver = foe_a, weaver = foe_b, plus the four above. The orb strips are
 the pickups (card 11.2); their colour is the label.
 
-**Runtime ships are the half-size 8-bpp kits.** The table above is the
-legacy 4-bpp `assets.h` metadata (still used for a few legacy reference sizes);
-`flyover.c` draws the 8-bpp `ship8_*_c` frames from
-`ship8_half_assets.h`. That header is generated deterministically by
-`gen_ship8_half.py` from the full-size `ship8_*_assets.h` kits (`003`
-and `007`–`016`): each frame is 2x2 box-downsampled to half width and
+**Runtime ships are half-size styled 32-bit RGBA kits.** The table above
+is the legacy 4-bpp `assets.h` metadata (still used for a few legacy
+reference sizes). `flyover.c` draws the `ship8_*_rgba` sprites from
+`ship8_half_rgba.h`, generated deterministically by
+`gen_ship8_half_rgba.py` from the full-size `ship8_*_assets.h` kits
+(`003`, `007`–`016`): each frame is 2x2 box-downsampled to half width and
 height (64 px tall: player `007` 39×64, enemies 38–60×64, boss `013`
-55×64), palette-quantised to the ship's existing 256-colour palette,
-and emitted under the same `SHIP8_*` / `ship8_*_c` / `ship8_*_pal_main`
-names. The compositor has no scale command, so shipping the half-size
-arrays at 1:1 is what puts the ships at half visual size; gameplay
-hitboxes, muzzle offsets, wall bounds and blast placement keep their
-legacy coordinates/dimensions. Run
-`python3 games/flyover/gen_ship8_half.py` to regenerate and
-`python3 games/flyover/gen_ship8_half.py --check` to check staleness.
+55×64) with proportional edge alpha, then repainted into a muted
+material palette (steel-blue, warm stone, rust, deep ink) with the same
+procedural grain, top-left lighting and edge bevel as the RGBA tile
+backgrounds. No palette bank is needed. The compositor has no scale
+command, so shipping the half-size arrays at 1:1 is what puts the ships
+at half visual size; gameplay hitboxes, muzzle offsets, wall bounds and
+blast placement keep their legacy coordinates/dimensions. Run
+`python3 games/flyover/gen_ship8_half_rgba.py` to regenerate and
+`--check` to test staleness. The older `ship8_half_assets.h` /
+`gen_ship8_half.py` 8-bpp kit remains in the tree but is no longer drawn.
 
 The four **biome backgrounds** are not sprite sheets: `gen_bg_tiles.py`
 procedurally generates 32×32 32-bit RGBA tiles (autotiled against

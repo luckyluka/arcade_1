@@ -210,5 +210,5 @@ Use `--strict` to fail on bad draw addresses/colour truncation, and
 
 For larger art, keep generated asset headers beside the game source and
 `#include` them (see `games/flyover/gen_bg_tiles.py` and
-`games/flyover/gen_ship8_half.py` for deterministic generators). `arcade1
-build` compiles C/headers; it does not convert PNGs by itself.
+`games/flyover/gen_ship8_half_rgba.py` for deterministic generators).
+`arcade1 build` compiles C/headers; it does not convert PNGs by itself.
