@@ -20,6 +20,8 @@ extern const char sdk_arcade1_map_h[];/* programs/arcade1_map.h */
 extern const char sdk_asset_h[];      /* programs/asset.h      */
 extern const char sdk_text_h[];       /* programs/text.h       */
 extern const char sdk_project_h[];      /* programs/project.h    */
+extern const char sdk_memory_h[];      /* programs/memory.h     */
+extern const char sdk_store_h[];       /* programs/store.h      */
 
 /* The embedded set itself, in the order the Makefile embeds it. Generated
  * from the same list that produces the arrays above, so `arcade1 info` can

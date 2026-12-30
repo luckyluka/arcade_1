@@ -101,6 +101,7 @@
 #include "rom.h"
 #include "sdk_data.h"    /* the embedded guest SDK (via -Itools) */
 #include "state_hash.h"   /* the golden state/fb fingerprints (via -Itests) */
+#include "store_file.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1453,17 +1454,17 @@ static int cmd_run(int argc, char **argv)
     const char *pad_trace_path = NULL;
     const char *audio_path = NULL;      /* --audio FILE: the WAV dump      */
     unsigned frames = 600, capture_every = 1, var_every = 0;
-    unsigned scale = 1;              /* capture upscale, 1..8 (A3) */
-    int format_png = 0;              /* capture-dir extension: .png? */
+    unsigned scale = 1;                 /* capture upscale, 1..8 (A3) */
+    int format_png = 0;                 /* capture-dir extension: .png? */
     int inspect = 0;    int quiet = 0;    int strict = 0;
     int bench = 0;                      /* H1 step 5: --bench frame timings  */
     double *bench_ms = NULL;            /* one entry per frame timed         */
     bench_work_t work;                  /* per-frame work, exact over the run */
     unsigned long long prev_instret = 0;
     struct timespec bench_t0, bench_t1;
-    int live = 0;                      /* --live: the play window (SDL3)    */
-    int frames_set = 0;                /* did --frames appear on the line?  */
-    unsigned long long skipped = 0;   /* M29: out-of-window source reads */
+    int live = 0;                       /* --live: the play window (SDL3)    */
+    int frames_set = 0;                 /* did --frames appear on the line?  */
+    unsigned long long skipped = 0;    /* M29: out-of-window source reads */
     unsigned long long color_trunc = 0; /* V4 4.4: colours cut to 16 bits   */
     static uint8_t img[ARCADE1_IMAGE_HEADER_SIZE + ARCADE1_ROM_SIZE];
     static arcade1_machine_t m;
@@ -1474,45 +1475,80 @@ static int cmd_run(int argc, char **argv)
     arcade1_input_t in;
     FILE *pad_trace = NULL;
 
+    /* Desktop Project Store. */
+    FILE *save_file = NULL;
+    arcade1_store_dev_t save_dev;
+    arcade1_store_t save_store;
+    char save_path[1024];
+
     for (int i = 0; i < argc; i++) {
         const char *a = argv[i];
-        if (!strcmp(a, "--frames") && i + 1 < argc) {      frames = (unsigned)strtoul(argv[++i], NULL, 10); frames_set = 1; }
-        else if (!strcmp(a, "--input") && i + 1 < argc)    input_path = argv[++i];
-        else if (!strcmp(a, "--capture") && i + 1 < argc)  capture = argv[++i];
-        else if (!strcmp(a, "--capture-dir") && i + 1 < argc) capture_dir = argv[++i];
-        else if (!strcmp(a, "--capture-every") && i + 1 < argc) capture_every = (unsigned)strtoul(argv[++i], NULL, 10);
+
+        if (!strcmp(a, "--frames") && i + 1 < argc) {
+            frames = (unsigned)strtoul(argv[++i], NULL, 10);
+            frames_set = 1;
+        }
+        else if (!strcmp(a, "--input") && i + 1 < argc)
+            input_path = argv[++i];
+        else if (!strcmp(a, "--capture") && i + 1 < argc)
+            capture = argv[++i];
+        else if (!strcmp(a, "--capture-dir") && i + 1 < argc)
+            capture_dir = argv[++i];
+        else if (!strcmp(a, "--capture-every") && i + 1 < argc)
+            capture_every = (unsigned)strtoul(argv[++i], NULL, 10);
         else if (!strcmp(a, "--format") && i + 1 < argc) {
             const char *fmt = argv[++i];
-            if (!strcmp(fmt, "png"))       format_png = 1;
-            else if (!strcmp(fmt, "ppm"))  format_png = 0;
+
+            if (!strcmp(fmt, "png"))
+                format_png = 1;
+            else if (!strcmp(fmt, "ppm"))
+                format_png = 0;
             else {
-                fprintf(stderr, "arcade1 run: --format must be png or ppm (got '%s')\n", fmt);
+                fprintf(stderr,
+                        "arcade1 run: --format must be png or ppm "
+                        "(got '%s')\n", fmt);
                 return 2;
             }
         }
-        else if (!strcmp(a, "--scale") && i + 1 < argc) scale = (unsigned)strtoul(argv[++i], NULL, 10);
-        else if (!strcmp(a, "--png-store"))             g_png_store = 1;
-        else if (!strcmp(a, "--record") && i + 1 < argc)    record_path = argv[++i];
-        else if (!strcmp(a, "--live"))                      live = 1;
-        else if (!strcmp(a, "--syms") && i + 1 < argc)     syms_path = argv[++i];
-        else if (!strcmp(a, "--vars") && i + 1 < argc)     var_list = argv[++i];
-        else if (!strcmp(a, "--var-every") && i + 1 < argc) var_every = (unsigned)strtoul(argv[++i], NULL, 10);
-        else if (!strcmp(a, "--pad-trace") && i + 1 < argc) pad_trace_path = argv[++i];
-        else if (!strcmp(a, "--audio") && i + 1 < argc) audio_path = argv[++i];
-        else if (!strcmp(a, "--inspect")) inspect = 1;
-        else if (!strcmp(a, "--quiet"))                    quiet = 1;
-        else if (!strcmp(a, "--strict"))                   strict = 1;
-        else if (!strcmp(a, "--bench"))                    bench = 1;
+        else if (!strcmp(a, "--scale") && i + 1 < argc)
+            scale = (unsigned)strtoul(argv[++i], NULL, 10);
+        else if (!strcmp(a, "--png-store"))
+            g_png_store = 1;
+        else if (!strcmp(a, "--record") && i + 1 < argc)
+            record_path = argv[++i];
+        else if (!strcmp(a, "--live"))
+            live = 1;
+        else if (!strcmp(a, "--syms") && i + 1 < argc)
+            syms_path = argv[++i];
+        else if (!strcmp(a, "--vars") && i + 1 < argc)
+            var_list = argv[++i];
+        else if (!strcmp(a, "--var-every") && i + 1 < argc)
+            var_every = (unsigned)strtoul(argv[++i], NULL, 10);
+        else if (!strcmp(a, "--pad-trace") && i + 1 < argc)
+            pad_trace_path = argv[++i];
+        else if (!strcmp(a, "--audio") && i + 1 < argc)
+            audio_path = argv[++i];
+        else if (!strcmp(a, "--inspect"))
+            inspect = 1;
+        else if (!strcmp(a, "--quiet"))
+            quiet = 1;
+        else if (!strcmp(a, "--strict"))
+            strict = 1;
+        else if (!strcmp(a, "--bench"))
+            bench = 1;
         else if (a[0] == '-') {
             fprintf(stderr, "arcade1 run: unknown option '%s'\n", a);
             return 2;
-        } else if (!rom_path) {
+        }
+        else if (!rom_path) {
             rom_path = a;
-        } else {
+        }
+        else {
             fprintf(stderr, "arcade1 run: unexpected argument '%s'\n", a);
             return 2;
         }
     }
+
     if (!rom_path || frames == 0 || capture_every == 0 ||
         (var_every && !var_list)) {
         fprintf(stderr,
@@ -1553,8 +1589,10 @@ static int cmd_run(int argc, char **argv)
                 "  exits 3 (clean message) without SDL3 or a display.\n");
         return 2;
     }
+
     if (scale < 1 || scale > 8) {
-        fprintf(stderr, "arcade1 run: --scale must be 1..8 (got %u)\n", scale);
+        fprintf(stderr,
+                "arcade1 run: --scale must be 1..8 (got %u)\n", scale);
         return 2;
     }
 
@@ -1569,6 +1607,7 @@ static int cmd_run(int argc, char **argv)
                     "a script; they must not drive the same run\n");
             return 2;
         }
+
         if (!frames_set)
             frames = UINT_MAX;
     }
@@ -1579,298 +1618,458 @@ static int cmd_run(int argc, char **argv)
      * the machine itself. Host timing is diagnostic and never enters a hash. */
     if (bench) {
         if (live && !frames_set) {
-            fprintf(stderr, "arcade1 run: --bench needs a --frames bound\n");
+            fprintf(stderr,
+                    "arcade1 run: --bench needs a --frames bound\n");
             return 2;
         }
+
         bench_ms = (double *)malloc((size_t)frames * sizeof *bench_ms);
         if (bench_ms == 0) {
-            fprintf(stderr, "arcade1 run: --bench cannot allocate %u timing "
+            fprintf(stderr,
+                    "arcade1 run: --bench cannot allocate %u timing "
                     "slots\n", frames);
             return 1;
         }
+
         memset(&work, 0, sizeof work);
     }
 
     /* --vars without --syms: auto-load the sidecar `arcade1 build` writes
-     * beside the image (game.arc1 -> game.syms). No sidecar is a clear,
-     * teachable error, not a usage error (ROADMAP_V3 card A1). */
+     * beside the image (game.arc1 -> game.syms). */
     if (var_list && !syms_path) {
         static char side[1024];
 
         syms_path_for_image(rom_path, side, sizeof side);
+
         if (access(side, R_OK) != 0) {
             fprintf(stderr,
                     "arcade1: no symbols for %s: build with 'arcade1 build' "
                     "(writes game.syms) or pass --syms FILE\n", rom_path);
             return 2;
         }
+
         syms_path = side;
     }
 
-    /* Fail fast on an unwritable record file (before running anything). A
-     * live session's length is unknown at open, so its header differs. */
+    /* Fail fast on an unwritable record file. */
     if (record_path) {
         const int rec = live ? record_open_live(record_path)
                              : record_open(record_path, frames);
+
         if (rec != 0)
             return 1;
     }
 
-    /* The pad trace: one line per frame, the pad the guest actually saw.
-     * Opened before the run so an unwritable path fails before any work. */
+    /* The pad trace. */
     if (pad_trace_path) {
         pad_trace = fopen(pad_trace_path, "w");
+
         if (!pad_trace) {
-            fprintf(stderr, "arcade1 run: cannot write the pad trace '%s'\n",
+            fprintf(stderr,
+                    "arcade1 run: cannot write the pad trace '%s'\n",
                     pad_trace_path);
             return 1;
         }
     }
 
-    /* The audio dump: one WAV of the device's samples, opened before the run
-     * so an unwritable path fails before any work (like --pad-trace). */
+    /* The audio dump. */
     if (audio_path && wav_open(audio_path) != 0)
         return 1;
 
-    /* Load the image (accept a raw flat binary too, like the tests). */
+    /* Load the image. */
     f = fopen(rom_path, "rb");
+
     if (!f) {
         fprintf(stderr, "arcade1: cannot open '%s'\n", rom_path);
         return 1;
     }
+
     n = fread(img, 1, sizeof img, f);
     fclose(f);
+
     if (n == 0 || n > sizeof img) {
-        fprintf(stderr, "arcade1: '%s' is empty or too large\n", rom_path);
+        fprintf(stderr,
+                "arcade1: '%s' is empty or too large\n", rom_path);
         return 1;
     }
+
     rom = img;
     rom_size = n;
+
     int      img_have_crc = 0;
     uint32_t img_crc = 0;
     arcade1_image_t parsed;
+
     memset(&parsed, 0, sizeof(parsed));
 
     if (arcade1_image_recognized(img, n)) {
-        const arcade1_image_err_t err = arcade1_image_parse(img, n, &parsed);
+        const arcade1_image_err_t err =
+            arcade1_image_parse(img, n, &parsed);
+
         if (err != ARCADE1_IMAGE_OK) {
-            fprintf(stderr, "arcade1: '%s': %s\n", rom_path,
-                    arcade1_image_strerror(err));
+            fprintf(stderr, "arcade1: '%s': %s\n",
+                    rom_path, arcade1_image_strerror(err));
             return 1;
         }
+
         rom = parsed.payload;
         rom_size = parsed.payload_size;
-        img_have_crc = 1;                   /* header bytes 12..15, LE */
+        img_have_crc = 1;
+
         if (parsed.payload_size)
             img_crc = arcade1_crc32(parsed.payload, parsed.payload_size);
         else
-            img_crc = (uint32_t)img[12] | (uint32_t)img[13] << 8 |
-                      (uint32_t)img[14] << 16 | (uint32_t)img[15] << 24;
+            img_crc = (uint32_t)img[12] |
+                      (uint32_t)img[13] << 8 |
+                      (uint32_t)img[14] << 16 |
+                      (uint32_t)img[15] << 24;
     }
 
     if (input_path && load_input(input_path) != 0)
         return 1;
+
     if (syms_path && load_syms(syms_path) != 0)
         return 1;
-    if (syms_path && g_syms_have_crc && img_have_crc && g_syms_crc != img_crc) {
+
+    if (syms_path && g_syms_have_crc &&
+        img_have_crc && g_syms_crc != img_crc) {
         fprintf(stderr,
                 "arcade1: syms file belongs to a different build "
                 "(syms crc 0x%08x vs image 0x%08x); "
-                "rebuild or pass the matching file\n", g_syms_crc, img_crc);
+                "rebuild or pass the matching file\n",
+                g_syms_crc, img_crc);
         return 2;
     }
+
     if (var_list && resolve_vars(var_list) != 0)
         return 1;
 
+    /*
+     * Machine + persistent Project Store.
+     *
+     * editor.arc1 -> editor.sav
+     *
+     * The store is attached before arcade1_reset(), so the Project
+     * device remains connected when the machine is reset.
+     */
     arcade1_init(&m);
+
+    if (live) {
+        snprintf(save_path, sizeof save_path, "%s", rom_path);
+
+        char *dot = strrchr(save_path, '.');
+
+        if (dot)
+            strcpy(dot, ".sav");
+        else
+            strncat(save_path, ".sav",
+                    sizeof save_path - strlen(save_path) - 1);
+
+        if (arcade1_store_file_open(save_path,
+                                    &save_file,
+                                    &save_dev) != 0) {
+            fprintf(stderr,
+                    "arcade1: cannot open save file '%s'\n",
+                    save_path);
+            arcade1_image_free(&parsed);
+            return 1;
+        }
+
+        fprintf(stderr, "arcade1: opening save file '%s'\n", save_path);
+
+        arcade1_store_attach(&save_store, save_dev, NULL, 0);
+        m.project.store = &save_store;
+    }
+
     arcade1_reset(&m);
+
     arcade1_clear_asset(&m.bus);
+
     if (parsed.aset &&
-        arcade1_load_asset(&m.bus, parsed.aset, parsed.aset_size) != parsed.aset_size) {
+        arcade1_load_asset(&m.bus,
+                           parsed.aset,
+                           parsed.aset_size) != parsed.aset_size) {
         fprintf(stderr, "arcade1: ASET did not load\n");
         arcade1_image_free(&parsed);
+
+        if (save_file)
+            fclose(save_file);
+
         return 1;
     }
-    if (arcade1_load_rom(&m.bus, rom, (uint32_t)rom_size) != rom_size) {
+
+    if (arcade1_load_rom(&m.bus,
+                         rom,
+                         (uint32_t)rom_size) != rom_size) {
         fprintf(stderr, "arcade1: ROM did not load\n");
         arcade1_image_free(&parsed);
+
+        if (save_file)
+            fclose(save_file);
+
         return 1;
     }
+
     arcade1_image_free(&parsed);
+
     arcade1_set_firmware(&m, true);
 
-    /* Open the play window last, before the loop: if it cannot open, exit 3
-     * cleanly and take back a record file this run just created (nothing was
-     * played, so the file would be a header-only stub). */
+    /* Open the play window last. */
     if (live && live_setup(rom_path, scale) != 0) {
         if (record_path) {
             record_close(0);
             unlink(record_path);
         }
+
         if (pad_trace)
             fclose(pad_trace);
-        if (g_wav) {                /* nothing was played: take it back */
+
+        if (g_wav) {
             wav_close();
             unlink(g_wav_path);
         }
+
         live_shutdown();
+
+        if (save_file)
+            fclose(save_file);
+
         return 3;
     }
 
-    /* `fr` outlives the loop: it equals `frames` for a scripted run, and the
-     * number actually played when R/ESC ends a live session early. */
+    /* `fr` outlives the loop. */
     {
-    unsigned fr = 0;
+        unsigned fr = 0;
 
-    for (; fr < frames; fr++) {
-        if (live) {
-            if (live_poll())            /* R / ESC / window close: stop here */
-                break;
-            live_input(&in);
-        } else {
-            input_for_frame(fr, &in);
-        }
-        arcade1_set_input(&m, &in);
-        record_frame(fr, &in);
-        if (pad_trace)
-            fprintf(pad_trace, "frame %4u pad 0x%02X\n", fr, pad_bits(&in));
-        if (bench)
-            clock_gettime(CLOCK_MONOTONIC, &bench_t0);
-        arcade1_run_frame(&m);
-        if (bench) {
-            /* One frame of work, exactly: frame_totals was written by the
-             * frame that just ran, and instret is cumulative so its delta is
-             * this frame's execution. */
-            const unsigned long long px_here =
-                (unsigned long long)
-                arcade1_video_frame_totals(&m.video)->pixels_written;
-            const unsigned long long inst_here =
-                (unsigned long long)m.cpu.instret - prev_instret;
+        for (; fr < frames; fr++) {
+            if (live) {
+                if (live_poll())
+                    break;
 
-            clock_gettime(CLOCK_MONOTONIC, &bench_t1);
-            bench_ms[fr] =
-                (double)(bench_t1.tv_sec - bench_t0.tv_sec) * 1000.0 +
-                (double)(bench_t1.tv_nsec - bench_t0.tv_nsec) / 1000000.0;
-            work.px_last = px_here;
-            work.inst_last = inst_here;
-            work.px_total += px_here;
-            work.inst_total += inst_here;
-            if (px_here > work.px_max)
-                work.px_max = px_here;
-            if (inst_here > work.inst_max)
-                work.inst_max = inst_here;
-            prev_instret = (unsigned long long)m.cpu.instret;
-        }
-        /* The dump takes the frame's samples the machine just rendered. It
-         * sits outside the --bench sample: host I/O, not machine work. */
-        if (g_wav && wav_write(arcade1_audio(&m),
-                               arcade1_audio_frames(&m)) != 0) {
-            wav_close();
-            record_close(fr);
+                live_input(&in);
+            }
+            else {
+                input_for_frame(fr, &in);
+            }
+
+            arcade1_set_input(&m, &in);
+            record_frame(fr, &in);
+
             if (pad_trace)
-                fclose(pad_trace);
-            if (live)
-                live_shutdown();
-            return 1;
-        }
-        if (live)
-            live_present(&m);           /* upload + show + pace to 60 Hz */
-        skipped += arcade1_video_frame_totals(&m.video)->skipped_ops;
-        color_trunc += arcade1_video_frame_totals(&m.video)->color_trunc;
-        if (!quiet)
-            printf("frame %4u hash=0x%016llX fb=0x%016llX\n", fr,
-                   (unsigned long long)state_hash(&m.cpu, &m.bus),
-                   (unsigned long long)fb_hash(&m));
-        if (var_every && var_list && fr % var_every == 0) {
-            printf("vars %4u", fr);
-            for (unsigned v = 0; v < g_nvars; v++)
-                printf(" %s=%d", g_vars[v]->name,
-                       (int)(int32_t)arcade1_read32(&m.bus, g_vars[v]->addr));
-            printf("\n");
-        }
-        if (capture_dir && fr % capture_every == 0) {
-            char path[512];
-            snprintf(path, sizeof path, "%s/frame_%04u.%s", capture_dir, fr,
-                     format_png ? "png" : "ppm");
-            if (write_capture(path, arcade1_framebuffer(&m), scale) != 0) {
-                record_close(fr);
+                fprintf(pad_trace,
+                        "frame %4u pad 0x%02X\n",
+                        fr, pad_bits(&in));
+
+            if (bench)
+                clock_gettime(CLOCK_MONOTONIC, &bench_t0);
+
+            arcade1_run_frame(&m);
+
+            if (bench) {
+                const unsigned long long px_here =
+                    (unsigned long long)
+                    arcade1_video_frame_totals(&m.video)->pixels_written;
+
+                const unsigned long long inst_here =
+                    (unsigned long long)m.cpu.instret -
+                    prev_instret;
+
+                clock_gettime(CLOCK_MONOTONIC, &bench_t1);
+
+                bench_ms[fr] =
+                    (double)(bench_t1.tv_sec - bench_t0.tv_sec) *
+                        1000.0 +
+                    (double)(bench_t1.tv_nsec - bench_t0.tv_nsec) /
+                        1000000.0;
+
+                work.px_last = px_here;
+                work.inst_last = inst_here;
+                work.px_total += px_here;
+                work.inst_total += inst_here;
+
+                if (px_here > work.px_max)
+                    work.px_max = px_here;
+
+                if (inst_here > work.inst_max)
+                    work.inst_max = inst_here;
+
+                prev_instret =
+                    (unsigned long long)m.cpu.instret;
+            }
+
+            /* Audio dump. */
+            if (g_wav &&
+                wav_write(arcade1_audio(&m),
+                          arcade1_audio_frames(&m)) != 0) {
                 wav_close();
+                record_close(fr);
+
                 if (pad_trace)
                     fclose(pad_trace);
+
                 if (live)
                     live_shutdown();
+
+                if (save_file)
+                    fclose(save_file);
+
                 return 1;
             }
+
+            if (live)
+                live_present(&m);
+
+            skipped +=
+                arcade1_video_frame_totals(&m.video)->skipped_ops;
+
+            color_trunc +=
+                arcade1_video_frame_totals(&m.video)->color_trunc;
+
+            if (!quiet)
+                printf("frame %4u hash=0x%016llX fb=0x%016llX\n",
+                       fr,
+                       (unsigned long long)
+                           state_hash(&m.cpu, &m.bus),
+                       (unsigned long long)
+                           fb_hash(&m));
+
+            if (var_every && var_list &&
+                fr % var_every == 0) {
+                printf("vars %4u", fr);
+
+                for (unsigned v = 0; v < g_nvars; v++)
+                    printf(" %s=%d",
+                           g_vars[v]->name,
+                           (int)(int32_t)
+                               arcade1_read32(&m.bus,
+                                              g_vars[v]->addr));
+
+                printf("\n");
+            }
+
+            if (capture_dir && fr % capture_every == 0) {
+                char path[512];
+
+                snprintf(path, sizeof path,
+                         "%s/frame_%04u.%s",
+                         capture_dir,
+                         fr,
+                         format_png ? "png" : "ppm");
+
+                if (write_capture(path,
+                                   arcade1_framebuffer(&m),
+                                   scale) != 0) {
+                    record_close(fr);
+                    wav_close();
+
+                    if (pad_trace)
+                        fclose(pad_trace);
+
+                    if (live)
+                        live_shutdown();
+
+                    if (save_file)
+                        fclose(save_file);
+
+                    return 1;
+                }
+            }
+        }
+
+        if (pad_trace)
+            fclose(pad_trace);
+
+        /* Recorded runs end on the last frame actually played. */
+        record_close(fr ? fr - 1 : 0);
+
+        /* Patch WAV header with actual sample count. */
+        wav_close();
+
+        if (capture &&
+            write_capture(capture,
+                          arcade1_framebuffer(&m),
+                          scale) != 0) {
+            if (live)
+                live_shutdown();
+
+            if (save_file)
+                fclose(save_file);
+
+            return 1;
+        }
+
+        for (unsigned v = 0; v < g_nvars; v++)
+            printf("var %s = %d\n",
+                   g_vars[v]->name,
+                   (int)(int32_t)
+                       arcade1_read32(&m.bus,
+                                      g_vars[v]->addr));
+
+        if (inspect) {
+            printf("inspect: frame=%u pc=0x%08X instret=%llu\n",
+                   m.frame_counter,
+                   m.cpu.pc,
+                   (unsigned long long)m.cpu.instret);
+
+            for (int r = 0; r < 32; r++)
+                printf("  x%-2d = 0x%08X\n",
+                       r, m.cpu.regs[r]);
+        }
+
+        printf("ran %u frames  final state hash=0x%016llX  "
+               "fb hash=0x%016llX\n",
+               fr,
+               (unsigned long long)
+                   state_hash(&m.cpu, &m.bus),
+               (unsigned long long)
+                   fb_hash(&m));
+
+        if (bench)
+            bench_report(bench_ms, fr, &work);
+
+        if (live) {
+            live_shutdown();
+
+            if (record_path)
+                printf("recorded live session -> %s\n",
+                       record_path);
         }
     }
 
-    if (pad_trace)
-        fclose(pad_trace);
+    /*
+     * The Project Store commits mutations at arcade1_run_frame()
+     * frame boundaries. Close the backend only after the run is over.
+     */
+    if (save_file)
+        fclose(save_file);
 
-    /* The recorded runs always end on the last frame actually played. */
-    record_close(fr ? fr - 1 : 0);
-
-    /* The audio dump: patch the header with the samples actually written. */
-    wav_close();
-
-    if (capture && write_capture(capture, arcade1_framebuffer(&m), scale) != 0) {
-        if (live)
-            live_shutdown();
-        return 1;
-    }
-
-    for (unsigned v = 0; v < g_nvars; v++)
-        printf("var %s = %d\n", g_vars[v]->name,
-               (int)(int32_t)arcade1_read32(&m.bus, g_vars[v]->addr));
-
-    if (inspect) {
-        printf("inspect: frame=%u pc=0x%08X instret=%llu\n",
-               m.frame_counter, m.cpu.pc, (unsigned long long)m.cpu.instret);
-        for (int r = 0; r < 32; r++)
-            printf("  x%-2d = 0x%08X\n", r, m.cpu.regs[r]);
-    }
-    printf("ran %u frames  final state hash=0x%016llX  fb hash=0x%016llX\n",
-           fr, (unsigned long long)state_hash(&m.cpu, &m.bus),
-           (unsigned long long)fb_hash(&m));
-    if (bench)
-        bench_report(bench_ms, fr, &work);
-
-    /* Every live exit path reaches here, so the recording is always finished
-     * (R, ESC, window close and end-of-frames all leave a complete script). */
-    if (live) {
-        live_shutdown();
-        if (record_path)
-            printf("recorded live session -> %s\n", record_path);
-    }
-    }                                       /* scope of fr */
-
-    /* M29 diagnostics: the device reads guest memory through the integer
-     * addresses the guest hands it; anything outside ROM/RAM reads back as
-     * zero, so those draws painted nothing and said nothing. One line, to
-     * stderr, so it never disturbs the machine-readable stdout. */
     if (skipped != 0) {
         fprintf(stderr,
                 "arcade1 run: warning: %llu draws read source addresses "
                 "outside ROM/RAM and drew nothing%s\n",
-                skipped, strict ? "" : " (--strict to fail on this)");
+                skipped,
+                strict ? "" : " (--strict to fail on this)");
+
         if (strict)
             return 1;
     }
 
-    /* ROADMAP_V4 card 4.4: a colour written with bits above 15 is cut to
-     * RGB565 silently. The draw is unchanged; the mistake is now visible. */
     if (color_trunc != 0) {
         fprintf(stderr,
-                "arcade1 run: warning: %llu colour writes carried bits above "
-                "15 and were truncated to RGB565 (use arcade1_rgb())%s\n",
-                color_trunc, strict ? "" : " (--strict to fail on this)");
+                "arcade1 run: warning: %llu colour writes carried bits "
+                "above 15 and were truncated to RGB565 "
+                "(use arcade1_rgb())%s\n",
+                color_trunc,
+                strict ? "" : " (--strict to fail on this)");
+
         if (strict)
             return 1;
     }
+
     return 0;
 }
-
 /* --- entry point ---------------------------------------------------------- */
+
 
 
 /* --- capture subcommand: run + dump frames --------------------------------
@@ -2411,12 +2610,12 @@ static int cmd_build(int argc, char **argv)
     static char *const sdk_names[] = {
         (char *)"crt0.S", (char *)"link.ld", (char *)"arcade1.h",
         (char *)"gfx.h", (char *)"arcade1_map.h", (char *)"asset.h",
-        (char *)"text.h"
+        (char *)"text.h", (char *)"project.h", (char *)"memory.h", (char *)"store.h"
     };
     static char *const sdk_bodies[] = {
         (char *)sdk_crt0_S, (char *)sdk_link_ld, (char *)sdk_arcade1_h,
         (char *)sdk_gfx_h, (char *)sdk_arcade1_map_h, (char *)sdk_asset_h,
-        (char *)sdk_text_h
+        (char *)sdk_text_h, (char *)sdk_project_h, (char *)sdk_memory_h, (char *)sdk_store_h
     };
     const size_t nsdk = sizeof sdk_names / sizeof sdk_names[0];
 

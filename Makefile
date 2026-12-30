@@ -112,7 +112,7 @@ CLI_SRC    := src/cli/arcade1.c src/arcade1/machine.c \
               src/arcade1/store_file.c src/cli/project_cmd.c \
               arcforge/c/sha256.c
 
-SDK_FILES  := crt0.S link.ld arcade1.h gfx.h arcade1_map.h asset.h text.h project.h
+SDK_FILES  := crt0.S link.ld arcade1.h gfx.h arcade1_map.h asset.h text.h project.h memory.h store.h
 SDK_DATA   := $(TESTDIR)/sdk_data.c
 
 $(SDK_DATA): $(addprefix src/arcade1/,$(SDK_FILES)) \
@@ -149,7 +149,7 @@ bggen-demo: cli build/packarc1
 	cd spritegen && .venv/bin/python -m bggen.cli pack stages/stage1.yaml --out build/
 	cp spritegen/build/stage1_layers.h games/bggen_demo/stage1_layers.h
 	$(GUEST_CC) $(GUEST_CFLAGS) -fsyntax-only \
-	    -Iarchive/programs -Ispritegen/build -Igames/bggen_demo \
+	    -Isrc/arcade1 -Ispritegen/build -Igames/bggen_demo \
 	    games/bggen_demo/bggen_demo.c
 	build/arcade1 build games/bggen_demo/bggen_demo.c \
 	    games/bggen_demo/bggen_demo.arc1
@@ -240,7 +240,7 @@ play: stage
 verify: $(CLI_BIN)
 	@if [ -f $(GAME_DIR)/level_lint.py ]; then python3 $(GAME_DIR)/level_lint.py $(GAME_DIR)/level.h; fi
 	@if [ -f $(GAME_DIR)/gen_attract.py ]; then python3 $(GAME_DIR)/gen_attract.py --check; fi
-	$(GUEST_CC) $(GUEST_CFLAGS) -fsyntax-only -Iarchive/programs \
+	$(GUEST_CC) $(GUEST_CFLAGS) -fsyntax-only -Isrc/arcade1 \
 	    -I$(GAME_DIR) $(GAME_SRC)
 	$(CLI_BIN) build $(GAME_SRC) $(GAME_ARC)
 	$(CLI_BIN) test $(GAME_ARC) > $(TESTDIR)/$(G).smoke
