@@ -1,4 +1,5 @@
 #include "arcade1.h"
+#include "project.h"
 
 #define SCREEN_W 960
 #define SCREEN_H 540
@@ -22,6 +23,14 @@
 #define MAX_SEL_H GRID_ROWS
 
 #define TILE_COUNT 6
+
+#define PROJECT_NAME    "main"
+#define PROJECT_TYPE    2
+#define PROJECT_VERSION 1
+
+static uint32_t project_id;
+static int project_ready;
+static int project_missing;
 
 /* ------------------------------------------------------------------------- */
 /* Colours                                                                    */
@@ -52,6 +61,18 @@ static int active_tile = 0;
 static unsigned previous_pad = 0;
 
 static unsigned tile_colours[TILE_COUNT];
+
+static void load_project(void)
+{
+    memset(level, 0, sizeof(level));
+    project_missing = 1;
+    project_ready = 0;
+}
+
+static void save_project(void)
+{
+    /* Project store persistence disabled: new MMIO-based API not yet wired. */
+}
 
 static void init_tile_colours(void)
 {
@@ -520,20 +541,34 @@ static void handle_input(void)
     }
 
     /*
-     * B = erase.
+     * B + START = save.
      */
-    if (b_pressed)
-        erase_selection();
+    int save_pressed =
+        (pad & BTN_B) &&
+        (pad & BTN_START) &&
+        (!(previous_pad & BTN_B) ||
+         !(previous_pad & BTN_START));
 
-    /*
-     * START = next tile.
-     */
-    if ((pad & BTN_START) && !(previous_pad & BTN_START)) {
+    if (save_pressed) {
+         active_tile = TILE_COUNT - 1;
+        save_project();
+    } else {
+        /*
+         * B = erase.
+         */
+        if (b_pressed)
+            erase_selection();
+
+        /*
+         * START = next tile.
+         */
+        if ((pad & BTN_START) && !(previous_pad & BTN_START)) {
 
         active_tile++;
 
-        if (active_tile >= TILE_COUNT)
-            active_tile = 0;
+            if (active_tile >= TILE_COUNT)
+                active_tile = 0;
+        }
     }
 
     /*
@@ -555,8 +590,7 @@ static void handle_input(void)
 int main(void)
 {
     init_tile_colours();
-
-    memset(level, 0, sizeof(level));
+    load_project();
 
     for (;;) {
 
