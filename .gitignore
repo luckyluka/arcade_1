@@ -93,3 +93,7 @@ spritegen/batch.log
 # Background generator work and build output
 spritegen/work/
 spritegen/build/
+
+# Per-game build output and scratch work
+/games/build/
+/work/
