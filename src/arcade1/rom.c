@@ -6,6 +6,7 @@
  */
 
 #include "rom.h"
+#include "store.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -113,6 +114,7 @@ arcade1_image_err_t arcade1_image_parse(const void *data, size_t size,
                     (size_t)section_count * ARCADE1_IMAGE_SECTION_HEADER_SIZE;
     int rom_count = 0;
     int aset_count = 0;
+    int proj_count = 0;
 
     for (uint16_t i = 0; i < section_count; ++i) {
         const uint8_t *entry =
@@ -172,6 +174,15 @@ arcade1_image_err_t arcade1_image_parse(const void *data, size_t size,
             out->aset = raw_ptr;
             out->aset_size = raw_size;
             out->owned_aset = raw;
+        } else if (memcmp(entry, "PROJ", 4) == 0) {
+            proj_count++;
+            if (proj_count > 1 || raw_size > ARCADE1_STORE_SLOT_SIZE) {
+                free(raw);
+                return ARCADE1_IMAGE_ERR_SECTION;
+            }
+            out->proj = raw_ptr;
+            out->proj_size = raw_size;
+            out->owned_proj = raw;
         } else {
             free(raw);
         }
@@ -191,6 +202,7 @@ void arcade1_image_free(arcade1_image_t *image)
         return;
     free(image->owned_rom);
     free(image->owned_aset);
+    free(image->owned_proj);
     memset(image, 0, sizeof(*image));
 }
 

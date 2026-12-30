@@ -33,6 +33,7 @@ programs/build/
 !/archive/programs/arcade1_map.h
 !/archive/programs/asset.h
 !/archive/programs/text.h
+!/archive/programs/project.h
 arcforge/archive/
 spritegen/archive/
 spritegen/ref/

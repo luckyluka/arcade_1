@@ -11,7 +11,6 @@
 
 #include "libretro.h"
 
-#include "project_store.h"
 #include "machine.h"
 #include "rom.h"
 #include <string.h>
@@ -19,8 +18,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
-static uint8_t save_ram[ARCADE1_PROJECT_STORE_SIZE];
-static arcade1_project_store_t project_store;
+/* Project Store over SAVE_RAM. The frontend owns persistence (.srm). */
+static arcade1_store_t project_store;
+static uint8_t         project_ram[ARCADE1_STORE_SIZE];
+static bool            project_on;
 
 static retro_environment_t   env_cb;
 static retro_video_refresh_t video_cb;
@@ -119,20 +120,6 @@ void retro_set_input_state(retro_input_state_t cb)
 void retro_init(void)
 {
     arcade1_init(&machine);
-
-    arcade1_project_store_init(&project_store,
-                               save_ram,
-                               sizeof(save_ram));
-
-    /*
-     * A completely new SAVE_RAM buffer has no valid project store yet.
-     * Format it on first launch.
-     *
-     * Do not do this when a valid store already exists: RetroArch may have
-     * restored it before the core starts using it.
-     */
-    if (project_store.sequence == 0)
-        arcade1_project_store_format(&project_store);
 }
 
 void retro_deinit(void)
@@ -315,6 +302,14 @@ bool retro_load_game(const struct retro_game_info *game)
             return false;
         }
 
+        /* Not read until the guest first asks: the frontend loads the
+         * .srm into project_ram after content setup. */
+        arcade1_store_attach(&project_store,
+                             arcade1_store_mem_dev(project_ram),
+                             img.proj, img.proj_size);
+        machine.project.store = &project_store;
+        project_on = true;
+
         arcade1_set_firmware(&machine, true);
         arcade1_image_free(&img);
     }
@@ -334,6 +329,8 @@ bool retro_load_game_special(unsigned type,
 
 void retro_unload_game(void)
 {
+    project_on = false;
+    machine.project.store = NULL;
 }
 
 unsigned retro_get_region(void)
@@ -343,27 +340,12 @@ unsigned retro_get_region(void)
 
 /* --- Memory -------------------------------------------------------------- */
 
-/*
- * Libretro persistent SAVE_RAM.
- *
- * RetroArch owns persistence of this fixed-size buffer. The core exposes the
- * same address range every time the content is loaded.
- *
- * The buffer currently contains raw bytes only. The ARCADE-1 project-store
- * format will be implemented on top of it separately.
- */
 void *retro_get_memory_data(unsigned id)
 {
-    if (id == RETRO_MEMORY_SAVE_RAM)
-        return save_ram;
-
-    return NULL;
+    return (id == RETRO_MEMORY_SAVE_RAM && project_on) ? project_ram : NULL;
 }
 
 size_t retro_get_memory_size(unsigned id)
 {
-    if (id == RETRO_MEMORY_SAVE_RAM)
-        return sizeof(save_ram);
-
-    return 0;
+    return (id == RETRO_MEMORY_SAVE_RAM && project_on) ? sizeof(project_ram) : 0;
 }

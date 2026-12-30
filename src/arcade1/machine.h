@@ -11,6 +11,7 @@
 #include "audio.h"     /* arcade1_audio_dev_t (milestone 15) */
 #include "exec.h"      /* arcade1_cpu_t (milestone 15: guest firmware) */
 #include "memory.h"
+#include "project.h"
 #include "timer.h"
 #include "video.h"
 
@@ -126,6 +127,10 @@ typedef struct arcade1_machine {
     /* Audio device (M15): guest-driven tone registers; the machine renders
      * the waveform from this state every frame (see docs.md register table). */
     arcade1_audio_dev_t audio_dev;
+
+    /* Project Store device. The host sets project.store after
+     * arcade1_init; NULL means this host has no persistent storage. */
+    arcade1_project_dev_t project;
 
     /* Guest CPU (M15): idle until firmware is attached via
      * arcade1_set_firmware; then it runs once per arcade1_run_frame. */

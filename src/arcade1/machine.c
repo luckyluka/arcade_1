@@ -215,7 +215,9 @@ static uint32_t machine_mmio_read(void *ctx, uint32_t offset)
                ((uint32_t)in->start  << 6) |
                ((uint32_t)in->select << 7);
     }
-    return arcade1_audio_mmio_read(&m->audio_dev, offset);
+    if (offset < ARCADE1_PROJECT_REG_BASE)
+        return arcade1_audio_mmio_read(&m->audio_dev, offset);
+    return arcade1_project_mmio_read(&m->project, offset);
 }
 
 static void machine_mmio_write(void *ctx, uint32_t offset, uint32_t value)
@@ -228,8 +230,10 @@ static void machine_mmio_write(void *ctx, uint32_t offset, uint32_t value)
         arcade1_video_mmio_write(&m->video, offset, value);
     else if (offset < ARCADE1_AUDIO_REG_BASE)
         ;   /* input registers are read-only */
-    else
+    else if (offset < ARCADE1_PROJECT_REG_BASE)
         arcade1_audio_mmio_write(&m->audio_dev, offset, value);
+    else
+        arcade1_project_mmio_write(&m->project, &m->bus, offset, value);
 }
 
 /* --- Public API ---------------------------------------------------------- */
@@ -291,6 +295,8 @@ void arcade1_reset(arcade1_machine_t *m)
      * devices' MMIO attachment. The firmware flag persists: a machine with
      * attached firmware stays a firmware machine across reset. */
     arcade1_bus_reset(&m->bus);
+
+    arcade1_project_reset(&m->project);
 }
 
 void arcade1_set_firmware(arcade1_machine_t *m, bool enabled)
@@ -337,6 +343,7 @@ void arcade1_run_frame(arcade1_machine_t *m)
          * draws through the video device and presents with gfx_present. The
          * host demo does not render while firmware is attached. */
         run_firmware(m);
+        arcade1_project_end_frame(&m->project);
     } else {
         /* Host demo (M02-M05): update state from input, then render. */
         if (m->input.left)  m->square_x -= SQUARE_SPEED;

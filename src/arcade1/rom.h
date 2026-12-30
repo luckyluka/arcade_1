@@ -60,6 +60,9 @@ typedef struct arcade1_image {
     uint32_t       aset_size;
     uint8_t       *owned_rom;
     uint8_t       *owned_aset;
+    const uint8_t *proj;          /* optional PROJ seed (v2 only)       */
+    uint32_t       proj_size;
+    uint8_t       *owned_proj;
 } arcade1_image_t;
 
 /* 1 if the buffer starts with the ARC1 magic (size >= 4), else 0.

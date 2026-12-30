@@ -99,6 +99,8 @@
 #include "machine.h"
 #include "memory.h"
 #include "rom.h"
+#include "store_file.h"
+#include "project_cmd.h"
 #include "sdk_data.h"    /* the embedded guest SDK (via -Itools) */
 #include "state_hash.h"   /* the golden state/fb fingerprints (via -Itests) */
 
@@ -1451,6 +1453,11 @@ static int cmd_run(int argc, char **argv)
     const char *record_path = NULL;
     const char *syms_path = NULL, *var_list = NULL;
     const char *pad_trace_path = NULL;
+    const char *project_path = NULL;    /* --project: the save file  */
+    FILE *project_file = NULL;
+    static arcade1_store_t store;
+    static uint8_t store_mem[ARCADE1_STORE_SIZE];
+    char cart_id[65], proj_id[65];
     const char *audio_path = NULL;      /* --audio FILE: the WAV dump      */
     unsigned frames = 600, capture_every = 1, var_every = 0;
     unsigned scale = 1;              /* capture upscale, 1..8 (A3) */
@@ -1493,6 +1500,7 @@ static int cmd_run(int argc, char **argv)
         else if (!strcmp(a, "--scale") && i + 1 < argc) scale = (unsigned)strtoul(argv[++i], NULL, 10);
         else if (!strcmp(a, "--png-store"))             g_png_store = 1;
         else if (!strcmp(a, "--record") && i + 1 < argc)    record_path = argv[++i];
+        else if (!strcmp(a, "--project") && i + 1 < argc)   project_path = argv[++i];
         else if (!strcmp(a, "--live"))                      live = 1;
         else if (!strcmp(a, "--syms") && i + 1 < argc)     syms_path = argv[++i];
         else if (!strcmp(a, "--vars") && i + 1 < argc)     var_list = argv[++i];
@@ -1522,7 +1530,9 @@ static int cmd_run(int argc, char **argv)
                 "                   [--scale N] [--record FILE] [--live]\n"
                 "                   [--syms FILE] [--vars LIST] [--var-every K]\n"
                 "                   [--pad-trace FILE] [--audio FILE] [--quiet] [--strict]\n"
-                "                   [--bench]\n"
+                "                   [--bench] [--project game.sav]\n"
+                "  --project attaches persistent storage; a recording\n"
+                "  replayed with --input never modifies the save.\n"
                 "  --strict exits non-zero if any draw read a source address\n"
                 "  outside ROM/RAM (they silently draw nothing); see below.\n"
                 "  --vars LIST is a comma list of RAM globals, or \"all\";\n"
@@ -1696,6 +1706,42 @@ static int cmd_run(int argc, char **argv)
         arcade1_image_free(&parsed);
         return 1;
     }
+    arcade1_cartridge_id(rom, (uint32_t)rom_size, parsed.aset,
+                         parsed.aset_size, cart_id);
+    if (project_path) {
+        /* Identify the data this run starts from, before it can change. */
+        arcade1_store_dev_t dev;
+        if (arcade1_store_file_load(project_path, store_mem)) {
+            fprintf(stderr, "arcade1 run: '%s' is not a project save\n",
+                    project_path);
+            arcade1_image_free(&parsed);
+            return 1;
+        }
+        arcade1_store_attach(&store, arcade1_store_mem_dev(store_mem),
+                             parsed.proj, parsed.proj_size);
+        arcade1_project_id(&store, proj_id);
+        const int replay = input_path
+            ? arcade1_replay_check(input_path, cart_id, proj_id) : 0;
+        if (replay < 0) {
+            fprintf(stderr, "arcade1 run: recording was made with a different "
+                            "cartridge or project data\n");
+            arcade1_image_free(&parsed);
+            return 1;
+        }
+        if (!replay) {
+            if (arcade1_store_file_open(project_path, &project_file, &dev)) {
+                fprintf(stderr, "arcade1 run: cannot open save '%s'\n",
+                        project_path);
+                arcade1_image_free(&parsed);
+                return 1;
+            }
+            arcade1_store_attach(&store, dev, parsed.proj, parsed.proj_size);
+        }
+        m.project.store = &store;
+        if (g_record)
+            fprintf(g_record, "# cartridge %s\n# project %s\n",
+                    cart_id, proj_id);
+    }
     arcade1_image_free(&parsed);
     arcade1_set_firmware(&m, true);
 
@@ -1848,6 +1894,13 @@ static int cmd_run(int argc, char **argv)
      * addresses the guest hands it; anything outside ROM/RAM reads back as
      * zero, so those draws painted nothing and said nothing. One line, to
      * stderr, so it never disturbs the machine-readable stdout. */
+    if (project_file)
+        fclose(project_file);
+    if (m.project.host_error) {
+        fprintf(stderr, "arcade1 run: saving the project failed (error %d)\n",
+                (int)m.project.host_error);
+        return 1;
+    }
     if (skipped != 0) {
         fprintf(stderr,
                 "arcade1 run: warning: %llu draws read source addresses "
@@ -2411,12 +2464,12 @@ static int cmd_build(int argc, char **argv)
     static char *const sdk_names[] = {
         (char *)"crt0.S", (char *)"link.ld", (char *)"arcade1.h",
         (char *)"gfx.h", (char *)"arcade1_map.h", (char *)"asset.h",
-        (char *)"text.h"
+        (char *)"text.h", (char *)"project.h"
     };
     static char *const sdk_bodies[] = {
         (char *)sdk_crt0_S, (char *)sdk_link_ld, (char *)sdk_arcade1_h,
         (char *)sdk_gfx_h, (char *)sdk_arcade1_map_h, (char *)sdk_asset_h,
-        (char *)sdk_text_h
+        (char *)sdk_text_h, (char *)sdk_project_h
     };
     const size_t nsdk = sizeof sdk_names / sizeof sdk_names[0];
 
@@ -3074,7 +3127,9 @@ int main(int argc, char **argv)
                 "  inspect  structured last-frame report: KEY value lines\n"
                 "           (--json, --regs, --commands, --at X,Y)\n"
                 "  info     the machine's constants, from the compiled-in macros\n"
-                "           (--json)\n");
+                "           (--json)\n"
+                "  pack     cartridge + save -> new shareable .arc1\n"
+                "  project  list a save file and print its identity\n");
         return 2;
     }
     if (!strcmp(argv[1], "run"))
@@ -3089,6 +3144,10 @@ int main(int argc, char **argv)
         return cmd_build(argc - 2, argv + 2);
     if (!strcmp(argv[1], "inspect"))
         return cmd_inspect(argc - 2, argv + 2);
+    if (!strcmp(argv[1], "pack"))
+        return cmd_pack(argc - 2, argv + 2);
+    if (!strcmp(argv[1], "project"))
+        return cmd_project(argc - 2, argv + 2);
     if (!strcmp(argv[1], "info"))
         return cmd_info(argc - 2, argv + 2);
 

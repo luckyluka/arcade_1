@@ -30,8 +30,8 @@ LDFLAGS += -shared
 TARGET  := arcade1_libretro.so
 SRC     := src/arcade1/machine.c src/arcade1/memory.c src/arcade1/cpu.c \
            src/arcade1/exec.c src/arcade1/timer.c src/arcade1/video.c \
-           src/arcade1/audio.c src/arcade1/rom.c src/libretro/libretro.c \
-		   src/arcade1/project_store.c
+           src/arcade1/audio.c src/arcade1/rom.c src/arcade1/store.c \
+           src/arcade1/project.c src/libretro/libretro.c
 
 # Everything buildable lands here (gitignored): the CLI, the generated
 # sdk_data.c, and whatever a run writes. Order-only ("|") so its presence
@@ -108,9 +108,11 @@ CLI_BIN    := $(TESTDIR)/arcade1
 CLI_SRC    := archive/tools/arcade1.c src/arcade1/machine.c \
               src/arcade1/memory.c src/arcade1/cpu.c src/arcade1/exec.c \
               src/arcade1/timer.c src/arcade1/video.c src/arcade1/audio.c \
-              src/arcade1/rom.c
+              src/arcade1/rom.c src/arcade1/store.c src/arcade1/project.c \
+              src/arcade1/store_file.c src/cli/project_cmd.c \
+              arcforge/c/sha256.c
 
-SDK_FILES  := crt0.S link.ld arcade1.h gfx.h arcade1_map.h asset.h text.h
+SDK_FILES  := crt0.S link.ld arcade1.h gfx.h arcade1_map.h asset.h text.h project.h
 SDK_DATA   := $(TESTDIR)/sdk_data.c
 
 $(SDK_DATA): $(addprefix archive/programs/,$(SDK_FILES)) \
@@ -136,7 +138,7 @@ $(CLI_BIN): $(CLI_SRC) archive/tools/sdk_data.h $(SDK_DATA) \
         archive/tests/state_hash.h | $(TESTDIR)
 	$(CC) $(CFLAGS) $(PLAY_CFLAGS) -DARCADE1_V05 \
 	    -DARCADE1_WIDTH=960 -DARCADE1_HEIGHT=540 \
-	    -Iarchive/tests -Iarchive/tools \
+	    -Iarchive/tests -Iarchive/tools -Isrc/cli -Iarcforge/c \
 	    -o $@ $(CLI_SRC) $(SDK_DATA) $(PLAY_LIBS) $(ZLIB_LIBS)
 
 cli: $(CLI_BIN)
@@ -178,7 +180,7 @@ build/packarc1: archive/tools/packarc1.c src/arcade1/rom.c src/arcade1/memory.h 
 CLI_V04_BIN  := $(TESTDIR)/arcade1-v04
 $(CLI_V04_BIN): $(CLI_SRC) archive/tools/sdk_data.h $(SDK_DATA) \
         archive/tests/state_hash.h | $(TESTDIR)
-	$(CC) $(CFLAGS) $(PLAY_CFLAGS) -Iarchive/tests -Iarchive/tools \
+	$(CC) $(CFLAGS) $(PLAY_CFLAGS) -Iarchive/tests -Iarchive/tools -Isrc/cli -Iarcforge/c \
 	    -o $@ $(CLI_SRC) $(SDK_DATA) $(PLAY_LIBS) $(ZLIB_LIBS)
 
 cli-v04: $(CLI_V04_BIN)
@@ -255,10 +257,24 @@ verify: $(CLI_BIN)
 	    python3 $(GAME_DIR)/struct_smoke.py; \
 	fi
 
+# Project Store: host unit tests, then the guest -> save -> pack round trip.
+$(TESTDIR)/test_store: tests/project/test_store.c src/arcade1/store.c \
+        src/arcade1/store.h src/arcade1/project.c src/arcade1/project.h \
+        | $(TESTDIR)
+	$(CC) $(CFLAGS) -g -fsanitize=address,undefined -o $@ \
+	    tests/project/test_store.c src/arcade1/store.c src/arcade1/project.c
+
+$(TESTDIR)/libretro_host: tests/project/libretro_host.c | $(TESTDIR)
+	$(CC) $(CFLAGS) -o $@ tests/project/libretro_host.c -ldl
+
+test-project: $(TESTDIR)/test_store $(TESTDIR)/libretro_host $(CLI_BIN) $(TARGET)
+	$(TESTDIR)/test_store
+	sh tests/project/roundtrip.sh
+
 # Removes the build outputs. `make cli` restores the CLI from archive/.
 clean:
 	rm -f $(TARGET) $(A64_TARGET) $(A32_TARGET)
 	rm -rf $(TESTDIR)
 
-.PHONY: all clean cli cli-v04 cli-v05 game smoke live stage w0 play verify \
+.PHONY: all clean cli cli-v04 cli-v05 game smoke live stage w0 play verify test-project \
         android android-arm64 android-arm
