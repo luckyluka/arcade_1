@@ -1,4 +1,5 @@
 #include "arcade1.h"
+#include "project.h"
 #include "text.h"
 #include "shmup_levels.h"
 
@@ -15,6 +16,9 @@
 #define ENEMY_MAX 64
 #define ENEMY_SHOT_MAX 64
 #define ASSET_BASE 0x60000000u
+#define LEVEL_RECORD_TYPE 0x534Du
+#define TILE_RECORD_TYPE 0x5443u
+#define LEVEL_RECORD_NAME "shmup.level"
 
 #define STATE_PLAY 1
 #define STATE_WIN 2
@@ -52,8 +56,11 @@ int kills;
 int enemies_alive;
 int enemy_shots_alive;
 int prev_pad;
+int level_error;
 
 static uint8_t map_cells[MAP_LAYERS][MAP_COLS * MAP_MAX_ROWS];
+static uint8_t level_payload[ARCADE1_PROJECT_MAX_RECORD];
+static uint8_t chunk_payload[ARCADE1_PROJECT_MAX_RECORD];
 
 /* SPRITE_RGBA_BATCH instance record: the 16-byte layout pinned in SPEC.md
  * 5.6 / src/arcade1/video.c.  One persistent table per map layer because
@@ -98,9 +105,12 @@ static uint32_t level_weapon_id = 0x00002001u;
 static uint32_t level_score_id = 0x00003001u;
 static uint32_t level_scroll_id = 0x00004001u;
 static const uint8_t *level_events;
+static const uint8_t *level_overrides;
 static int level_event_count;
+static int level_override_count;
 static int level_event_cursor;
 static int level_clock;
+static int level_tile_rows;
 
 static int score_chain_window;
 static int score_mult_max = 1;
@@ -345,19 +355,23 @@ static void load_tile_lookup(void)
     }
 }
 
-static int load_fire_cfg(uint32_t fire_id, struct fire_cfg *cfg)
+static int load_fire_block(const uint8_t *fire, struct fire_cfg *cfg,
+                           int allow_disabled)
 {
-    const uint8_t *fire;
     const uint8_t *projectile;
     int pattern;
 
     cfg->present = 0;
-    if (fire_id == 0)
-        return 1;
-    fire = find_behavior(fire_id, 3);
     if (!fire)
         return 0;
     pattern = fire[0];
+    if (pattern == 0 && allow_disabled) {
+        int index;
+        for (index = 0; index < 24; index++)
+            if (fire[index] != 0)
+                return 0;
+        return 1;
+    }
     if (pattern < 1 || pattern > 4)
         return 0;
     cfg->present = 1;
@@ -399,9 +413,19 @@ static int load_fire_cfg(uint32_t fire_id, struct fire_cfg *cfg)
     return 1;
 }
 
-static int load_motion_cfg(uint32_t motion_id, struct motion_cfg *cfg)
+static int load_fire_cfg(uint32_t fire_id, struct fire_cfg *cfg)
 {
-    const uint8_t *motion = find_behavior(motion_id, 2);
+    const uint8_t *fire;
+
+    cfg->present = 0;
+    if (fire_id == 0)
+        return 1;
+    fire = find_behavior(fire_id, 3);
+    return load_fire_block(fire, cfg, 0);
+}
+
+static int load_motion_block(const uint8_t *motion, struct motion_cfg *cfg)
+{
     int kind;
 
     if (!motion)
@@ -439,6 +463,54 @@ static int load_motion_cfg(uint32_t motion_id, struct motion_cfg *cfg)
         if (cfg->min_x != 0 || cfg->max_x != 0 ||
             cfg->target_y != 0 || cfg->hover_ticks != 0)
             return 0;
+    }
+    return 1;
+}
+
+static int load_motion_cfg(uint32_t motion_id, struct motion_cfg *cfg)
+{
+    return load_motion_block(find_behavior(motion_id, 2), cfg);
+}
+
+static const uint8_t *find_level_override(uint32_t asset_id)
+{
+    int index;
+
+    for (index = 0; index < level_override_count; index++) {
+        const uint8_t *entry = level_overrides + (uint32_t)index * 48u;
+        if (read_u32(entry) == asset_id)
+            return entry;
+    }
+    return 0;
+}
+
+static int validate_level_override(const uint8_t *entry)
+{
+    const uint8_t *asset = find_asset_id(read_u32(entry));
+    uint16_t mask = read_u16(entry + 4);
+    uint16_t hp = read_u16(entry + 6);
+    struct motion_cfg motion;
+    struct fire_cfg fire;
+    int index;
+
+    if (!asset || asset[4] != 2 || mask == 0 || (mask & ~7u) != 0 ||
+        ((mask & 1u) != 0 ? (hp < 1 || hp > 255) : hp != 0))
+        return 0;
+    if ((mask & 2u) != 0) {
+        if (!load_motion_block(entry + 8, &motion))
+            return 0;
+    } else {
+        for (index = 8; index < 24; index++)
+            if (entry[index] != 0)
+                return 0;
+    }
+    if ((mask & 4u) != 0) {
+        if (!load_fire_block(entry + 24, &fire, 1))
+            return 0;
+    } else {
+        for (index = 24; index < 48; index++)
+            if (entry[index] != 0)
+                return 0;
     }
     return 1;
 }
@@ -614,7 +686,27 @@ static int load_level_header(const uint8_t *level, uint32_t bytes)
         if (ev[5] != 0 || ev[7] != 0 || read_u32(ev + 20) != 0)
             return 0;
         if (opcode == 1) {
-            if (ev[6] < 1 || ev[6] > 16 || read_u32(ev + 8) == 0)
+            const uint8_t *asset = find_asset_id(read_u32(ev + 8));
+            const uint8_t *profile;
+            struct motion_cfg motion;
+            struct fire_cfg fire;
+            int x = read_s16(ev + 12);
+            int y = read_s16(ev + 14);
+            int spacing_x = read_s16(ev + 16);
+            int spacing_y = read_s16(ev + 18);
+
+            if (ev[6] < 1 || ev[6] > 16 || !asset || asset[4] != 2)
+                return 0;
+            if (x < -2048 || x > 2047 || y < -2048 || y > 2047 ||
+                spacing_x < -2048 || spacing_x > 2047 ||
+                spacing_y < -2048 || spacing_y > 2047)
+                return 0;
+            profile = find_behavior(read_u32(asset + 8), 1);
+            if (!profile || profile[0] == 0 ||
+                (profile[1] & ~1u) != 0 || (profile[1] & 1u) != 0 ||
+                read_u32(profile + 12) != 0 ||
+                !load_motion_cfg(read_u32(profile + 4), &motion) ||
+                !load_fire_cfg(read_u32(profile + 8), &fire))
                 return 0;
         } else if (opcode == 2) {
             if (ev[6] != 0 || read_u32(ev + 8) != 0 ||
@@ -628,10 +720,37 @@ static int load_level_header(const uint8_t *level, uint32_t bytes)
             read_u32(ev) < read_u32(ev - 24))
             return 0;
     }
+    for (index = 0; index < override_count; index++) {
+        const uint8_t *entry =
+            level + overrides_offset + (uint32_t)index * 48u;
+        int previous;
+
+        if (!validate_level_override(entry))
+            return 0;
+        for (previous = 0; previous < index; previous++)
+            if (read_u32(entry) ==
+                read_u32(level + overrides_offset +
+                         (uint32_t)previous * 48u))
+                return 0;
+    }
+    for (index = 0; index < chunk_count; index++) {
+        uint32_t id = read_u32(level + chunks_offset + (uint32_t)index * 4u);
+        int previous;
+
+        if (id == 0)
+            return 0;
+        for (previous = 0; previous < index; previous++)
+            if (id == read_u32(level + chunks_offset +
+                               (uint32_t)previous * 4u))
+                return 0;
+    }
     level_ship_id = read_u32(level + 28);
     level_weapon_id = read_u32(level + 32);
     level_score_id = read_u32(level + 40);
     level_scroll_id = read_u32(level + 44);
+    level_tile_rows = tile_rows;
+    level_overrides = level + overrides_offset;
+    level_override_count = override_count;
     level_events = level + events_offset;
     level_event_count = event_count;
     level_event_cursor = 0;
@@ -639,19 +758,32 @@ static int load_level_header(const uint8_t *level, uint32_t bytes)
 }
 
 static int decode_layer(const uint8_t *chunk, uint32_t chunk_bytes,
-                        int layer, int first_row, int rows)
+                        int layer, int first_row, int rows,
+                        uint32_t *next_offset)
 {
     const uint8_t *descriptor = chunk + 16 + layer * 16;
     uint32_t row_offsets = read_u32(descriptor + 4);
     uint32_t data_offset = read_u32(descriptor + 8);
     uint32_t data_bytes = read_u32(descriptor + 12);
+    uint32_t row_end = row_offsets + (uint32_t)(rows + 1) * 2u;
+    uint32_t expected_data = (row_end + 3u) & ~3u;
+    uint32_t data_end = data_offset + data_bytes;
+    uint32_t expected_next = (data_end + 3u) & ~3u;
     int row;
 
     if (descriptor[0] != (uint8_t)layer || descriptor[1] != 1 ||
-        read_u16(descriptor + 2) != 0 || row_offsets % 4 != 0 ||
-        data_offset % 4 != 0 || row_offsets < 64 || data_bytes > 5400 ||
-        row_offsets + (uint32_t)(rows + 1) * 2u > chunk_bytes ||
-        data_offset + data_bytes > chunk_bytes)
+        read_u16(descriptor + 2) != 0 || row_offsets != *next_offset ||
+        data_offset != expected_data || data_bytes > 5400 ||
+        expected_next > chunk_bytes)
+        return 0;
+    for (uint32_t pad = row_end; pad < data_offset; pad++)
+        if (chunk[pad] != 0)
+            return 0;
+    for (uint32_t pad = data_end; pad < expected_next; pad++)
+        if (chunk[pad] != 0)
+            return 0;
+    if (read_u16(chunk + row_offsets) != 0 ||
+        read_u16(chunk + row_offsets + (uint32_t)rows * 2u) != data_bytes)
         return 0;
 
     for (row = 0; row < rows; row++) {
@@ -664,11 +796,14 @@ static int decode_layer(const uint8_t *chunk, uint32_t chunk_bytes,
             return 0;
         cursor = data_offset + start;
         while (cursor < data_offset + end) {
+            if (cursor + 2u > data_offset + end)
+                return 0;
             uint8_t run = chunk[cursor++];
             uint8_t tile = chunk[cursor++];
             int step;
 
-            if (run == 0 || run > MAP_COLS || col + run > MAP_COLS)
+            if (run == 0 || run > MAP_COLS || col + run > MAP_COLS ||
+                (tile != 0 && tile_addr[tile] == 0u))
                 return 0;
             for (step = 0; step < run; step++)
                 map_cells[layer][(first_row + row) * MAP_COLS + col++] = tile;
@@ -676,28 +811,35 @@ static int decode_layer(const uint8_t *chunk, uint32_t chunk_bytes,
         if (col != MAP_COLS)
             return 0;
     }
+    *next_offset = expected_next;
     return 1;
 }
 
-static int decode_chunk(const uint8_t *chunk, uint32_t chunk_bytes)
+static int decode_chunk(const uint8_t *chunk, uint32_t chunk_bytes,
+                        int expected_first_row, int expected_rows)
 {
     int first_row;
     int rows;
     int layer;
+    uint32_t next_offset = 64;
 
     if (chunk_bytes < 64 || chunk[0] != 'S' || chunk[1] != 'M' ||
         chunk[2] != 'T' || chunk[3] != 'C' || read_u16(chunk + 4) != 1 ||
-        read_u16(chunk + 6) != 64 || chunk[12] != MAP_COLS ||
+        read_u16(chunk + 6) != 64 || chunk_bytes % 4u != 0 ||
+        chunk[12] != MAP_COLS ||
         chunk[13] != MAP_LAYERS || read_u16(chunk + 14) != 0)
         return 0;
     first_row = read_u16(chunk + 8);
     rows = read_u16(chunk + 10);
-    if (first_row < 0 || rows < 1 || rows > 90 ||
-        first_row + rows > MAP_MAX_ROWS)
+    if (first_row != expected_first_row || rows != expected_rows ||
+        rows < 1 || rows > 90 || first_row + rows > MAP_MAX_ROWS)
         return 0;
     for (layer = 0; layer < MAP_LAYERS; layer++)
-        if (!decode_layer(chunk, chunk_bytes, layer, first_row, rows))
+        if (!decode_layer(chunk, chunk_bytes, layer, first_row, rows,
+                          &next_offset))
             return 0;
+    if (next_offset != chunk_bytes)
+        return 0;
     if (first_row + rows > map_rows)
         map_rows = first_row + rows;
     return 1;
@@ -757,6 +899,90 @@ static void draw_map(void)
     }
 }
 
+static int read_project_record(uint32_t id, uint16_t type,
+                               uint8_t *buffer, uint32_t *bytes)
+{
+    arcade1_project_info_t info;
+
+    if (arcade1_project_read(id, buffer, ARCADE1_PROJECT_MAX_RECORD,
+                             &info) != A1P_OK ||
+        info.type != type || info.version != 1 || info.size == 0)
+        return 0;
+    *bytes = info.size;
+    return 1;
+}
+
+static int load_project_chunks(void)
+{
+    uint32_t chunks_offset = read_u32(level_payload + 68);
+    uint32_t chunk_count = read_u16(level_payload + 54);
+
+    map_rows = 0;
+    for (uint32_t index = 0; index < chunk_count; index++) {
+        uint32_t id = read_u32(level_payload + chunks_offset + index * 4u);
+        uint32_t bytes;
+        int first_row = (int)index * 90;
+        int rows = level_tile_rows - first_row;
+
+        if (rows > 90)
+            rows = 90;
+        if (!read_project_record(id, TILE_RECORD_TYPE, chunk_payload, &bytes) ||
+            !decode_chunk(chunk_payload, bytes, first_row, rows))
+            return 0;
+    }
+    return map_rows == level_tile_rows;
+}
+
+static int load_builtin_level(int tiny)
+{
+    const uint8_t *level = tiny ? tiny_level : test_level;
+    uint32_t level_bytes = tiny ? (uint32_t)sizeof tiny_level :
+                                  (uint32_t)sizeof test_level;
+    const uint8_t *chunk = tiny ? tiny_chunk : test_chunk;
+    uint32_t chunk_bytes = tiny ? (uint32_t)sizeof tiny_chunk :
+                                  (uint32_t)sizeof test_chunk;
+    int rows = tiny ? 1 : 90;
+
+    memcpy(level_payload, level, level_bytes);
+    if (!load_level_header(level_payload, level_bytes))
+        return 0;
+    map_rows = 0;
+    memcpy(chunk_payload, chunk, chunk_bytes);
+    return decode_chunk(chunk_payload, chunk_bytes, 0, rows) &&
+           map_rows == level_tile_rows;
+}
+
+static int load_selected_level(int tiny)
+{
+    uint32_t project_state = arcade1_project_state();
+    uint32_t id;
+    uint32_t bytes;
+    uint32_t status;
+
+    if (project_state == A1P_STATE_NONE || project_state == A1P_STATE_EMPTY)
+        return load_builtin_level(tiny);
+    if (project_state == A1P_STATE_CORRUPT ||
+        project_state == A1P_STATE_NEWER) {
+        level_error = 1;
+        return 0;
+    }
+    if (project_state != A1P_STATE_VALID) {
+        level_error = 1;
+        return 0;
+    }
+
+    status = arcade1_project_find(LEVEL_RECORD_NAME, &id);
+    if (status == A1P_NOT_FOUND)
+        return load_builtin_level(tiny);
+    if (status != A1P_OK ||
+        !read_project_record(id, LEVEL_RECORD_TYPE, level_payload, &bytes) ||
+        !load_level_header(level_payload, bytes) || !load_project_chunks()) {
+        level_error = 2;
+        return 0;
+    }
+    return 1;
+}
+
 static int overlaps(int ax, int ay, int aw, int ah,
                     int bx, int by, int bw, int bh)
 {
@@ -795,6 +1021,7 @@ static int spawn_enemy(uint32_t asset_id, int x, int y)
     struct enemy *e = 0;
     struct motion_cfg motion;
     struct fire_cfg fire;
+    const uint8_t *override;
     int index;
     int hitbox_w;
     int hitbox_h;
@@ -814,6 +1041,16 @@ static int spawn_enemy(uint32_t asset_id, int x, int y)
     if (!load_motion_cfg(motion_id, &motion) ||
         !load_fire_cfg(fire_id, &fire))
         return 0;
+    override = find_level_override(asset_id);
+    if (override) {
+        uint16_t mask = read_u16(override + 4);
+        if ((mask & 2u) != 0 &&
+            !load_motion_block(override + 8, &motion))
+            return 0;
+        if ((mask & 4u) != 0 &&
+            !load_fire_block(override + 24, &fire, 1))
+            return 0;
+    }
     for (index = 0; index < ENEMY_MAX; index++) {
         if (!enemies[index].active) {
             e = &enemies[index];
@@ -835,7 +1072,8 @@ static int spawn_enemy(uint32_t asset_id, int x, int y)
     e->height = read_u16(asset + 26);
     e->hitbox_width = hitbox_w;
     e->hitbox_height = hitbox_h;
-    e->hp = profile[0];
+    e->hp = override && (read_u16(override + 4) & 1u) != 0
+                ? read_u16(override + 6) : profile[0];
     e->max_hp = e->hp;
     e->score_value = read_u16(profile + 2);
     e->x_fp = (int32_t)x << 8;
@@ -1330,6 +1568,7 @@ static void draw_hud(void)
 {
     unsigned color = arcade1_rgb(230, 238, 245);
 
+    arcade1_rect(0, 0, 448, 30, arcade1_rgb(5, 9, 16));
     text_draw(8, 8, "SCORE", color);
     text_u32(56, 8, (unsigned)score, 6, color);
     text_draw(112, 8, "LIVES", color);
@@ -1465,17 +1704,13 @@ int main(void)
     GFX_REG_VIDEO_MODE = GFX_MODE_COMPOSITOR | GFX_MODE_V05;
     arcade1_cam(0, 0);
     asset_loaded = validate_asset_pack();
-    if (asset_loaded)
+    if (asset_loaded) {
         load_tile_lookup();
-    map_loaded = asset_loaded &&
-        decode_chunk(use_tiny_level ? tiny_chunk : test_chunk,
-                     use_tiny_level ? (uint32_t)sizeof tiny_chunk :
-                                      (uint32_t)sizeof test_chunk);
-    if (map_loaded)
-        map_loaded = load_level_header(
-            use_tiny_level ? tiny_level : test_level,
-            use_tiny_level ? (uint32_t)sizeof tiny_level :
-                             (uint32_t)sizeof test_level);
+        map_loaded = load_selected_level(use_tiny_level);
+    } else {
+        map_loaded = 0;
+        level_error = 3;
+    }
     if (map_loaded)
         map_loaded = load_player_profiles(level_ship_id, level_weapon_id) &&
                      load_score_profile(level_score_id) &&
@@ -1540,7 +1775,9 @@ int main(void)
             draw_end_screen(0);
         } else {
             arcade1_clear(arcade1_rgb(7, 12, 24));
-            text_draw(8, 8, asset_loaded ? "LEVEL ERROR" : "ASET ERROR",
+            text_draw(8, 8, level_error == 1 ? "PROJECT SAVE ERROR" :
+                      level_error == 2 ? "LEVEL DATA ERROR" :
+                      level_error == 3 ? "ASET ERROR" : "LEVEL ERROR",
                       arcade1_rgb(255, 96, 80));
         }
         prev_pad = pad;

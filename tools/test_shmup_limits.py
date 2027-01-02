@@ -6,9 +6,11 @@ Standard library only. Run after games/shmup/build.sh has built the ROMs.
 """
 
 import re
+import struct
 import subprocess
 import sys
 import tempfile
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,8 +20,8 @@ FRAME_INST_CAP = 1_000_000
 FIFO_DEPTH = 256
 
 # 1 CLEAR + 3 map-layer batches + 1 player + 32 player shots + 64 enemies
-# + 64 enemy shots + 37 HUD glyphs (5 labels + 14 digits).
-STRESS_COMMANDS = 1 + 3 + 1 + 32 + 64 + 64 + 37
+# + 64 enemy shots + 1 HUD backing rect + 37 HUD glyphs.
+STRESS_COMMANDS = 1 + 3 + 1 + 32 + 64 + 64 + 1 + 37
 
 
 def fail(message):
@@ -27,7 +29,10 @@ def fail(message):
 
 
 def run(rom, extra):
-    cmd = [str(CLI), "run", str(ROOT / "build" / rom)]
+    rom_path = Path(rom)
+    if not rom_path.is_absolute():
+        rom_path = ROOT / "build" / rom_path
+    cmd = [str(CLI), "run", str(rom_path)]
     cmd += [str(arg) for arg in extra]
     proc = subprocess.run(cmd, cwd=ROOT, text=True, capture_output=True)
     if proc.returncode != 0:
@@ -35,6 +40,94 @@ def run(rom, extra):
         sys.stderr.write(proc.stderr)
         fail("%s exited %d" % (rom, proc.returncode))
     return proc.stdout
+
+
+def command(args):
+    proc = subprocess.run([str(arg) for arg in args], cwd=ROOT, text=True,
+                          capture_output=True)
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stdout)
+        sys.stderr.write(proc.stderr)
+        fail("command exited %d: %s" %
+             (proc.returncode, " ".join(str(arg) for arg in args)))
+    return proc.stdout
+
+
+def final_hashes(output):
+    match = re.search(
+        r"final state hash=(0x[0-9A-Fa-f]+)  fb hash=(0x[0-9A-Fa-f]+)",
+        output)
+    if not match:
+        fail("run output has no final state/framebuffer hashes")
+    return match.groups()
+
+
+def make_bad_level_save(source, destination):
+    data = bytearray(source.read_bytes())
+    record_count = struct.unpack_from("<I", data, 16)[0]
+    for index in range(record_count):
+        entry = 40 + index * 56
+        if data[entry + 24:entry + 56].split(b"\0", 1)[0] == b"shmup.level":
+            payload_offset, payload_size = struct.unpack_from("<II", data,
+                                                               entry + 8)
+            if payload_size < 8:
+                fail("generated level record is too short")
+            if payload_size < 104:
+                fail("generated level has no complete SPAWN event")
+            struct.pack_into("<h", data, payload_offset + 80 + 12, 2048)
+            struct.pack_into("<I", data, payload_offset + 12,
+                             zlib.crc32(data[payload_offset + 80:
+                                             payload_offset + payload_size]))
+            struct.pack_into("<I", data, entry + 16,
+                             zlib.crc32(data[payload_offset:
+                                             payload_offset + payload_size]))
+            data_end = struct.unpack_from("<I", data, 24)[0]
+            struct.pack_into("<I", data, 28, zlib.crc32(data[40:data_end]))
+            struct.pack_into("<I", data, 36, zlib.crc32(data[:36]))
+            destination.write_bytes(data)
+            return
+    fail("generated save has no shmup.level record")
+
+
+def check_project_level():
+    compiler = ROOT / "tools" / "shmup_levelc.py"
+    source = ROOT / "games" / "shmup" / "long_level.json"
+    symbols = ROOT / "build" / "shmup-v1.syms"
+
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        save = tmp / "long.sav"
+        packed = tmp / "long.arc1"
+        bad_save = tmp / "bad-level.sav"
+        command([sys.executable, compiler, source, "--out", save])
+        command([CLI, "pack", ROOT / "build" / "shmup.arc1", save,
+                 "-o", packed])
+
+        fallback = run("shmup.arc1", [
+            "--frames", "1", "--quiet", "--syms", symbols,
+            "--vars", "level_loaded,level_error",
+        ])
+        if "var level_loaded = 1" not in fallback or \
+                "var level_error = 0" not in fallback:
+            fail("built-in level did not load without a save")
+
+        saved = run("shmup.arc1", [
+            "--project", save, "--frames", "3800", "--quiet",
+        ])
+        embedded = run(packed, ["--frames", "3800", "--quiet"])
+        if final_hashes(saved) != final_hashes(embedded):
+            fail("Project Store and packed levels have different frame hashes")
+
+        make_bad_level_save(save, bad_save)
+        invalid = run("shmup.arc1", [
+            "--project", bad_save, "--frames", "1", "--quiet",
+            "--syms", symbols, "--vars", "level_loaded,level_error",
+        ])
+        if "var level_loaded = 0" not in invalid or \
+                "var level_error = 2" not in invalid:
+            fail("malformed level did not enter the visible level-error state")
+    print("shmup project: built-in fallback, malformed-level error, "
+          "and saved/packed hashes OK")
 
 
 def bench_values(output):
@@ -85,6 +178,13 @@ def quantize_preview(r, g, b):
     return (r5 * 255 // 31, g6 * 255 // 63, b5 * 255 // 31)
 
 
+def quantize_direct_fill(r, g, b):
+    """Direct RGB565 fills pass through the XRGB8888 compositor first."""
+    return quantize_preview((r >> 3) * 255 // 31,
+                            (g >> 2) * 255 // 63,
+                            (b >> 3) * 255 // 31)
+
+
 def load_ppm(path):
     data = path.read_bytes()
     parts = data.split(b"\n", 3)
@@ -104,8 +204,9 @@ def check_stress_capture(path):
         offset = (y * width + x) * 3
         return (pixels[offset], pixels[offset + 1], pixels[offset + 2])
 
-    def check(label, points, rgb):
-        expected = quantize_preview(*rgb)
+    def check(label, points, rgb, direct_fill=False):
+        expected = (quantize_direct_fill(*rgb) if direct_fill
+                    else quantize_preview(*rgb))
         for index, (x, y) in enumerate(points):
             actual = pixel(x, y)
             if actual != expected:
@@ -115,7 +216,8 @@ def check_stress_capture(path):
     # Top map layer is solid ground 0x21; these points are not covered by
     # any entity or the HUD.
     check("map", [(5, 300), (955, 300), (5, 220), (955, 220)],
-          (56, 120, 78))
+          (31, 60, 54))
+    check("hud_backing", [(435, 25)], (5, 9, 16), direct_fill=True)
     check("player", [(480, 512)], (90, 160, 235))
     check("player_shot",
           [(30 + (i % 16) * 60, 420 + (i // 16) * 16) for i in range(32)],
@@ -163,6 +265,7 @@ def main():
             fail("stress: %d pixels written < three full layers (%d)" %
                  (values["WORK_PX_MAX"], min_pixels))
         check_stress_capture(capture)
+    check_project_level()
     print("shmup limits: stress map layers, player, 32 shots, 64 enemies, "
           "64 enemy shots all visible OK")
 

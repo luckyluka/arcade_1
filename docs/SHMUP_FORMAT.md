@@ -545,6 +545,23 @@ unique, at most 31 UTF-8 bytes, for example `L0000002A_T000`. The manifest
 stores each tile chunk's Project Store u32 record ID; those are store-local
 record links, not asset references. All asset references remain stable IDs.
 
+`tools/shmup_levelc.py` compiles a readable JSON source into a two-slot
+Project Store save. The included 90-row example can be built and packed with:
+
+```sh
+python3 tools/shmup_levelc.py games/shmup/long_level.json \
+  --aset build/shmup.aset --out build/shmup-level.sav
+build/arcade1 run build/shmup.arc1 --project build/shmup-level.sav
+build/arcade1 pack build/shmup.arc1 build/shmup-level.sav \
+  -o build/shmup-packed.arc1
+build/arcade1 run build/shmup-packed.arc1
+```
+
+The packed cartridge embeds the save as its Project Store seed and can run
+without a separate `.sav`. A cartridge without an attached save or embedded
+seed uses its built-in level. The compiler validates row widths, tile symbols,
+events, overrides, and asset references before writing the save.
+
 The manifest has an 80-byte header:
 
 | Offset | Type | Field / valid value |

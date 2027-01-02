@@ -266,15 +266,15 @@ test: test-shmup
 test-shmup: $(CLI_BIN) build/packarc1
 	sh $(SHMUP_DIR)/build.sh
 	$(CLI_BIN) test $(SHMUP_TINY_ARC) --input $(SHMUP_DIR)/win_input.txt \
-	    --frames 400 --strict --golden $(SHMUP_DIR)/golden_win.txt
+	    --frames 520 --strict --golden $(SHMUP_DIR)/golden_win.txt
 	$(CLI_BIN) test $(SHMUP_ARC) --input $(SHMUP_DIR)/loss_input.txt \
 	    --frames 2560 --strict --golden $(SHMUP_DIR)/golden_loss.txt
 	@$(CLI_BIN) run $(SHMUP_TINY_ARC) --input $(SHMUP_DIR)/win_input.txt \
-	    --frames 310 --strict --quiet --syms $(SHMUP_TINY_SYMS) \
+	    --frames 430 --strict --quiet --syms $(SHMUP_TINY_SYMS) \
 	    --vars $(SHMUP_VARS) > $(TESTDIR)/shmup.win.vars
 	@grep -qx 'var state = 2' $(TESTDIR)/shmup.win.vars
 	@$(CLI_BIN) run $(SHMUP_TINY_ARC) --input $(SHMUP_DIR)/win_input.txt \
-	    --frames 400 --strict --quiet --syms $(SHMUP_TINY_SYMS) \
+	    --frames 520 --strict --quiet --syms $(SHMUP_TINY_SYMS) \
 	    --vars $(SHMUP_VARS) > $(TESTDIR)/shmup.restart.vars
 	@grep -qx 'var state = 1' $(TESTDIR)/shmup.restart.vars
 	@grep -qx 'var lives = 3' $(TESTDIR)/shmup.restart.vars

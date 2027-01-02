@@ -101,6 +101,7 @@
 #include "rom.h"
 #include "sdk_data.h"    /* the embedded guest SDK (via -Itools) */
 #include "state_hash.h"   /* the golden state/fb fingerprints (via -Itests) */
+#include "project_cmd.h"
 #include "store_file.h"
 
 #include <stdio.h>
@@ -1460,6 +1461,7 @@ static void bench_report(double *ms, unsigned n, const bench_work_t *w)
 static int cmd_run(int argc, char **argv)
 {
     const char *rom_path = NULL, *input_path = NULL;
+    const char *project_path = NULL;
     const char *capture = NULL, *capture_dir = NULL;
     const char *record_path = NULL;
     const char *syms_path = NULL, *var_list = NULL;
@@ -1502,6 +1504,8 @@ static int cmd_run(int argc, char **argv)
         }
         else if (!strcmp(a, "--input") && i + 1 < argc)
             input_path = argv[++i];
+        else if (!strcmp(a, "--project") && i + 1 < argc)
+            project_path = argv[++i];
         else if (!strcmp(a, "--capture") && i + 1 < argc)
             capture = argv[++i];
         else if (!strcmp(a, "--capture-dir") && i + 1 < argc)
@@ -1565,6 +1569,7 @@ static int cmd_run(int argc, char **argv)
         (var_every && !var_list)) {
         fprintf(stderr,
                 "usage: arcade1 run <game.arc1|bin> [--frames N] [--input FILE]\n"
+                "                   [--project FILE.sav]\n"
                 "                   [--capture FILE] [--capture-dir DIR]\n"
                 "                   [--capture-every K] [--format png|ppm]\n"
                 "                   [--scale N] [--record FILE] [--live]\n"
@@ -1757,26 +1762,23 @@ static int cmd_run(int argc, char **argv)
     if (var_list && resolve_vars(var_list) != 0)
         return 1;
 
-    /*
-     * Machine + persistent Project Store.
-     *
-     * editor.arc1 -> editor.sav
-     *
-     * The store is attached before arcade1_reset(), so the Project
-     * device remains connected when the machine is reset.
-     */
+    /* Attach the persistent store before reset so the guest sees its seed. */
     arcade1_init(&m);
 
-    if (live) {
-        snprintf(save_path, sizeof save_path, "%s", rom_path);
+    if (project_path || live) {
+        if (project_path) {
+            snprintf(save_path, sizeof save_path, "%s", project_path);
+        } else {
+            snprintf(save_path, sizeof save_path, "%s", rom_path);
 
-        char *dot = strrchr(save_path, '.');
+            char *dot = strrchr(save_path, '.');
 
-        if (dot)
-            strcpy(dot, ".sav");
-        else
-            strncat(save_path, ".sav",
-                    sizeof save_path - strlen(save_path) - 1);
+            if (dot)
+                strcpy(dot, ".sav");
+            else
+                strncat(save_path, ".sav",
+                        sizeof save_path - strlen(save_path) - 1);
+        }
 
         if (arcade1_store_file_open(save_path,
                                     &save_file,
@@ -1788,9 +1790,17 @@ static int cmd_run(int argc, char **argv)
             return 1;
         }
 
-        fprintf(stderr, "arcade1: opening save file '%s'\n", save_path);
+        if (live || project_path)
+            fprintf(stderr, "arcade1: opening save file '%s'\n", save_path);
 
-        arcade1_store_attach(&save_store, save_dev, NULL, 0);
+        arcade1_store_attach(&save_store, save_dev,
+                             parsed.proj, parsed.proj_size);
+        m.project.store = &save_store;
+    } else if (parsed.proj && parsed.proj_size) {
+        static uint8_t project_mem[ARCADE1_STORE_SIZE];
+        save_dev = arcade1_store_mem_dev(project_mem);
+        arcade1_store_attach(&save_store, save_dev,
+                             parsed.proj, parsed.proj_size);
         m.project.store = &save_store;
     }
 
@@ -3301,6 +3311,8 @@ int main(int argc, char **argv)
                 "  test     smoke run; --golden FILE compares per-frame hashes\n"
                 "  golden   write a golden file: `golden game --out FILE`\n"
                 "  build    compile a guest C program into a .arc1 image\n"
+                "  pack     embed a Project Store save in a cartridge\n"
+                "  project  inspect a Project Store save\n"
                 "  inspect  structured last-frame report: KEY value lines\n"
                 "           (--json, --regs, --commands, --at X,Y)\n"
                 "  info     the machine's constants, from the compiled-in macros\n"
@@ -3317,6 +3329,10 @@ int main(int argc, char **argv)
         return cmd_golden(argc - 2, argv + 2);
     if (!strcmp(argv[1], "build"))
         return cmd_build(argc - 2, argv + 2);
+    if (!strcmp(argv[1], "pack"))
+        return cmd_pack(argc - 2, argv + 2);
+    if (!strcmp(argv[1], "project"))
+        return cmd_project(argc - 2, argv + 2);
     if (!strcmp(argv[1], "inspect"))
         return cmd_inspect(argc - 2, argv + 2);
     if (!strcmp(argv[1], "info"))

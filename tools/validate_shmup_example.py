@@ -79,26 +79,31 @@ def pattern_rgba(width, height, color_a, color_b, predicate):
 
 def enemy_shot_rgba():
     rows = (
-        "....RR....",
-        "...RrrR...",
-        "..RrCCrR..",
-        ".RrCCCCrR.",
-        "RrCCCCCCrR",
-        "RrCCCCCCrR",
-        ".RrCCCCrR.",
-        "..RrCCrR..",
-        "...RrrR...",
-        "....RR....",
+        "..............",
+        ".....OOOO.....",
+        "....ORRRO.....",
+        "...ORrCCrO....",
+        "..ORrCCCCrO...",
+        ".ORrCCCCCCrO..",
+        "ORrCCCCCCCCrO.",
+        "ORrCCCCCCCCrO.",
+        ".ORrCCCCCCrO..",
+        "..ORrCCCCrO...",
+        "...ORrCCrO....",
+        "....ORRRO.....",
+        ".....OOOO.....",
+        "..............",
     )
     palette = {
         ".": (0, 0, 0, 0),
+        "O": (24, 28, 42, 255),
         "R": (215, 45, 40, 255),
         "r": (255, 120, 55, 255),
         "C": (255, 210, 120, 255),
     }
     out = bytearray()
     for row in rows:
-        require(len(row) == 10, "enemy shot row width")
+        require(len(row) == 14, "enemy shot row width")
         for cell in row:
             out.extend(palette[cell])
     return bytes(out)
@@ -106,13 +111,13 @@ def enemy_shot_rgba():
 
 def build_aset():
     water = pattern_rgba(
-        32, 32, (36, 96, 200, 255), (80, 150, 235, 255),
+        32, 32, (26, 54, 82, 255), (36, 72, 102, 255),
         lambda x, y: ((y // 4) + (x // 8)) % 2 == 0)
     sand = pattern_rgba(
-        32, 32, (205, 175, 105, 255), (170, 140, 80, 255),
+        32, 32, (78, 70, 50, 255), (62, 57, 43, 255),
         lambda x, y: ((x + y) // 4) % 2 == 0)
     stone = pattern_rgba(
-        32, 32, (85, 92, 105, 255), (120, 128, 140, 255),
+        32, 32, (39, 46, 59, 255), (51, 59, 73, 255),
         lambda x, y: ((x // 8) + (y // 8)) % 2 == 0)
     assets = [
         (BAT_ID, 2, 0, 1, BAT_PROFILE, BAT_ANIMATION, "bat", 16, 16,
@@ -121,10 +126,10 @@ def build_aset():
          solid_rgba(24, 24, (90, 160, 235, 255))),
         (BOLT_ID, 3, 0, 1, 0, 0, "bolt", 4, 12,
          solid_rgba(4, 12, (255, 235, 110, 255))),
-        (ENEMY_SHOT_ID, 3, 0, 1, 0, 0, "enemy_shot", 10, 10,
+        (ENEMY_SHOT_ID, 3, 0, 1, 0, 0, "enemy_shot", 14, 14,
          enemy_shot_rgba()),
         (TILE_ID, 4, TILE_KEY, 1, 0, 0, "ground", 32, 32,
-         solid_rgba(32, 32, (56, 120, 78, 255))),
+         solid_rgba(32, 32, (31, 60, 54, 255))),
         (TILE_WATER_ID, 4, TILE_WATER_KEY, 1, 0, 0, "water", 32, 32, water),
         (TILE_SAND_ID, 4, TILE_SAND_KEY, 1, 0, 0, "sand", 32, 32, sand),
         (TILE_STONE_ID, 4, TILE_STONE_KEY, 1, 0, 0, "stone", 32, 32, stone),
@@ -483,8 +488,8 @@ def validate_aset(aset):
 
     require(tile_ids == {TILE_KEY, TILE_WATER_KEY, TILE_SAND_KEY,
                          TILE_STONE_KEY}, "tile key set")
-    require(assets[ENEMY_SHOT_ID]["dimensions"] == (10, 10),
-            "enemy shot dimensions")
+    require(assets[ENEMY_SHOT_ID]["dimensions"] == (14, 14),
+            "outlined enemy shot dimensions")
     require(assets[BOLT_ID]["dimensions"] == (4, 12),
             "player bolt dimensions")
 
