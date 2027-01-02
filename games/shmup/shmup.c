@@ -10,15 +10,16 @@
 #define MAP_MAX_ROWS 600
 #define MAP_LAYERS 3
 #define PLAYER_SHOT_MAX 32
+#define ENEMY_MAX 64
+#define ENEMY_SHOT_MAX 64
 #define ASSET_BASE 0x60000000u
-#define SHIP_PROFILE_ID 0x00001001u
-#define WEAPON_PROFILE_ID 0x00002001u
 
 int state = 1;
 int frame_no;
 int map_rows = 1;
 int map_loaded;
 int asset_loaded;
+int level_loaded;
 int scroll_px;
 int px = 468;
 int py = 500;
@@ -27,6 +28,10 @@ int shots_fired;
 int player_speed_q8_8;
 int player_hull = 3;
 int fire_cooldown;
+int score;
+int kills;
+int enemies_alive;
+int enemy_shots_alive;
 
 static uint8_t map_cells[MAP_LAYERS][MAP_COLS * MAP_MAX_ROWS];
 static const uint8_t *player_asset;
@@ -40,13 +45,89 @@ static int projectile_damage;
 static int primary_cooldown;
 static int auto_repeat;
 
+static uint32_t level_ship_id = 0x00001001u;
+static uint32_t level_weapon_id = 0x00002001u;
+static uint32_t level_score_id = 0x00003001u;
+static uint32_t level_scroll_id = 0x00004001u;
+static const uint8_t *level_events;
+static int level_event_count;
+static int level_event_cursor;
+static int level_clock;
+
+static int score_chain_window;
+static int score_mult_max = 1;
+static int score_threshold_count = 1;
+static int score_thresholds[8];
+static int score_chain;
+static int score_chain_timer;
+
+static int scroll_key_count;
+static uint32_t scroll_keys[16];
+static int scroll_steps[16];
+
+struct motion_cfg {
+    int kind;
+    int vx_q8;
+    int vy_q8;
+    int min_x;
+    int max_x;
+    int target_y;
+    int hover_ticks;
+};
+
+struct fire_cfg {
+    int present;
+    int pattern;
+    int cooldown;
+    int first_delay;
+    int tell;
+    const uint8_t *projectile_asset;
+    int proj_width;
+    int proj_height;
+    int speed_y_q8;
+    int speed_x_q8;
+    int spread_q8;
+    int damage;
+};
+
 struct player_shot {
     int32_t x_fp;
     int32_t y_fp;
     int active;
 };
 
+struct enemy {
+    int active;
+    const uint8_t *asset;
+    int width;
+    int height;
+    int hitbox_width;
+    int hitbox_height;
+    int hp;
+    int max_hp;
+    int score_value;
+    int32_t x_fp;
+    int32_t y_fp;
+    struct motion_cfg motion;
+    struct fire_cfg fire;
+    int fire_timer;
+};
+
+struct enemy_shot {
+    int active;
+    const uint8_t *asset;
+    int32_t x_fp;
+    int32_t y_fp;
+    int32_t vx_q8;
+    int32_t vy_q8;
+    int width;
+    int height;
+    int damage;
+};
+
 static struct player_shot player_shots[PLAYER_SHOT_MAX];
+static struct enemy enemies[ENEMY_MAX];
+static struct enemy_shot enemy_shots[ENEMY_SHOT_MAX];
 
 static const uint8_t tiny_chunk[] = {
     0x53,0x4D,0x54,0x43,0x01,0x00,0x40,0x00,0x00,0x00,0x01,0x00,0x1E,0x03,0x00,0x00,
@@ -57,9 +138,29 @@ static const uint8_t tiny_chunk[] = {
     0x00,0x00,0x02,0x00,0x1E,0x00,0x00,0x00
 };
 
+static const uint8_t tiny_level[] = {
+    0x53,0x4D,0x4C,0x56,0x01,0x00,0x50,0x00,0xB4,0x00,0x00,0x00,0x44,0x48,0x8D,0x64,
+    0x01,0x00,0x4E,0x4F,0x47,0x41,0x52,0x44,0x78,0x56,0x34,0x12,0x01,0x10,0x00,0x00,
+    0x01,0x20,0x00,0x00,0x00,0x00,0x00,0x00,0x01,0x30,0x00,0x00,0x01,0x40,0x00,0x00,
+    0x01,0x00,0x02,0x00,0x01,0x00,0x01,0x00,0x02,0x00,0x1E,0x00,0x50,0x00,0x00,0x00,
+    0x80,0x00,0x00,0x00,0xB0,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+    0x00,0x00,0x00,0x00,0x01,0x00,0x01,0x00,0x01,0x00,0x00,0x01,0xE0,0x01,0x78,0x00,
+    0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x58,0x02,0x00,0x00,0x02,0x00,0x00,0x00,
+    0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
+    0x01,0x00,0x00,0x01,0x07,0x00,0x02,0x00,0x01,0x00,0x00,0x00,0x00,0x01,0x00,0x01,
+    0x20,0x00,0xA0,0x03,0x00,0x00,0x00,0x00,0x03,0x00,0x1E,0x00,0x00,0x00,0x00,0x00,
+    0x01,0x00,0x00,0x02,0x00,0x03,0x00,0x00,0x00,0x01,0x01,0x04,0x0A,0x00,0x00,0x00,
+    0x01,0x00,0x00,0x00
+};
+
 static uint16_t read_u16(const uint8_t *p)
 {
     return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
+}
+
+static int16_t read_s16(const uint8_t *p)
+{
+    return (int16_t)read_u16(p);
 }
 
 static uint32_t read_u32(const uint8_t *p)
@@ -122,7 +223,9 @@ static int validate_asset_pack(void)
     const uint8_t *pack = asset_data();
     uint32_t total_bytes;
     uint32_t asset_offset;
+    uint32_t behavior_offset;
     uint16_t asset_count;
+    uint16_t behavior_count;
     uint16_t entry_bytes;
     uint16_t index;
 
@@ -140,8 +243,16 @@ static int validate_asset_pack(void)
     asset_count = read_u16(pack + 28);
     entry_bytes = read_u16(pack + 30);
     if (asset_count == 0 || asset_count > 4096 || entry_bytes != 32 ||
-        asset_offset < 48 ||
+        asset_offset < 48 || asset_offset % 4 != 0 ||
         asset_offset + (uint32_t)asset_count * entry_bytes > total_bytes)
+        return 0;
+
+    behavior_offset = read_u32(pack + 32);
+    behavior_count = read_u16(pack + 36);
+    if (behavior_count == 0 || behavior_count > 4096 ||
+        read_u16(pack + 38) != 12 || behavior_offset < 48 ||
+        behavior_offset % 4 != 0 ||
+        behavior_offset + (uint32_t)behavior_count * 12u > total_bytes)
         return 0;
 
     for (index = 0; index < asset_count; index++) {
@@ -177,10 +288,104 @@ static const uint8_t *find_tile_asset(uint8_t tile_key)
     return 0;
 }
 
-static int load_player_profiles(void)
+static int load_fire_cfg(uint32_t fire_id, struct fire_cfg *cfg)
 {
-    const uint8_t *ship = find_behavior(SHIP_PROFILE_ID, 5);
-    const uint8_t *weapon = find_behavior(WEAPON_PROFILE_ID, 6);
+    const uint8_t *fire;
+    const uint8_t *projectile;
+    int pattern;
+
+    cfg->present = 0;
+    if (fire_id == 0)
+        return 1;
+    fire = find_behavior(fire_id, 3);
+    if (!fire)
+        return 0;
+    pattern = fire[0];
+    if (pattern < 1 || pattern > 4)
+        return 0;
+    cfg->present = 1;
+    cfg->pattern = pattern;
+    cfg->cooldown = read_u16(fire + 2);
+    cfg->first_delay = read_u16(fire + 4);
+    cfg->tell = read_u16(fire + 6);
+    projectile = find_asset_id(read_u32(fire + 8));
+    if (!projectile || projectile[4] != 3)
+        return 0;
+    cfg->projectile_asset = projectile;
+    cfg->proj_width = fire[19] ? fire[19] : read_u16(projectile + 24);
+    cfg->proj_height = fire[20] ? fire[20] : read_u16(projectile + 26);
+    if (cfg->proj_width <= 0 || cfg->proj_height <= 0)
+        return 0;
+    cfg->speed_y_q8 = read_s16(fire + 12);
+    cfg->speed_x_q8 = read_s16(fire + 14);
+    cfg->spread_q8 = read_u16(fire + 16);
+    cfg->damage = fire[18];
+    if (cfg->cooldown < 1 || cfg->cooldown > 3600 ||
+        cfg->first_delay > 3600 || cfg->tell > 600 ||
+        cfg->damage < 1 || fire[1] != 0 || fire[21] != 0 ||
+        read_u16(fire + 22) != 0)
+        return 0;
+    if (pattern == 2) {
+        if (cfg->speed_x_q8 < 0 || cfg->spread_q8 != 0)
+            return 0;
+    } else if (pattern == 3 || pattern == 4) {
+        if (cfg->speed_x_q8 != 0 || cfg->spread_q8 == 0)
+            return 0;
+    } else {
+        if (cfg->spread_q8 != 0)
+            return 0;
+    }
+    return 1;
+}
+
+static int load_motion_cfg(uint32_t motion_id, struct motion_cfg *cfg)
+{
+    const uint8_t *motion = find_behavior(motion_id, 2);
+    int kind;
+
+    if (!motion)
+        return 0;
+    kind = motion[0];
+    if (kind < 0 || kind > 3 || motion[1] != 0 ||
+        read_u16(motion + 2) != 0)
+        return 0;
+    cfg->kind = kind;
+    cfg->vx_q8 = read_s16(motion + 4);
+    cfg->vy_q8 = read_s16(motion + 6);
+    cfg->min_x = read_s16(motion + 8);
+    cfg->max_x = read_s16(motion + 10);
+    cfg->target_y = read_s16(motion + 12);
+    cfg->hover_ticks = read_u16(motion + 14);
+    if (kind == 1) {
+        if (cfg->vx_q8 == 0 || cfg->min_x < 0 ||
+            cfg->min_x >= cfg->max_x || cfg->max_x > 959 ||
+            cfg->target_y != 0 || cfg->hover_ticks != 0)
+            return 0;
+    } else if (kind == 2) {
+        if (cfg->vx_q8 == 0 || cfg->min_x < 0 ||
+            cfg->min_x >= cfg->max_x || cfg->max_x > 959 ||
+            cfg->target_y != 0 || cfg->hover_ticks != 0)
+            return 0;
+    } else if (kind == 3) {
+        if (cfg->vy_q8 != 0 || cfg->target_y != 0 ||
+            cfg->hover_ticks != 0)
+            return 0;
+        if (cfg->vx_q8 != 0 &&
+            (cfg->min_x < 0 || cfg->min_x >= cfg->max_x ||
+             cfg->max_x > 959))
+            return 0;
+    } else {
+        if (cfg->min_x != 0 || cfg->max_x != 0 ||
+            cfg->target_y != 0 || cfg->hover_ticks != 0)
+            return 0;
+    }
+    return 1;
+}
+
+static int load_player_profiles(uint32_t ship_id, uint32_t weapon_id)
+{
+    const uint8_t *ship = find_behavior(ship_id, 5);
+    const uint8_t *weapon = find_behavior(weapon_id, 6);
     const uint8_t *fire;
     uint32_t player_id;
     uint32_t projectile_id;
@@ -207,13 +412,160 @@ static int load_player_profiles(void)
         return 0;
     projectile_width = fire[19] ? fire[19] : read_u16(projectile_asset + 24);
     projectile_height = fire[20] ? fire[20] : read_u16(projectile_asset + 26);
-    projectile_vy_q8_8 = (int16_t)read_u16(fire + 12);
+    projectile_vy_q8_8 = read_s16(fire + 12);
     projectile_damage = fire[18];
     primary_cooldown = read_u16(fire + 2);
     return player_width > 0 && player_height > 0 &&
            player_speed_q8_8 > 0 && player_hull > 0 &&
            projectile_width > 0 && projectile_height > 0 &&
-           projectile_vy_q8_8 < 0 && primary_cooldown > 0;
+           projectile_vy_q8_8 < 0 && primary_cooldown > 0 &&
+           projectile_damage > 0;
+}
+
+static int load_score_profile(uint32_t score_id)
+{
+    const uint8_t *p = find_behavior(score_id, 7);
+    int index;
+
+    if (!p)
+        return 0;
+    score_chain_window = read_u16(p);
+    score_mult_max = p[2];
+    score_threshold_count = p[3];
+    if (score_chain_window < 1 || score_chain_window > 3600 ||
+        score_mult_max < 1 || score_mult_max > 8 ||
+        score_threshold_count < 1 || score_threshold_count > 8)
+        return 0;
+    for (index = 0; index < 8; index++)
+        score_thresholds[index] = read_u16(p + 4 + index * 2);
+    if (score_thresholds[0] != 0)
+        return 0;
+    for (index = 1; index < score_threshold_count; index++)
+        if (score_thresholds[index] <= score_thresholds[index - 1])
+            return 0;
+    for (index = score_threshold_count; index < 8; index++)
+        if (score_thresholds[index] != 0)
+            return 0;
+    return 1;
+}
+
+static int load_scroll_profile(uint32_t scroll_id)
+{
+    const uint8_t *p = find_behavior(scroll_id, 8);
+    int count;
+    int index;
+
+    if (!p)
+        return 0;
+    count = p[0];
+    if (count < 2 || count > 16 || p[1] != 0 || read_u16(p + 2) != 0)
+        return 0;
+    for (index = 0; index < count; index++) {
+        const uint8_t *key = p + 4 + index * 8;
+        int altitude = read_s16(key + 4);
+        int step = key[6];
+        int biome = key[7];
+
+        if (altitude < 0 || altitude > 1000 ||
+            step < 1 || step > 3 || biome < 0 || biome > 3)
+            return 0;
+        if (index > 0 && read_u32(key) <= scroll_keys[index - 1])
+            return 0;
+        scroll_keys[index] = read_u32(key);
+        scroll_steps[index] = step;
+    }
+    scroll_key_count = count;
+    return 1;
+}
+
+static int scroll_step_at(uint32_t distance)
+{
+    int index;
+    int step = scroll_steps[0];
+
+    for (index = 0; index < scroll_key_count; index++) {
+        if (distance < scroll_keys[index])
+            break;
+        step = scroll_steps[index];
+    }
+    return step;
+}
+
+static int load_level_header(const uint8_t *level, uint32_t bytes)
+{
+    const uint8_t *pack = asset_data();
+    uint32_t total_bytes;
+    uint16_t event_count;
+    uint16_t override_count;
+    uint16_t tile_rows;
+    uint16_t chunk_count;
+    uint32_t events_offset;
+    uint32_t overrides_offset;
+    uint32_t chunks_offset;
+    int index;
+
+    if (bytes < 80 || level[0] != 'S' || level[1] != 'M' ||
+        level[2] != 'L' || level[3] != 'V' ||
+        read_u16(level + 4) != 1 || read_u16(level + 6) != 80)
+        return 0;
+    total_bytes = read_u32(level + 8);
+    if (total_bytes != bytes || total_bytes > 32768 ||
+        crc32_bytes(level + 80, bytes - 80) != read_u32(level + 12))
+        return 0;
+    if (read_u32(level + 16) != read_u32(pack + 16) ||
+        read_u32(level + 20) != read_u32(pack + 20))
+        return 0;
+    if (read_u32(level + 36) != 0)
+        return 0;
+    tile_rows = read_u16(level + 48);
+    event_count = read_u16(level + 50);
+    override_count = read_u16(level + 52);
+    chunk_count = read_u16(level + 54);
+    if (tile_rows < 1 || tile_rows > MAP_MAX_ROWS ||
+        event_count > 512 || override_count > 128 ||
+        chunk_count != (uint16_t)((tile_rows + 89) / 90))
+        return 0;
+    level_clock = level[56];
+    if ((level_clock != 1 && level_clock != 2) ||
+        level[57] != 0 || read_u16(level + 58) != MAP_COLS ||
+        read_u32(level + 72) != 0 || read_u32(level + 76) != 0)
+        return 0;
+    events_offset = read_u32(level + 60);
+    overrides_offset = read_u32(level + 64);
+    chunks_offset = read_u32(level + 68);
+    if (events_offset != 80 ||
+        overrides_offset != 80u + (uint32_t)event_count * 24u ||
+        chunks_offset != overrides_offset + (uint32_t)override_count * 48u ||
+        chunks_offset + (uint32_t)chunk_count * 4u != total_bytes)
+        return 0;
+    for (index = 0; index < event_count; index++) {
+        const uint8_t *ev = level + events_offset + (uint32_t)index * 24u;
+        uint8_t opcode = ev[4];
+        if (ev[5] != 0 || ev[7] != 0 || read_u32(ev + 20) != 0)
+            return 0;
+        if (opcode == 1) {
+            if (ev[6] < 1 || ev[6] > 16 || read_u32(ev + 8) == 0)
+                return 0;
+        } else if (opcode == 2) {
+            if (ev[6] != 0 || read_u32(ev + 8) != 0 ||
+                read_s16(ev + 12) != 0 || read_s16(ev + 14) != 0 ||
+                read_s16(ev + 16) != 0 || read_s16(ev + 18) != 0)
+                return 0;
+        } else {
+            return 0;
+        }
+        if (index > 0 &&
+            read_u32(ev) < read_u32(ev - 24))
+            return 0;
+    }
+    level_ship_id = read_u32(level + 28);
+    level_weapon_id = read_u32(level + 32);
+    level_score_id = read_u32(level + 40);
+    level_scroll_id = read_u32(level + 44);
+    level_events = level + events_offset;
+    level_event_count = event_count;
+    level_event_cursor = 0;
+    return 1;
 }
 
 static int decode_layer(const uint8_t *chunk, uint32_t chunk_bytes,
@@ -315,6 +667,284 @@ static void draw_map(void)
     }
 }
 
+static int overlaps(int ax, int ay, int aw, int ah,
+                    int bx, int by, int bw, int bh)
+{
+    return ax < bx + bw && ax + aw > bx &&
+           ay < by + bh && ay + ah > by;
+}
+
+static int current_multiplier(void)
+{
+    int mult = 1;
+    int index;
+
+    for (index = 1; index < score_threshold_count; index++)
+        if (score_chain >= score_thresholds[index])
+            mult++;
+    if (mult > score_mult_max)
+        mult = score_mult_max;
+    return mult;
+}
+
+static void add_kill_score(int base_score)
+{
+    score += base_score * current_multiplier();
+    score_chain++;
+    score_chain_timer = score_chain_window;
+    kills++;
+}
+
+static int spawn_enemy(uint32_t asset_id, int x, int y)
+{
+    const uint8_t *asset = find_asset_id(asset_id);
+    const uint8_t *profile;
+    uint32_t profile_id;
+    uint32_t motion_id;
+    uint32_t fire_id;
+    struct enemy *e = 0;
+    struct motion_cfg motion;
+    struct fire_cfg fire;
+    int index;
+    int hitbox_w;
+    int hitbox_h;
+
+    if (!asset || asset[4] != 2)
+        return 0;
+    profile_id = read_u32(asset + 8);
+    profile = find_behavior(profile_id, 1);
+    if (!profile)
+        return 0;
+    if ((profile[1] & ~1u) != 0 || (profile[1] & 1u) != 0)
+        return 0;
+    motion_id = read_u32(profile + 4);
+    fire_id = read_u32(profile + 8);
+    if (read_u32(profile + 12) != 0)
+        return 0;
+    if (!load_motion_cfg(motion_id, &motion) ||
+        !load_fire_cfg(fire_id, &fire))
+        return 0;
+    for (index = 0; index < ENEMY_MAX; index++) {
+        if (!enemies[index].active) {
+            e = &enemies[index];
+            break;
+        }
+    }
+    if (!e)
+        return 0;
+    hitbox_w = read_u16(profile + 16);
+    hitbox_h = read_u16(profile + 18);
+    if (hitbox_w == 0)
+        hitbox_w = read_u16(asset + 24);
+    if (hitbox_h == 0)
+        hitbox_h = read_u16(asset + 26);
+    e->active = 1;
+    e->asset = asset;
+    e->width = read_u16(asset + 24);
+    e->height = read_u16(asset + 26);
+    e->hitbox_width = hitbox_w;
+    e->hitbox_height = hitbox_h;
+    e->hp = profile[0];
+    e->max_hp = e->hp;
+    e->score_value = read_u16(profile + 2);
+    e->x_fp = (int32_t)x << 8;
+    e->y_fp = (int32_t)y << 8;
+    e->motion = motion;
+    e->fire = fire;
+    e->fire_timer = fire.present ? fire.first_delay : 0;
+    enemies_alive++;
+    return e->hp > 0 && e->width > 0 && e->height > 0 &&
+           e->hitbox_width > 0 && e->hitbox_height > 0;
+}
+
+static void run_level_events(void)
+{
+    uint32_t now = level_clock == 1 ? (uint32_t)frame_no :
+                                      (uint32_t)world_distance;
+
+    while (level_event_cursor < level_event_count) {
+        const uint8_t *ev = level_events +
+                            (uint32_t)level_event_cursor * 24u;
+        uint32_t trigger = read_u32(ev);
+        uint8_t opcode = ev[4];
+
+        if (trigger > now)
+            break;
+        if (opcode == 1) {
+            int count = ev[6];
+            int x = read_s16(ev + 12);
+            int y = read_s16(ev + 14);
+            int spacing_x = read_s16(ev + 16);
+            int spacing_y = read_s16(ev + 18);
+            uint32_t asset_id = read_u32(ev + 8);
+            int copy;
+
+            for (copy = 0; copy < count; copy++)
+                (void)spawn_enemy(asset_id,
+                                  x + copy * spacing_x,
+                                  y + copy * spacing_y);
+            level_event_cursor++;
+        } else if (opcode == 2) {
+            if (enemies_alive > 0)
+                break;
+            level_event_cursor++;
+        } else {
+            level_event_cursor = level_event_count;
+            break;
+        }
+    }
+}
+
+static void update_enemy_motion(struct enemy *e, int scroll_step)
+{
+    int min_fp;
+    int max_fp;
+
+    if (e->motion.kind == 0) {
+        e->x_fp += e->motion.vx_q8;
+        e->y_fp += e->motion.vy_q8;
+        return;
+    }
+    if (e->motion.kind == 1 || e->motion.kind == 3) {
+        if (e->motion.kind == 1)
+            e->y_fp += e->motion.vy_q8;
+        else
+            e->y_fp += scroll_step << 8;
+        if (e->motion.vx_q8 != 0) {
+            min_fp = e->motion.min_x << 8;
+            max_fp = e->motion.max_x << 8;
+            e->x_fp += e->motion.vx_q8;
+            if (e->x_fp < min_fp) {
+                e->x_fp = min_fp;
+                e->motion.vx_q8 = -e->motion.vx_q8;
+                if (e->motion.vx_q8 < 0)
+                    e->motion.vx_q8 = -e->motion.vx_q8;
+            } else if (e->x_fp > max_fp) {
+                e->x_fp = max_fp;
+                e->motion.vx_q8 = -e->motion.vx_q8;
+                if (e->motion.vx_q8 > 0)
+                    e->motion.vx_q8 = -e->motion.vx_q8;
+            }
+        }
+        return;
+    }
+    {
+        int speed = e->motion.vx_q8 < 0 ? -e->motion.vx_q8 :
+                                          e->motion.vx_q8;
+        int target_x = (px + player_width / 2) << 8;
+        int delta = target_x - e->x_fp;
+
+        if (delta > speed)
+            delta = speed;
+        else if (delta < -speed)
+            delta = -speed;
+        e->x_fp += delta;
+        e->y_fp += e->motion.vy_q8;
+        if (e->motion.min_x < e->motion.max_x) {
+            min_fp = e->motion.min_x << 8;
+            max_fp = e->motion.max_x << 8;
+            if (e->x_fp < min_fp)
+                e->x_fp = min_fp;
+            else if (e->x_fp > max_fp)
+                e->x_fp = max_fp;
+        }
+    }
+}
+
+static int spawn_enemy_shot(const struct fire_cfg *fire,
+                            int x_fp, int y_fp, int vx_q8, int vy_q8)
+{
+    int index;
+
+    for (index = 0; index < ENEMY_SHOT_MAX; index++) {
+        struct enemy_shot *shot = &enemy_shots[index];
+        if (shot->active)
+            continue;
+        shot->active = 1;
+        shot->asset = fire->projectile_asset;
+        shot->x_fp = x_fp;
+        shot->y_fp = y_fp;
+        shot->vx_q8 = vx_q8;
+        shot->vy_q8 = vy_q8;
+        shot->width = fire->proj_width;
+        shot->height = fire->proj_height;
+        shot->damage = fire->damage;
+        enemy_shots_alive++;
+        return 1;
+    }
+    return 0;
+}
+
+static void fire_enemy_weapon(struct enemy *e)
+{
+    const struct fire_cfg *fire = &e->fire;
+    int x_fp = e->x_fp;
+    int y_fp = e->y_fp;
+
+    if (!fire->present)
+        return;
+    if (fire->pattern == 1) {
+        (void)spawn_enemy_shot(fire, x_fp, y_fp,
+                               fire->speed_x_q8, fire->speed_y_q8);
+    } else if (fire->pattern == 2) {
+        int target_x = (px + player_width / 2) << 8;
+        int target_y = (py + player_height / 2) << 8;
+        int dx_fp = target_x - x_fp;
+        int dy_fp = target_y - y_fp;
+        int dx = dx_fp >> 8;
+        int dy = dy_fp >> 8;
+        int denom = dy < 0 ? -dy : dy;
+        int vx;
+
+        if (denom < 1)
+            denom = 1;
+        vx = (fire->speed_y_q8 * dx) / denom;
+        if (vx > fire->speed_x_q8)
+            vx = fire->speed_x_q8;
+        if (vx < -fire->speed_x_q8)
+            vx = -fire->speed_x_q8;
+        (void)spawn_enemy_shot(fire, x_fp, y_fp, vx, fire->speed_y_q8);
+    } else if (fire->pattern == 3) {
+        int d;
+        for (d = -1; d <= 1; d++)
+            (void)spawn_enemy_shot(fire, x_fp, y_fp,
+                                   d * fire->spread_q8, fire->speed_y_q8);
+    } else {
+        int d;
+        for (d = -2; d <= 2; d++)
+            (void)spawn_enemy_shot(fire, x_fp, y_fp,
+                                   d * fire->spread_q8, fire->speed_y_q8);
+    }
+}
+
+static void update_enemies(int scroll_step)
+{
+    int index;
+
+    for (index = 0; index < ENEMY_MAX; index++) {
+        struct enemy *e = &enemies[index];
+        int y_px;
+
+        if (!e->active)
+            continue;
+        update_enemy_motion(e, scroll_step);
+        y_px = e->y_fp >> 8;
+        if (y_px > SCREEN_H || y_px < -320) {
+            e->active = 0;
+            enemies_alive--;
+            continue;
+        }
+        if (e->fire.present) {
+            if (e->fire_timer > 0)
+                e->fire_timer--;
+            if (e->fire_timer == 0) {
+                fire_enemy_weapon(e);
+                e->fire_timer = e->fire.cooldown;
+            }
+        }
+    }
+}
+
 static void fire_primary(void)
 {
     int index;
@@ -360,16 +990,89 @@ static void update_player(unsigned pad)
         fire_cooldown--;
     if ((pad & BTN_A) && fire_cooldown == 0)
         fire_primary();
+    if (!auto_repeat && !(pad & BTN_A))
+        fire_cooldown = 0;
 
     for (index = 0; index < PLAYER_SHOT_MAX; index++) {
         struct player_shot *shot = &player_shots[index];
+        int x;
         int y;
         if (!shot->active)
             continue;
         shot->y_fp += projectile_vy_q8_8;
+        x = shot->x_fp >> 8;
         y = shot->y_fp >> 8;
-        if (y + projectile_height < 0)
+        if (y < -48 || y > 548 || x < -24 || x > 984)
             shot->active = 0;
+    }
+}
+
+static void update_enemy_shots(void)
+{
+    int index;
+
+    for (index = 0; index < ENEMY_SHOT_MAX; index++) {
+        struct enemy_shot *shot = &enemy_shots[index];
+        int x;
+        int y;
+
+        if (!shot->active)
+            continue;
+        shot->x_fp += shot->vx_q8;
+        shot->y_fp += shot->vy_q8;
+        x = shot->x_fp >> 8;
+        y = shot->y_fp >> 8;
+        if (y < -48 || y > 548 || x < -24 || x > 984) {
+            shot->active = 0;
+            enemy_shots_alive--;
+        }
+    }
+}
+
+static void collide_player_shots(void)
+{
+    int shot_index;
+    int enemy_index;
+
+    for (shot_index = 0; shot_index < PLAYER_SHOT_MAX; shot_index++) {
+        struct player_shot *shot = &player_shots[shot_index];
+        int sx;
+        int sy;
+
+        if (!shot->active)
+            continue;
+        sx = (shot->x_fp >> 8) - projectile_width / 2;
+        sy = (shot->y_fp >> 8) - projectile_height / 2;
+        for (enemy_index = 0; enemy_index < ENEMY_MAX; enemy_index++) {
+            struct enemy *e = &enemies[enemy_index];
+            int ex;
+            int ey;
+
+            if (!e->active)
+                continue;
+            ex = (e->x_fp >> 8) - e->hitbox_width / 2;
+            ey = (e->y_fp >> 8) - e->hitbox_height / 2;
+            if (!overlaps(sx, sy, projectile_width, projectile_height,
+                          ex, ey, e->hitbox_width, e->hitbox_height))
+                continue;
+            shot->active = 0;
+            e->hp -= projectile_damage;
+            if (e->hp <= 0) {
+                e->active = 0;
+                enemies_alive--;
+                add_kill_score(e->score_value);
+            }
+            break;
+        }
+    }
+}
+
+static void update_score_chain(void)
+{
+    if (score_chain_timer > 0) {
+        score_chain_timer--;
+        if (score_chain_timer == 0)
+            score_chain = 0;
     }
 }
 
@@ -394,6 +1097,48 @@ static void draw_player(void)
     }
 }
 
+static void draw_enemies(void)
+{
+    int index;
+
+    for (index = 0; index < ENEMY_MAX; index++) {
+        const struct enemy *e = &enemies[index];
+        uint32_t pixel_offset;
+        if (!e->active)
+            continue;
+        pixel_offset = read_u32(e->asset + 16);
+        arcade1_sprite_rgba((e->x_fp >> 8) - e->width / 2,
+            (e->y_fp >> 8) - e->height / 2,
+            (const void *)(uintptr_t)(ASSET_BASE + pixel_offset),
+            e->width, e->height, 0);
+    }
+    for (index = 0; index < ENEMY_SHOT_MAX; index++) {
+        const struct enemy_shot *shot = &enemy_shots[index];
+        uint32_t shot_offset;
+        if (!shot->active)
+            continue;
+        shot_offset = read_u32(shot->asset + 16);
+        arcade1_sprite_rgba((shot->x_fp >> 8) - shot->width / 2,
+            (shot->y_fp >> 8) - shot->height / 2,
+            (const void *)(uintptr_t)(ASSET_BASE + shot_offset),
+            shot->width, shot->height, 0);
+    }
+}
+
+static void draw_hud(void)
+{
+    unsigned color = arcade1_rgb(230, 238, 245);
+
+    text_draw(8, 8, "SCORE", color);
+    text_u32(56, 8, (unsigned)score, 6, color);
+    text_draw(120, 8, "HULL", color);
+    text_u32(168, 8, (unsigned)player_hull, 2, color);
+    text_draw(200, 8, "FOES", color);
+    text_u32(248, 8, (unsigned)enemies_alive, 2, color);
+    text_draw(280, 8, "SHOTS", color);
+    text_u32(336, 8, (unsigned)shots_fired, 3, color);
+}
+
 int main(void)
 {
     GFX_REG_VIDEO_MODE = GFX_MODE_COMPOSITOR | GFX_MODE_V05;
@@ -402,22 +1147,41 @@ int main(void)
     map_loaded = asset_loaded && decode_chunk(tiny_chunk,
                                                (uint32_t)sizeof tiny_chunk);
     if (map_loaded)
-        map_loaded = load_player_profiles();
-    state = map_loaded ? 1 : 3;
+        map_loaded = load_level_header(tiny_level,
+                                       (uint32_t)sizeof tiny_level);
+    if (map_loaded)
+        map_loaded = load_player_profiles(level_ship_id, level_weapon_id) &&
+                     load_score_profile(level_score_id) &&
+                     load_scroll_profile(level_scroll_id);
+    level_loaded = map_loaded;
+    state = level_loaded ? 1 : 3;
 
     for (;;) {
+        unsigned pad = arcade1_pad();
+        int scroll_step = 0;
+
         frame_no++;
-        world_distance += 2;
-        update_player(arcade1_pad());
+        if (state == 1) {
+            world_distance += 2;
+            if (scroll_key_count > 0) {
+                scroll_step = scroll_step_at((uint32_t)world_distance);
+                scroll_px += scroll_step;
+            }
+            update_player(pad);
+            run_level_events();
+            update_enemies(scroll_step);
+            update_enemy_shots();
+            collide_player_shots();
+            update_score_chain();
+        }
         arcade1_clear(arcade1_rgb(7, 12, 24));
         if (state == 1) {
             draw_map();
+            draw_enemies();
             draw_player();
-            text_draw(8, 8, "SHMUP PLAY", arcade1_rgb(230, 238, 245));
-            text_u32(96, 8, (unsigned)shots_fired, 4,
-                     arcade1_rgb(230, 238, 245));
+            draw_hud();
         } else {
-            text_draw(8, 8, asset_loaded ? "MAP ERROR" : "ASET ERROR",
+            text_draw(8, 8, asset_loaded ? "LEVEL ERROR" : "ASET ERROR",
                       arcade1_rgb(255, 96, 80));
         }
         arcade1_present();
