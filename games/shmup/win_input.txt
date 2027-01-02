@@ -1,6 +1,7 @@
 # M4 win + restart: survive the tiny fixture until its WAIT_CLEAR completes,
 # then press START after the win screen appears.
-0 39 right a
+0 0 start
+1 39 right a
 40 79 left up
 80 119 left
 500 501 start

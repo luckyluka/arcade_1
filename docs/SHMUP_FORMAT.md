@@ -540,10 +540,11 @@ effects.
 
 The level data is one `SMLV` manifest Project Store record plus one `SMTC`
 tile chunk record per 90-row band. Project record type is `0x534D` for SMLV
-and `0x5443` for SMTC; both use Project Store record version 1. Names are
-unique, at most 31 UTF-8 bytes, for example `L0000002A_T000`. The manifest
-stores each tile chunk's Project Store u32 record ID; those are store-local
-record links, not asset references. All asset references remain stable IDs.
+and `0x5443` for SMTC; both use Project Store record version 1. The manifest
+name is `shmup.level`; tile records use names such as `shmup.tile.000`. Names
+are unique and at most 31 UTF-8 bytes. The manifest stores each tile chunk's
+Project Store u32 record ID; those are store-local record links, not asset
+references. All asset references remain stable IDs.
 
 `tools/shmup_levelc.py` compiles a readable JSON source into a two-slot
 Project Store save. The included 90-row example can be built and packed with:
@@ -694,20 +695,19 @@ changed tile chunks, then UPDATE the SMLV manifest last, and PRESENT once.
 `arcade1_run_frame()` calls `arcade1_project_end_frame()` after the guest
 PRESENT, and that calls `arcade1_store_commit()` once. Thus a successful save
 becomes one complete Project Store slot snapshot, not one flash commit per
-record or one record per frame. Preflight the resulting record count and slot
-size, check every command status, and show success only after all commands
-have been accepted. The alternating-slot commit preserves the previously
-committed slot if the physical commit fails.
+record or one record per frame. Check payload-size bounds and existing record
+metadata, check every command status, and show success only after all commands
+have been accepted. The guest ABI has no query for available slot capacity;
+the host reports `NO_SPACE` or `TOO_MANY` if the batch does not fit. The
+alternating-slot commit preserves the previously committed slot if the
+physical commit fails.
 
-Use the deterministic chunk names already stored by the level key, such as
-`L0000002A_T000`, and keep each existing Project Store record ID. On a save,
-FIND each expected band name and UPDATE its existing record; CREATE only bands
-that did not exist before. The manifest's chunk-ID list is rewritten to the
-same IDs plus any newly created bands. When a map shrinks, remove the excess
-IDs from the manifest but retain those records: the guest Project Store API
-has no delete command. If the level grows again, FIND and UPDATE those old
-band records instead of allocating duplicates. Retained orphan records still
-count toward the 64-record and 64 KiB limits.
+Keep each existing Project Store record ID. Built-in levels use deterministic
+chunk names `shmup.tile.000` through `shmup.tile.006`; FIND those names and
+UPDATE existing records, creating only missing bands. The manifest's chunk-ID
+list is rewritten to the same IDs plus any newly created bands. The guest
+Project Store API has no delete command, so unused records are retained and
+still count toward the 64-record and 64 KiB limits.
 
 The current guest ABI coalesces successful writes into one frame commit but
 does not roll back earlier in-memory mutations if a later record command in
@@ -716,6 +716,29 @@ expected to succeed; if any command fails, it must report failure and reload
 the committed level before further edits. A future transactional batch API
 would be needed to guarantee rollback after an unexpected mid-batch command
 failure.
+
+### In-ROM Editor
+
+The title menu offers Play and Edit. In Edit, the D-pad moves the map cursor;
+Select cycles the three tile layers and the enemy layer. A paints the selected
+tile or places the selected enemy group, and B erases/removes. A plus a D-pad
+direction resizes the tile selection without painting. On a tile layer,
+Select plus left/right changes the tile ID. On the enemy layer, Select plus
+up/down changes group count and Select plus left/right changes horizontal
+spacing.
+
+Start saves all edited tile chunks and the SMLV manifest in one guest frame.
+B+Start reloads the Project Store level. A+Start begins a test run at the
+cursor's map row and horizontal position; the row is converted through the
+loaded scroll profile to the corresponding frame/world-distance trigger.
+Start during test play returns to the editor at the same cursor position.
+Saving copies the original manifest header and opaque override records, so
+fields the editor cannot edit are preserved byte-for-byte.
+
+The guest API has no rollback command or slot-capacity query. If a multi-record
+save fails after earlier commands were accepted, the machine may commit those
+earlier staged changes at frame end. The editor reports the error; reload the
+stored level before continuing.
 
 ## Runtime Rules (FLYOVER Reference)
 

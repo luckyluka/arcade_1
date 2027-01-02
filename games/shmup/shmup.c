@@ -19,11 +19,19 @@
 #define LEVEL_RECORD_TYPE 0x534Du
 #define TILE_RECORD_TYPE 0x5443u
 #define LEVEL_RECORD_NAME "shmup.level"
+#define MAP_EVENT_MAX 512
+#define MAP_CHUNK_MAX 7
+#define EDIT_VIEW_TOP 64
+#define EDIT_VIEW_BOTTOM 448
+#define EDIT_VIEW_ROWS ((EDIT_VIEW_BOTTOM - EDIT_VIEW_TOP) / TILE_SIZE)
 
+#define STATE_TITLE 0
 #define STATE_PLAY 1
 #define STATE_WIN 2
 #define STATE_LOSE 3
 #define STATE_ERROR 4
+#define STATE_EDITOR 5
+#define STATE_TEST_PLAY 6
 #define START_X 468
 #define START_Y 500
 #define LIVES_START 3
@@ -32,7 +40,7 @@
 #define RESPAWN_INVULN 150
 #define RAM_DAMAGE 2
 
-int state = STATE_PLAY;
+int state = STATE_TITLE;
 int frame_no;
 int map_rows = 1;
 int map_loaded;
@@ -57,10 +65,30 @@ int enemies_alive;
 int enemy_shots_alive;
 int prev_pad;
 int level_error;
+int title_choice;
+int editor_layer;
+int editor_cursor_x;
+int editor_cursor_row;
+int editor_selection_w = 1;
+int editor_selection_h = 1;
+int editor_enemy_count = 1;
+int editor_enemy_spacing = 32;
+int editor_paint_count;
+int editor_enemy_place_count;
+int editor_enemy_remove_count;
+int editor_save_count;
+int editor_reload_count;
+int editor_test_count;
+int editor_return_count;
+int editor_test_cursor_x;
+int editor_test_cursor_row;
+int editor_probe_tile;
+int editor_probe_enemy_count;
 
 static uint8_t map_cells[MAP_LAYERS][MAP_COLS * MAP_MAX_ROWS];
 static uint8_t level_payload[ARCADE1_PROJECT_MAX_RECORD];
 static uint8_t chunk_payload[ARCADE1_PROJECT_MAX_RECORD];
+static uint8_t level_event_data[MAP_EVENT_MAX * 24];
 
 /* SPRITE_RGBA_BATCH instance record: the 16-byte layout pinned in SPEC.md
  * 5.6 / src/arcade1/video.c.  One persistent table per map layer because
@@ -79,6 +107,7 @@ struct rgba_inst {
 typedef char rgba_inst_size_check[(sizeof(struct rgba_inst) == 16) ? 1 : -1];
 
 static struct rgba_inst map_inst[MAP_LAYERS][MAP_VIS_ROWS * MAP_COLS];
+static struct rgba_inst editor_enemy_inst[MAP_VIS_ROWS * MAP_COLS];
 static uint32_t tile_addr[256];
 static uint8_t tile_w[256];
 static uint8_t tile_h[256];
@@ -104,13 +133,25 @@ static uint32_t level_ship_id = 0x00001001u;
 static uint32_t level_weapon_id = 0x00002001u;
 static uint32_t level_score_id = 0x00003001u;
 static uint32_t level_scroll_id = 0x00004001u;
-static const uint8_t *level_events;
+static uint8_t *level_events;
 static const uint8_t *level_overrides;
 static int level_event_count;
-static int level_override_count;
+int level_override_count;
 static int level_event_cursor;
 static int level_clock;
 static int level_tile_rows;
+static int level_chunk_count;
+static uint32_t level_chunk_ids[MAP_CHUNK_MAX];
+static uint32_t level_record_id;
+static int level_from_project;
+static uint32_t row_scroll_distance[MAP_MAX_ROWS];
+static int row_scroll_position[MAP_MAX_ROWS];
+
+static int editor_scroll_px;
+static int editor_test_active;
+static uint32_t editor_enemy_asset_id;
+static int editor_tile_id = 0x21;
+static int editor_status;
 
 static int score_chain_window;
 static int score_mult_max = 1;
@@ -199,6 +240,17 @@ static uint16_t read_u16(const uint8_t *p)
     return (uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8);
 }
 
+static void tile_record_name(int index, char name[15])
+{
+    static const char prefix[] = "shmup.tile.";
+
+    memcpy(name, prefix, sizeof prefix);
+    name[11] = (char)('0' + (index / 100) % 10);
+    name[12] = (char)('0' + (index / 10) % 10);
+    name[13] = (char)('0' + index % 10);
+    name[14] = '\0';
+}
+
 static int16_t read_s16(const uint8_t *p)
 {
     return (int16_t)read_u16(p);
@@ -208,6 +260,20 @@ static uint32_t read_u32(const uint8_t *p)
 {
     return (uint32_t)p[0] | (uint32_t)p[1] << 8 |
            (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static void write_u16(uint8_t *p, uint16_t value)
+{
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+}
+
+static void write_u32(uint8_t *p, uint32_t value)
+{
+    p[0] = (uint8_t)value;
+    p[1] = (uint8_t)(value >> 8);
+    p[2] = (uint8_t)(value >> 16);
+    p[3] = (uint8_t)(value >> 24);
 }
 
 static uint32_t crc32_table[256];
@@ -633,6 +699,46 @@ static int scroll_step_at(uint32_t distance)
     return step;
 }
 
+static void build_row_triggers(void)
+{
+    uint32_t distance = 0;
+    int scroll = 0;
+    int row = 1;
+
+    row_scroll_distance[0] = 0;
+    row_scroll_position[0] = 0;
+    while (row < level_tile_rows) {
+        distance += 2;
+        scroll += scroll_step_at(distance);
+        while (row < level_tile_rows && scroll >= row * TILE_SIZE) {
+            row_scroll_distance[row++] = distance;
+            row_scroll_position[row - 1] = scroll;
+        }
+    }
+}
+
+static uint32_t trigger_for_row(int row)
+{
+    uint32_t distance = row_scroll_distance[row];
+    return level_clock == 1 ? distance / 2u : distance;
+}
+
+static int row_for_trigger(uint32_t trigger)
+{
+    uint32_t distance = level_clock == 1 ? trigger * 2u : trigger;
+    int low = 0;
+    int high = level_tile_rows;
+
+    while (low + 1 < high) {
+        int mid = low + (high - low) / 2;
+        if (row_scroll_distance[mid] <= distance)
+            low = mid;
+        else
+            high = mid;
+    }
+    return low;
+}
+
 static int load_level_header(const uint8_t *level, uint32_t bytes)
 {
     const uint8_t *pack = asset_data();
@@ -751,8 +857,14 @@ static int load_level_header(const uint8_t *level, uint32_t bytes)
     level_tile_rows = tile_rows;
     level_overrides = level + overrides_offset;
     level_override_count = override_count;
-    level_events = level + events_offset;
+    memcpy(level_event_data, level + events_offset,
+           (uint32_t)event_count * 24u);
+    level_events = level_event_data;
     level_event_count = event_count;
+    level_chunk_count = chunk_count;
+    for (index = 0; index < chunk_count; index++)
+        level_chunk_ids[index] =
+            read_u32(level + chunks_offset + (uint32_t)index * 4u);
     level_event_cursor = 0;
     return 1;
 }
@@ -845,11 +957,11 @@ static int decode_chunk(const uint8_t *chunk, uint32_t chunk_bytes,
     return 1;
 }
 
-static void draw_map(void)
+static void draw_map(int view_scroll_px, int view_top, int view_bottom)
 {
-    int first_row = scroll_px / TILE_SIZE;
-    int last_row = (SCREEN_H - TILE_SIZE + scroll_px +
-                    TILE_SIZE - 1) / TILE_SIZE;
+    int first_row = view_scroll_px / TILE_SIZE;
+    int last_row = (view_bottom - view_top + view_scroll_px - 1) /
+                   TILE_SIZE;
     int layer;
 
     if (last_row >= map_rows)
@@ -863,7 +975,8 @@ static void draw_map(void)
         struct rgba_inst *batch = map_inst[layer];
         int count = 0;
         int row;
-        int y = SCREEN_H - TILE_SIZE - first_row * TILE_SIZE + scroll_px;
+        int y = view_bottom - TILE_SIZE - first_row * TILE_SIZE +
+                view_scroll_px;
 
         for (row = first_row; row <= last_row; row++, y -= TILE_SIZE) {
             const uint8_t *cells = &map_cells[layer][row * MAP_COLS];
@@ -943,6 +1056,8 @@ static int load_builtin_level(int tiny)
                                   (uint32_t)sizeof test_chunk;
     int rows = tiny ? 1 : 90;
 
+    level_record_id = 0;
+    level_from_project = 0;
     memcpy(level_payload, level, level_bytes);
     if (!load_level_header(level_payload, level_bytes))
         return 0;
@@ -980,6 +1095,200 @@ static int load_selected_level(int tiny)
         level_error = 2;
         return 0;
     }
+    level_record_id = id;
+    level_from_project = 1;
+    return 1;
+}
+
+static int encode_tile_chunk(int chunk_index, uint8_t *out, uint32_t *bytes)
+{
+    int first_row = chunk_index * 90;
+    int rows = level_tile_rows - first_row;
+    uint32_t next_offset = 64;
+    int layer;
+
+    if (rows > 90)
+        rows = 90;
+    if (rows < 1)
+        return 0;
+    memset(out, 0, 64);
+    for (layer = 0; layer < MAP_LAYERS; layer++) {
+        uint32_t row_offsets = next_offset;
+        uint32_t row_end = row_offsets + (uint32_t)(rows + 1) * 2u;
+        uint32_t data_offset = (row_end + 3u) & ~3u;
+        uint32_t data_bytes = 0;
+        uint32_t data_end;
+        uint32_t padded_end;
+        int row;
+        uint8_t *descriptor = out + 16 + layer * 16;
+
+        descriptor[0] = (uint8_t)layer;
+        descriptor[1] = 1;
+        write_u32(descriptor + 4, row_offsets);
+        write_u32(descriptor + 8, data_offset);
+        write_u16(out + row_offsets, 0);
+        for (row = 0; row < rows; row++) {
+            const uint8_t *cells =
+                map_cells[layer] + (first_row + row) * MAP_COLS;
+            int col = 0;
+
+            while (col < MAP_COLS) {
+                uint8_t tile = cells[col];
+                int run = 1;
+                while (col + run < MAP_COLS &&
+                       cells[col + run] == tile)
+                    run++;
+                if (data_bytes + 2u > 5400u)
+                    return 0;
+                out[data_offset + data_bytes++] = (uint8_t)run;
+                out[data_offset + data_bytes++] = tile;
+                col += run;
+            }
+            write_u16(out + row_offsets + (uint32_t)(row + 1) * 2u,
+                      (uint16_t)data_bytes);
+        }
+        write_u32(descriptor + 12, data_bytes);
+        data_end = data_offset + data_bytes;
+        padded_end = (data_end + 3u) & ~3u;
+        while (data_end < padded_end)
+            out[data_end++] = 0;
+        next_offset = padded_end;
+    }
+    if (next_offset > ARCADE1_PROJECT_MAX_RECORD)
+        return 0;
+    out[0] = 'S';
+    out[1] = 'M';
+    out[2] = 'T';
+    out[3] = 'C';
+    write_u16(out + 4, 1);
+    write_u16(out + 6, 64);
+    write_u16(out + 8, (uint16_t)first_row);
+    write_u16(out + 10, (uint16_t)rows);
+    out[12] = MAP_COLS;
+    out[13] = MAP_LAYERS;
+    *bytes = next_offset;
+    return 1;
+}
+
+static int find_or_create_chunk_id(int index, uint32_t *id, int *exists)
+{
+    char name[15];
+    uint32_t status;
+
+    if (level_from_project) {
+        *id = level_chunk_ids[index];
+        *exists = 1;
+        return *id != 0;
+    }
+    tile_record_name(index, name);
+    status = arcade1_project_find(name, id);
+    if (status == A1P_OK) {
+        *exists = 1;
+        return 1;
+    }
+    if (status == A1P_NOT_FOUND) {
+        *id = 0;
+        *exists = 0;
+        return 1;
+    }
+    return 0;
+}
+
+static int save_level_project(void)
+{
+    uint32_t new_ids[MAP_CHUNK_MAX];
+    int exists[MAP_CHUNK_MAX];
+    uint32_t manifest_id = level_record_id;
+    int create_manifest = manifest_id == 0;
+    uint32_t status;
+    uint32_t old_overrides_offset;
+    uint32_t new_overrides_offset;
+    uint32_t new_chunks_offset;
+    uint32_t manifest_bytes;
+    int index;
+
+    if (level_event_count > MAP_EVENT_MAX ||
+        level_chunk_count < 1 || level_chunk_count > MAP_CHUNK_MAX)
+        return 0;
+    old_overrides_offset = read_u32(level_payload + 64);
+    new_overrides_offset = 80u + (uint32_t)level_event_count * 24u;
+    new_chunks_offset = new_overrides_offset +
+                        (uint32_t)level_override_count * 48u;
+    manifest_bytes = new_chunks_offset + (uint32_t)level_chunk_count * 4u;
+    if (manifest_bytes > ARCADE1_PROJECT_MAX_RECORD)
+        return 0;
+    if (create_manifest) {
+        status = arcade1_project_find(LEVEL_RECORD_NAME, &manifest_id);
+        if (status == A1P_OK)
+            create_manifest = 0;
+        else if (status != A1P_NOT_FOUND)
+            return 0;
+    }
+    for (index = 0; index < level_chunk_count; index++) {
+        arcade1_project_info_t info;
+
+        if (!find_or_create_chunk_id(index, &new_ids[index], &exists[index]))
+            return 0;
+        if (exists[index] &&
+            (arcade1_project_read(new_ids[index], chunk_payload,
+                                  sizeof(chunk_payload), &info) != A1P_OK ||
+             info.type != TILE_RECORD_TYPE || info.version != 1))
+            return 0;
+    }
+    for (index = 0; index < level_chunk_count; index++) {
+        uint32_t chunk_bytes;
+
+        if (!encode_tile_chunk(index, chunk_payload, &chunk_bytes))
+            return 0;
+        if (exists[index]) {
+            status = arcade1_project_update(new_ids[index],
+                                            TILE_RECORD_TYPE, 1,
+                                            chunk_payload, chunk_bytes);
+        } else {
+            char name[15];
+            tile_record_name(index, name);
+            status = arcade1_project_create(name, TILE_RECORD_TYPE, 1,
+                                            chunk_payload, chunk_bytes,
+                                            &new_ids[index]);
+        }
+        if (status != A1P_OK)
+            return 0;
+    }
+
+    memcpy(chunk_payload, level_payload, 80);
+    memcpy(chunk_payload + 80, level_event_data,
+           (uint32_t)level_event_count * 24u);
+    memcpy(chunk_payload + new_overrides_offset,
+           level_payload + old_overrides_offset,
+           (uint32_t)level_override_count * 48u);
+    for (index = 0; index < level_chunk_count; index++)
+        write_u32(chunk_payload + new_chunks_offset + (uint32_t)index * 4u,
+                  new_ids[index]);
+    write_u32(chunk_payload + 8, manifest_bytes);
+    write_u16(chunk_payload + 50, (uint16_t)level_event_count);
+    write_u32(chunk_payload + 64, new_overrides_offset);
+    write_u32(chunk_payload + 68, new_chunks_offset);
+    write_u32(chunk_payload + 12,
+              crc32_bytes(chunk_payload + 80, manifest_bytes - 80u));
+
+    if (create_manifest) {
+        status = arcade1_project_create(LEVEL_RECORD_NAME, LEVEL_RECORD_TYPE,
+                                        1, chunk_payload, manifest_bytes,
+                                        &manifest_id);
+    } else {
+        status = arcade1_project_update(manifest_id, LEVEL_RECORD_TYPE, 1,
+                                        chunk_payload, manifest_bytes);
+    }
+    if (status != A1P_OK)
+        return 0;
+
+    memcpy(level_payload, chunk_payload, manifest_bytes);
+    level_record_id = manifest_id;
+    level_from_project = 1;
+    for (index = 0; index < level_chunk_count; index++)
+        level_chunk_ids[index] = new_ids[index];
+    level_overrides = level_payload + new_overrides_offset;
+    editor_save_count++;
     return 1;
 }
 
@@ -1300,6 +1609,7 @@ static void reset_flight(void)
     enemy_shots_alive = 0;
     score_chain = 0;
     score_chain_timer = 0;
+    editor_test_active = 0;
     level_event_cursor = 0;
     for (index = 0; index < PLAYER_SHOT_MAX; index++)
         player_shots[index].active = 0;
@@ -1397,7 +1707,8 @@ static void update_enemy_shots(void)
 
 static void damage_player(int damage)
 {
-    if (state != STATE_PLAY || invuln > 0 || damage <= 0)
+    if ((state != STATE_PLAY && state != STATE_TEST_PLAY) ||
+        invuln > 0 || damage <= 0)
         return;
     player_hull -= damage;
     if (player_hull > 0) {
@@ -1470,7 +1781,7 @@ static void collide_player_damage(void)
     int ply;
     int index;
 
-    if (state != STATE_PLAY || invuln > 0)
+    if ((state != STATE_PLAY && state != STATE_TEST_PLAY) || invuln > 0)
         return;
     plx = px + (player_width - player_hitbox_width) / 2;
     ply = py + (player_height - player_hitbox_height) / 2;
@@ -1596,6 +1907,496 @@ static void draw_end_screen(int win)
     text_draw(436, 310, "PRESS START", arcade1_rgb(220, 220, 160));
 }
 
+static int find_enemy_asset(void)
+{
+    const uint8_t *pack = asset_data();
+    uint32_t offset = read_u32(pack + 24);
+    uint16_t count = read_u16(pack + 28);
+    uint16_t index;
+
+    for (index = 0; index < count; index++) {
+        const uint8_t *entry = pack + offset + (uint32_t)index * 32u;
+        if (entry[4] == 2)
+            return (int)read_u32(entry);
+    }
+    return 0;
+}
+
+static void editor_keep_cursor_visible(void)
+{
+    int desired = editor_cursor_row * TILE_SIZE -
+                  (EDIT_VIEW_ROWS / 2) * TILE_SIZE;
+    int max_scroll = (level_tile_rows - 1) * TILE_SIZE;
+
+    if (desired < 0)
+        desired = 0;
+    if (desired > max_scroll)
+        desired = max_scroll;
+    editor_scroll_px = desired;
+}
+
+static void editor_update_probe(void)
+{
+    int index;
+    int x = editor_cursor_x * TILE_SIZE + TILE_SIZE / 2;
+    uint32_t trigger = trigger_for_row(editor_cursor_row);
+
+    editor_probe_tile = editor_layer < MAP_LAYERS
+        ? map_cells[editor_layer][editor_cursor_row * MAP_COLS +
+                                  editor_cursor_x] : 0;
+    editor_probe_enemy_count = 0;
+    for (index = 0; index < level_event_count; index++) {
+        const uint8_t *event = level_event_data + (uint32_t)index * 24u;
+        int count;
+        int spacing;
+        int copy;
+
+        if (event[4] != 1 || read_u32(event) != trigger)
+            continue;
+        count = event[6];
+        spacing = read_s16(event + 16);
+        for (copy = 0; copy < count; copy++) {
+            if (read_s16(event + 12) + copy * spacing == x) {
+                editor_probe_enemy_count++;
+                break;
+            }
+        }
+    }
+}
+
+static void editor_paint_selection(int erase)
+{
+    int row;
+    int col;
+
+    for (row = editor_cursor_row;
+         row < editor_cursor_row + editor_selection_h && row < map_rows;
+         row++) {
+        for (col = editor_cursor_x;
+             col < editor_cursor_x + editor_selection_w && col < MAP_COLS;
+             col++) {
+            map_cells[editor_layer][row * MAP_COLS + col] =
+                erase ? 0 : (uint8_t)editor_tile_id;
+            editor_paint_count++;
+        }
+    }
+}
+
+static int editor_insert_enemy(void)
+{
+    uint32_t trigger = trigger_for_row(editor_cursor_row);
+    int x = editor_cursor_x * TILE_SIZE + TILE_SIZE / 2;
+    int insert = 0;
+    int index;
+    uint8_t *event;
+
+    if (level_event_count >= MAP_EVENT_MAX || editor_enemy_asset_id == 0)
+        return 0;
+    while (insert < level_event_count) {
+        const uint8_t *existing =
+            level_event_data + (uint32_t)insert * 24u;
+        if (existing[4] == 2 || read_u32(existing) > trigger)
+            break;
+        insert++;
+    }
+    for (index = level_event_count; index > insert; index--) {
+        int byte;
+        for (byte = 0; byte < 24; byte++)
+            level_event_data[index * 24 + byte] =
+                level_event_data[(index - 1) * 24 + byte];
+    }
+    event = level_event_data + (uint32_t)insert * 24u;
+    memset(event, 0, 24);
+    write_u32(event, trigger);
+    event[4] = 1;
+    event[6] = (uint8_t)editor_enemy_count;
+    write_u32(event + 8, editor_enemy_asset_id);
+    write_u16(event + 12, (uint16_t)x);
+    write_u16(event + 14, SCREEN_H - TILE_SIZE / 2);
+    write_u16(event + 16, (uint16_t)editor_enemy_spacing);
+    level_event_count++;
+    editor_enemy_place_count++;
+    return 1;
+}
+
+static int editor_remove_enemy(void)
+{
+    uint32_t trigger = trigger_for_row(editor_cursor_row);
+    int x = editor_cursor_x * TILE_SIZE + TILE_SIZE / 2;
+    int index;
+
+    for (index = 0; index < level_event_count; index++) {
+        const uint8_t *event = level_event_data + (uint32_t)index * 24u;
+        int count;
+        int spacing;
+        int copy;
+
+        if (event[4] != 1 || read_u32(event) != trigger)
+            continue;
+        count = event[6];
+        spacing = read_s16(event + 16);
+        for (copy = 0; copy < count; copy++) {
+            if (read_s16(event + 12) + copy * spacing != x)
+                continue;
+            for (; index + 1 < level_event_count; index++) {
+                int byte;
+                for (byte = 0; byte < 24; byte++)
+                    level_event_data[index * 24 + byte] =
+                        level_event_data[(index + 1) * 24 + byte];
+            }
+            level_event_count--;
+            editor_enemy_remove_count++;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void editor_next_tile(int direction)
+{
+    int next = editor_tile_id;
+    int tries;
+
+    for (tries = 0; tries < 255; tries++) {
+        next += direction;
+        if (next < 1)
+            next = 255;
+        else if (next > 255)
+            next = 1;
+        if (tile_addr[next] != 0u) {
+            editor_tile_id = next;
+            return;
+        }
+    }
+}
+
+static void editor_enter(void)
+{
+    state = STATE_EDITOR;
+    editor_cursor_x = MAP_COLS / 2;
+    editor_cursor_row = 0;
+    editor_layer = 0;
+    editor_selection_w = 1;
+    editor_selection_h = 1;
+    editor_scroll_px = 0;
+    if (tile_addr[editor_tile_id] == 0u) {
+        int tile;
+        for (tile = 1; tile < 256; tile++)
+            if (tile_addr[tile] != 0u) {
+                editor_tile_id = tile;
+                break;
+            }
+    }
+}
+
+static void editor_return_from_test(void)
+{
+    state = STATE_EDITOR;
+    editor_test_active = 0;
+    editor_cursor_x = editor_test_cursor_x;
+    editor_cursor_row = editor_test_cursor_row;
+    editor_return_count++;
+}
+
+static void editor_start_test(void)
+{
+    uint32_t distance = row_scroll_distance[editor_cursor_row];
+    uint32_t now;
+
+    editor_test_cursor_x = editor_cursor_x;
+    editor_test_cursor_row = editor_cursor_row;
+    reset_flight();
+    world_distance = (int)distance;
+    frame_no = level_clock == 1 ? (int)(distance / 2u) : 0;
+    scroll_px = row_scroll_position[editor_cursor_row];
+    px_fp = (editor_cursor_x * TILE_SIZE + TILE_SIZE / 2 -
+             player_width / 2) << 8;
+    px = px_fp >> 8;
+    now = level_clock == 1 ? (uint32_t)frame_no : (uint32_t)world_distance;
+    while (level_event_cursor < level_event_count &&
+           read_u32(level_event_data +
+                    (uint32_t)level_event_cursor * 24u) < now)
+        level_event_cursor++;
+    state = STATE_TEST_PLAY;
+    editor_test_active = 1;
+    editor_test_count++;
+}
+
+static int editor_reload_level(void)
+{
+    if (!load_selected_level(0) ||
+        !load_player_profiles(level_ship_id, level_weapon_id) ||
+        !load_score_profile(level_score_id) ||
+        !load_scroll_profile(level_scroll_id)) {
+        editor_status = 6;
+        return 0;
+    }
+    build_row_triggers();
+    if (editor_cursor_row >= level_tile_rows)
+        editor_cursor_row = level_tile_rows - 1;
+    if (editor_cursor_x >= MAP_COLS)
+        editor_cursor_x = MAP_COLS - 1;
+    editor_keep_cursor_visible();
+    editor_reload_count++;
+    editor_status = 2;
+    return 1;
+}
+
+static void update_editor(unsigned pad)
+{
+    unsigned directions = pad & (BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT);
+    int select_chord = (pad & BTN_SELECT) && directions;
+    int resize_chord = editor_layer < MAP_LAYERS &&
+                       (pad & BTN_A) && directions && !select_chord;
+    int start_edge = (pad & BTN_START) && !(prev_pad & BTN_START);
+    int select_edge = (pad & BTN_SELECT) && !(prev_pad & BTN_SELECT);
+
+    if (start_edge && (pad & BTN_B)) {
+        (void)editor_reload_level();
+        return;
+    }
+    if (start_edge && (pad & BTN_A)) {
+        editor_start_test();
+        return;
+    }
+    if (start_edge) {
+        if (save_level_project()) {
+            editor_status = 1;
+        } else {
+            editor_status = 6;
+        }
+        return;
+    }
+    if (select_chord) {
+        if (editor_layer == 3) {
+            if (pad & BTN_UP) {
+                if (editor_enemy_count < 16)
+                    editor_enemy_count++;
+            } else if (pad & BTN_DOWN) {
+                if (editor_enemy_count > 1)
+                    editor_enemy_count--;
+            } else if (pad & BTN_RIGHT) {
+                if (editor_enemy_spacing < 256)
+                    editor_enemy_spacing += 8;
+            } else if (pad & BTN_LEFT) {
+                if (editor_enemy_spacing > 0)
+                    editor_enemy_spacing -= 8;
+            }
+        } else if (pad & BTN_RIGHT) {
+            editor_next_tile(1);
+        } else if (pad & BTN_LEFT) {
+            editor_next_tile(-1);
+        }
+        return;
+    }
+    if (select_edge) {
+        editor_layer = (editor_layer + 1) % (MAP_LAYERS + 1);
+        editor_status = 0;
+        return;
+    }
+    if (resize_chord) {
+        if ((pad & BTN_RIGHT) && editor_selection_w < MAP_COLS -
+                                                     editor_cursor_x)
+            editor_selection_w++;
+        else if ((pad & BTN_LEFT) && editor_selection_w > 1)
+            editor_selection_w--;
+        else if ((pad & BTN_DOWN) && editor_selection_h < map_rows -
+                                                        editor_cursor_row)
+            editor_selection_h++;
+        else if ((pad & BTN_UP) && editor_selection_h > 1)
+            editor_selection_h--;
+        return;
+    }
+    if (directions) {
+        if ((pad & BTN_LEFT) && editor_cursor_x > 0)
+            editor_cursor_x--;
+        if ((pad & BTN_RIGHT) && editor_cursor_x + 1 < MAP_COLS)
+            editor_cursor_x++;
+        if ((pad & BTN_UP) && editor_cursor_row > 0)
+            editor_cursor_row--;
+        if ((pad & BTN_DOWN) && editor_cursor_row + 1 < map_rows)
+            editor_cursor_row++;
+        if (editor_selection_w > MAP_COLS - editor_cursor_x)
+            editor_selection_w = MAP_COLS - editor_cursor_x;
+        if (editor_selection_h > map_rows - editor_cursor_row)
+            editor_selection_h = map_rows - editor_cursor_row;
+        editor_keep_cursor_visible();
+    }
+    if (editor_layer == MAP_LAYERS) {
+        if ((pad & BTN_A) && !directions) {
+            if (editor_insert_enemy())
+                editor_status = 3;
+        } else if ((pad & BTN_B) && !(pad & BTN_START)) {
+            if (editor_remove_enemy())
+                editor_status = 4;
+        }
+    } else if (pad & BTN_A) {
+        if (!directions) {
+            editor_paint_selection(0);
+            editor_status = 5;
+        }
+    } else if ((pad & BTN_B) && !(pad & BTN_START)) {
+        editor_paint_selection(1);
+        editor_status = 5;
+    }
+    editor_update_probe();
+}
+
+static void draw_editor_enemies(void)
+{
+    int marker_count = 0;
+    int index;
+
+    for (index = 0; index < level_event_count; index++) {
+        const uint8_t *event = level_event_data + (uint32_t)index * 24u;
+        const uint8_t *asset;
+        int row;
+        int x;
+        int y;
+        int copy;
+        int count;
+        int spacing;
+
+        if (event[4] != 1)
+            continue;
+        asset = find_asset_id(read_u32(event + 8));
+        if (!asset)
+            continue;
+        row = row_for_trigger(read_u32(event));
+        x = read_s16(event + 12);
+        y = EDIT_VIEW_BOTTOM - TILE_SIZE / 2 - row * TILE_SIZE +
+            editor_scroll_px;
+        count = event[6];
+        spacing = read_s16(event + 16);
+        if (read_u16(asset + 24) > 255 || read_u16(asset + 26) > 255)
+            continue;
+        if (y < EDIT_VIEW_TOP - 16 || y > EDIT_VIEW_BOTTOM + 16)
+            continue;
+        for (copy = 0; copy < count; copy++) {
+            int marker_x = x + copy * spacing;
+            if (marker_x < -8 || marker_x >= SCREEN_W + 8)
+                continue;
+            if (marker_count >= MAP_VIS_ROWS * MAP_COLS)
+                goto submit_batch;
+            editor_enemy_inst[marker_count].x =
+                (int16_t)(marker_x - read_u16(asset + 24) / 2);
+            editor_enemy_inst[marker_count].y =
+                (int16_t)(y - read_u16(asset + 26) / 2);
+            editor_enemy_inst[marker_count].addr =
+                ASSET_BASE + read_u32(asset + 16);
+            editor_enemy_inst[marker_count].w = (uint8_t)read_u16(asset + 24);
+            editor_enemy_inst[marker_count].h = (uint8_t)read_u16(asset + 26);
+            editor_enemy_inst[marker_count].bank = 0;
+            editor_enemy_inst[marker_count].flags = 0;
+            editor_enemy_inst[marker_count].alpha = 255;
+            editor_enemy_inst[marker_count].reserved[0] = 0;
+            editor_enemy_inst[marker_count].reserved[1] = 0;
+            editor_enemy_inst[marker_count].reserved[2] = 0;
+            marker_count++;
+        }
+    }
+submit_batch:
+    if (marker_count > 0)
+        arcade1_sprite_rgba_batch(editor_enemy_inst, marker_count,
+                                  (int)sizeof(editor_enemy_inst[0]));
+}
+
+static void draw_editor(void)
+{
+    static const char *layer_names[] = {
+        "BACK", "MID", "FRONT", "ENEMIES"
+    };
+    unsigned white = arcade1_rgb(226, 235, 244);
+    unsigned muted = arcade1_rgb(156, 176, 195);
+    unsigned dark = arcade1_rgb(6, 10, 18);
+    int cursor_y = EDIT_VIEW_BOTTOM - TILE_SIZE / 2 -
+                   editor_cursor_row * TILE_SIZE + editor_scroll_px;
+    int selection_y = cursor_y - (editor_selection_h - 1) * TILE_SIZE -
+                     TILE_SIZE / 2;
+    int selection_height = editor_selection_h * TILE_SIZE;
+
+    arcade1_clear(arcade1_rgb(7, 12, 24));
+    draw_map(editor_scroll_px, EDIT_VIEW_TOP, EDIT_VIEW_BOTTOM);
+    draw_editor_enemies();
+    arcade1_rect(editor_cursor_x * TILE_SIZE, selection_y,
+                 editor_selection_w * TILE_SIZE, 2,
+                 arcade1_rgb(252, 218, 112));
+    arcade1_rect(editor_cursor_x * TILE_SIZE,
+                 selection_y + selection_height - 2,
+                 editor_selection_w * TILE_SIZE, 2,
+                 arcade1_rgb(252, 218, 112));
+    arcade1_rect(editor_cursor_x * TILE_SIZE, selection_y,
+                 2, selection_height,
+                 arcade1_rgb(252, 218, 112));
+    arcade1_rect(editor_cursor_x * TILE_SIZE +
+                 editor_selection_w * TILE_SIZE - 2,
+                 selection_y, 2, selection_height,
+                 arcade1_rgb(252, 218, 112));
+    arcade1_rect(0, 0, SCREEN_W, EDIT_VIEW_TOP, dark);
+    arcade1_rect(0, EDIT_VIEW_BOTTOM, SCREEN_W,
+                 SCREEN_H - EDIT_VIEW_BOTTOM, dark);
+    text_draw(8, 8, "EDITOR", white);
+    text_draw(72, 8, "LAYER", muted);
+    text_draw(120, 8, layer_names[editor_layer], white);
+    if (editor_layer < MAP_LAYERS) {
+        text_draw(224, 8, "TILE", muted);
+        text_u32(264, 8, (unsigned)editor_tile_id, 3, white);
+        text_draw(304, 8, "SEL", muted);
+        text_u32(344, 8, (unsigned)editor_selection_w, 2, white);
+        text_draw(360, 8, "X", muted);
+        text_u32(376, 8, (unsigned)editor_selection_h, 2, white);
+        text_draw(392, 8, "Y", muted);
+    } else {
+        text_draw(224, 8, "COUNT", muted);
+        text_u32(272, 8, (unsigned)editor_enemy_count, 2, white);
+        text_draw(296, 8, "SPACING", muted);
+        text_u32(360, 8, (unsigned)editor_enemy_spacing, 3, white);
+    }
+    text_draw(440, 8, "ROW", muted);
+    text_u32(472, 8, (unsigned)editor_cursor_row, 3, white);
+    text_draw(504, 8, "X", muted);
+    text_u32(520, 8, (unsigned)editor_cursor_x, 2, white);
+    text_draw(8, 32, "ARROWS MOVE  SELECT LAYER / OPTIONS", muted);
+    text_draw(344, 32, "A PAINT/PLACE  B ERASE/REMOVE", muted);
+    text_draw(8, 468, "START SAVE  A+START TEST  B+START RELOAD", white);
+    if (editor_layer < MAP_LAYERS)
+        text_draw(8, 492, "A+D-PAD RESIZE  SELECT+LEFT/RIGHT TILE ID",
+                  muted);
+    else
+        text_draw(8, 492,
+                  "SELECT+UP/DOWN COUNT  SELECT+LEFT/RIGHT SPACING", muted);
+    if (editor_status == 1)
+        text_draw(8, 520, "SAVED", arcade1_rgb(110, 240, 150));
+    else if (editor_status == 2)
+        text_draw(8, 520, "RELOADED", arcade1_rgb(110, 240, 150));
+    else if (editor_status == 3)
+        text_draw(8, 520, "ENEMY PLACED", arcade1_rgb(250, 180, 90));
+    else if (editor_status == 4)
+        text_draw(8, 520, "ENEMY REMOVED", arcade1_rgb(250, 180, 90));
+    else if (editor_status == 5)
+        text_draw(8, 520, "MAP UPDATED", arcade1_rgb(250, 180, 90));
+    else if (editor_status == 6)
+        text_draw(8, 520, "SAVE/LOAD ERROR - PROJECT STORE",
+                  arcade1_rgb(255, 96, 80));
+}
+
+static void draw_title(void)
+{
+    unsigned white = arcade1_rgb(226, 235, 244);
+    unsigned accent = arcade1_rgb(120, 210, 255);
+    unsigned muted = arcade1_rgb(156, 176, 195);
+
+    arcade1_clear(arcade1_rgb(7, 12, 24));
+    arcade1_rect(300, 112, 360, 4, accent);
+    text_draw(420, 144, "SHMUP STAGE", white);
+    text_draw(424, 192, title_choice == 0 ? "> PLAY" : "  PLAY",
+              title_choice == 0 ? accent : white);
+    text_draw(424, 224, title_choice == 1 ? "> EDIT" : "  EDIT",
+              title_choice == 1 ? accent : white);
+    text_draw(240, 328, "ARROWS SELECT   A / START CONFIRM", muted);
+    text_draw(320, 360, "PROJECT STORE LEVEL EDITOR", muted);
+}
+
 #ifdef SHMUP_STRESS_LEVEL
 /* Full-scene render fixture: every map cell in all three layers is filled,
  * and every player-shot, enemy, and enemy-shot pool slot is active. The
@@ -1715,10 +2516,13 @@ int main(void)
         map_loaded = load_player_profiles(level_ship_id, level_weapon_id) &&
                      load_score_profile(level_score_id) &&
                      load_scroll_profile(level_scroll_id);
+    if (map_loaded) {
+        build_row_triggers();
+        editor_enemy_asset_id = (uint32_t)find_enemy_asset();
+        map_loaded = editor_enemy_asset_id != 0;
+    }
     level_loaded = map_loaded;
-    if (level_loaded)
-        reset_flight();
-    else
+    if (!level_loaded)
         state = STATE_ERROR;
 
     for (;;) {
@@ -1728,7 +2532,25 @@ int main(void)
 #else
         int scroll_step = 0;
 
-        if (state == STATE_PLAY) {
+        if (state == STATE_TITLE) {
+            unsigned pressed = pad & ~prev_pad;
+            if (pressed & (BTN_UP | BTN_DOWN))
+                title_choice = 1 - title_choice;
+            if (pressed & (BTN_A | BTN_START)) {
+                if (title_choice == 0)
+                    reset_flight();
+                else
+                    editor_enter();
+            }
+            frame_no++;
+        } else if (state == STATE_EDITOR) {
+            update_editor(pad);
+            frame_no++;
+        } else if (state == STATE_TEST_PLAY &&
+                   (pad & BTN_START) && !(prev_pad & BTN_START)) {
+            editor_return_from_test();
+            frame_no++;
+        } else if (state == STATE_PLAY || state == STATE_TEST_PLAY) {
             int invuln_at_start = invuln;
 
             frame_no++;
@@ -1742,13 +2564,20 @@ int main(void)
             update_enemies(scroll_step);
             update_enemy_shots();
             collide_player_shots();
-            if (state == STATE_PLAY)
+            if (state == STATE_PLAY || state == STATE_TEST_PLAY)
                 collide_player_damage();
             update_score_chain();
-            if (state == STATE_PLAY &&
+            if ((state == STATE_PLAY || state == STATE_TEST_PLAY) &&
                 level_event_cursor >= level_event_count &&
-                enemies_alive == 0)
-                state = STATE_WIN;
+                enemies_alive == 0) {
+                if (state == STATE_TEST_PLAY)
+                    editor_return_from_test();
+                else
+                    state = STATE_WIN;
+            }
+            if (editor_test_active &&
+                (state == STATE_WIN || state == STATE_LOSE))
+                editor_return_from_test();
             /* Collisions saw the value at the start of this tick, so a hit
              * grants its full 60/150 invulnerable ticks from the next tick. */
             if (invuln_at_start > 0)
@@ -1763,12 +2592,19 @@ int main(void)
         }
 #endif
 
-        if (state == STATE_PLAY) {
+        if (state == STATE_PLAY || state == STATE_TEST_PLAY) {
             arcade1_clear(arcade1_rgb(7, 12, 24));
-            draw_map();
+            draw_map(scroll_px, 0, SCREEN_H);
             draw_enemies();
             draw_player();
             draw_hud();
+            if (state == STATE_TEST_PLAY)
+                text_draw(760, 8, "START: RETURN",
+                          arcade1_rgb(220, 220, 160));
+        } else if (state == STATE_TITLE) {
+            draw_title();
+        } else if (state == STATE_EDITOR) {
+            draw_editor();
         } else if (state == STATE_WIN) {
             draw_end_screen(1);
         } else if (state == STATE_LOSE) {
@@ -1777,7 +2613,7 @@ int main(void)
             arcade1_clear(arcade1_rgb(7, 12, 24));
             text_draw(8, 8, level_error == 1 ? "PROJECT SAVE ERROR" :
                       level_error == 2 ? "LEVEL DATA ERROR" :
-                      level_error == 3 ? "ASET ERROR" : "LEVEL ERROR",
+                      level_error == 3 ? "ASSET ERROR" : "LEVEL ERROR",
                       arcade1_rgb(255, 96, 80));
         }
         prev_pad = pad;

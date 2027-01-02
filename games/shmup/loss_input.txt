@@ -1,3 +1,4 @@
 # M4 loss: hold still on the 90-row test level and let the first bat waves
 # and their fire take all three lives (state becomes GAME OVER at frame 2546).
-0 2559 none
+0 0 start
+1 2559 none

@@ -1,0 +1,39 @@
+# Enter Edit; resize and paint two tiles; place, save, reload, and test at row 30.
+0 0 none
+1 1 down
+2 2 none
+3 3 start
+4 4 select
+5 5 none
+6 6 a right
+7 7 none
+8 8 a
+9 9 none
+10 10 select
+11 11 none
+12 12 select
+13 13 none
+14 14 select up
+15 15 none
+16 16 select right
+17 17 none
+18 47 down
+48 48 none
+49 49 a
+50 50 none
+51 51 start
+52 52 none
+53 53 b start
+54 54 none
+55 55 select
+56 56 none
+57 57 select
+58 58 none
+59 88 up
+89 89 none
+90 119 down
+120 120 none
+121 121 a start
+122 122 none
+123 123 start
+124 124 none
