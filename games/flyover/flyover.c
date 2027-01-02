@@ -3073,8 +3073,8 @@ static void fire_heavy(void)
 
 /* The bomb: every enemy needle gone, bomb_dmg hp on every foe (kills
  * award score and drops exactly as a bolt would). B tapped twice inside
- * 0.4 s — the card's choice over SELECT, which the live keymap leaves
- * unbound, so a SELECT bomb could not be fired in --live play. */
+ * 0.4 s — the card's choice over SELECT. The live keymap also exposes
+ * SELECT (Tab or Right Shift), but this game keeps its B-tap behavior. */
 static void use_bomb(void)
 {
     int i;

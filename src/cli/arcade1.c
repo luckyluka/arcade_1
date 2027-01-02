@@ -439,10 +439,10 @@ static void wav_close(void)
  * for "no play window").
  *
  * Keys (the §10 mapping): arrows or WASD -> d-pad, Z -> A, X -> B,
- * Enter -> START; R -> end the session (writing --record's script), ESC or
- * window close -> quit — an open recording is finished on either exit, so a
- * live session always leaves a complete, replayable script. SELECT has no
- * binding in the card: reported as a premise gap, not invented here. */
+ * Tab or Right Shift -> SELECT, Enter -> START; R -> end the session
+ * (writing --record's script), ESC or window close -> quit — an open
+ * recording is finished on either exit, so a live session always leaves a
+ * complete, replayable script. */
 
 /* record_open's sibling for live sessions: the frame count is only known
  * when the player ends the session, so the header states what the file is
@@ -482,7 +482,7 @@ static unsigned long long g_audio_dropped;  /* frames dropped at the cap     */
  * key held across frames stays held; R and ESC are edge-triggered above). */
 static int gk_up, gk_down, gk_left, gk_right;
 static int gk_w, gk_a, gk_s, gk_d;
-static int gk_z, gk_x, gk_start;
+static int gk_z, gk_x, gk_tab, gk_rshift, gk_start;
 
 /* Open window + renderer + texture. Returns 0, or -1 after a clean message
  * (the caller exits 3: no usable play window). NULL-safe partial setups are
@@ -598,6 +598,8 @@ static int live_poll(void)
             case SDL_SCANCODE_D:      gk_d     = down; break;
             case SDL_SCANCODE_Z:      gk_z     = down; break;
             case SDL_SCANCODE_X:      gk_x     = down; break;
+            case SDL_SCANCODE_TAB:    gk_tab    = down; break;
+            case SDL_SCANCODE_RSHIFT: gk_rshift = down; break;
             case SDL_SCANCODE_RETURN: gk_start = down; break;
             default: break;
             }
@@ -606,8 +608,7 @@ static int live_poll(void)
     return g_live_end;
 }
 
-/* Held keys -> this frame's pad state (the §10 mapping; SELECT is unbound —
- * see the premise note above). */
+/* Held keys -> this frame's pad state (the §10 mapping). */
 static void live_input(arcade1_input_t *out)
 {
     memset(out, 0, sizeof *out);
@@ -618,6 +619,7 @@ static void live_input(arcade1_input_t *out)
     out->a      = gk_z;
     out->b      = gk_x;
     out->start  = gk_start;
+    out->select = gk_tab || gk_rshift;
 }
 
 /* Upload this frame's framebuffer, show it, and pace to 60 Hz. */
@@ -1601,7 +1603,8 @@ static int cmd_run(int argc, char **argv)
                 "  counts, over every frame. Diagnostic: host timing and\n"
                 "  work counters never enter any hash.\n"
                 "  --live opens the play window (SDL3): arrows/WASD d-pad,\n"
-                "  Z -> A, X -> B, Enter -> START, --scale N sets the window\n"
+                "  Z -> A, X -> B, Tab/Right Shift -> SELECT, Enter -> START,\n"
+                "  --scale N sets the window\n"
                 "  size; R ends the session writing --record's script, ESC\n"
                 "  quits. Plays until R/ESC unless --frames bounds it, and\n"
                 "  exits 3 (clean message) without SDL3 or a display.\n");

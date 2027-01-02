@@ -2527,16 +2527,17 @@ static void draw_editor(void)
     text_u32(472, 8, (unsigned)editor_cursor_row, 3, white);
     text_draw(504, 8, "X", muted);
     text_u32(520, 8, (unsigned)editor_cursor_x, 2, white);
-    text_draw(8, 32, "ARROWS MOVE  SELECT LAYER / OPTIONS", muted);
-    text_draw(344, 32, "A/B ACTION ON RELEASE", muted);
-    text_draw(8, 468, "START RELEASE=SAVE  A+START TEST  B+START RELOAD",
+    text_draw(8, 32, "ARROWS/WASD MOVE  TAB/RSHIFT SELECT", muted);
+    text_draw(344, 32, "Z=A  X=B (RELEASE)", muted);
+    text_draw(8, 468, "ENTER RELEASE=SAVE  Z+ENTER TEST  X+ENTER RELOAD",
               white);
     if (editor_layer < MAP_LAYERS)
-        text_draw(8, 492, "A+D-PAD RESIZE  SELECT+LEFT/RIGHT TILE ID",
+        text_draw(8, 492, "Z+D-PAD RESIZE  TAB/RSHIFT+LEFT/RIGHT TILE ID",
                   muted);
     else
         text_draw(8, 492,
-                  "SELECT+UP/DOWN COUNT  SELECT+LEFT/RIGHT SPACING", muted);
+                  "TAB/RSHIFT+UP/DOWN COUNT  TAB/RSHIFT+LEFT/RIGHT SPACING",
+                  muted);
     if (editor_status == 1)
         text_draw(8, 520, "SAVED", arcade1_rgb(110, 240, 150));
     else if (editor_status == 2)
