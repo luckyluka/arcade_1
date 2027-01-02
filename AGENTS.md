@@ -4,9 +4,9 @@ ARCADE-1 is a fictional 16-bit console: a RISC-V (RV32IM) machine, its
 emulator, the guest SDK, and the games built for it.
 This file is the map: what to read, what to trust, and the rules.
 
-**Scope: we make games in `games/`.** The old suite — `tests/`, `tools/`,
-`programs/`, `art/` — is retired into `archive/` and is not run any more.
-There is no `make check`.
+**Active scope:** games live in `games/`, the guest SDK in `src/sdk/`,
+host tools in `tools/`, and active project-store tests in `tests/project/`.
+There is no root `archive/` tree and no `make check` target.
 
 ## Reading order
 
@@ -15,10 +15,6 @@ There is no `make check`.
 3. **[SDK.md](docs/SDK.md)** — the `arcade1` CLI: run, build, test, inspect, info; input-script formats.
 4. **[SPEC.md](docs/SPEC.md)** — machine contract: memory map, devices, determinism, frame protocol.
 5. **[PROGRESS.md](docs/PROGRESS.md)** — what is done; **[ROADMAP.md](docs/ROADMAP.md)** — next (§0 binds).
-
-Where those documents describe goldens, `make test-*`, `tests/` or
-`tools/`, they are describing the retired suite in `archive/`. They remain
-useful as reference; they are not instructions to run.
 
 ## The trust rule
 
@@ -34,17 +30,21 @@ headers. Documents drift; the CLI does not.
 | path | what |
 |---|---|
 | `games/` | **the games** — the only thing built and changed here |
+| `src/sdk/` | guest runtime, linker script, and public guest headers |
 | `spritegen/` | the art pipeline: the scripts, their `out/` and `silhouettes/` |
 | `src/arcade1/`, `src/libretro/` | the machine and its Libretro adapter |
+| `src/cli/` | developer CLI; its embedded SDK is generated from `src/sdk/` |
+| `tools/` | active host-side asset and development tools |
+| `tests/project/` | active host and guest project-store integration tests |
 | `arcforge/` | the asset language: spec, reference compiler, registry, docs |
 | `docs/` | current docs; `docs/experiments/` findings; `docs/archive/` history |
-| `archive/` | the retired suite: `tests/`, `tools/`, `programs/`, `art/` — read, do not run |
-| `build/arcade1` | the prebuilt CLI (gitignored; source is `archive/tools/arcade1.c`) |
+| `build/arcade1` | generated developer CLI (gitignored; source is `src/cli/arcade1.c`) |
 
 ## The rules
 
-1. **Games in `games/`.** A change that is not about a game, the art
-   pipeline or the machine does not belong in a commit here.
+1. **Keep changes in the owning active subsystem:** games in `games/`, guest
+   API/runtime files in `src/sdk/`, machine code in `src/arcade1/`, and host
+   tools/tests in their active directories.
 2. **One commit = one change.** The message says what and why.
 3. **Run the acceptance commands and read the output.** "Looks right" is
    not done; paste the key output lines into the report.
@@ -81,7 +81,7 @@ build/arcade1 build $G/flyover.c $G/flyover.arc1
 #  2. warning pass — the guest build enables no -W flags, so do this:
 riscv64-unknown-elf-gcc -march=rv32im -mabi=ilp32 -Os -ffreestanding \
   -nostdlib -nostartfiles -msmall-data-limit=0 -Wall -Wextra -Wpedantic \
-  -fsyntax-only -Iarchive/programs -I$G $G/flyover.c      # expect: no output
+   -fsyntax-only -Isrc/sdk -I$G $G/flyover.c               # expect: no output
 
 #  3. smoke run: exit 0, 600 frames
 build/arcade1 test $G/flyover.arc1
@@ -95,6 +95,4 @@ build/arcade1 run $G/flyover.arc1 --input $G/demo_input.txt \
 build/arcade1 run $G/flyover.arc1 --live
 ```
 
-`build/arcade1` is prebuilt and gitignored; if it is missing, rebuild it
-from `archive/tools/arcade1.c` plus `src/arcade1/*.c` (the Makefile's
-CLI rule still points at the retired `tools/` and `tests/` paths).
+`build/arcade1` is generated and gitignored; if it is missing, run `make cli`.

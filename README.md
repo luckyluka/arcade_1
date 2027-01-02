@@ -32,8 +32,8 @@ make live G=flyover     # play in an SDL3 window
 make verify G=flyover   # lint + -Wall/-Wextra/-Wpedantic + smoke + determinism
 ```
 
-See [AGENTS.md](AGENTS.md) for the current `games/`-only workflow (the old
-`make check` suite was retired into `archive/`).
+See [AGENTS.md](AGENTS.md) for the active game and SDK workflow. Run
+`make test-project` for the project-store host and guest round-trip tests.
 
 ## Build a game
 
@@ -51,9 +51,9 @@ is [docs/CHEATSHEET.md](docs/CHEATSHEET.md); the CLI is
 |---|---|
 | `games/` | the games — currently `games/flyover/` |
 | `spritegen/` | the art pipeline (`out/`, `silhouettes/`, prep scripts) |
-| `src/` | the machine (`arcade1/`) + the Libretro adapter (`libretro/`) |
+| `src/` | machine (`arcade1/`), guest SDK (`sdk/`), CLI (`cli/`), Libretro adapter (`libretro/`) |
+| `tools/` | active asset compiler and host utilities |
 | `arcforge/` | ArcForge: spec, reference compiler, registry, its own docs |
-| `archive/` | retired `tests/`, `tools/`, `programs/`, `art/` (tracked minimal CLI/SDK only) |
 | `docs/` | current documentation (below) |
 
 ## Documentation map

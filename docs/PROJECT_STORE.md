@@ -52,8 +52,8 @@ CORRUPT.
 
 ## Guest ABI (MMIO 0x400, ABI 1)
 
-Registers: `src/arcade1/project.h`. SDK: `archive/programs/project.h`. Error
-codes: `arcade1_store_err_t` (append only).
+Host registers: `src/arcade1/project.h`. Guest API:
+`src/sdk/project.h` (`arcade1_project_*`). Error codes are returned as `A1P_*`.
 
 Commands: `FIND` (by name), `READ` (by id), `CREATE`, `UPDATE` (by id; data,
 type and version; the name is kept). List, delete, rename and format are not

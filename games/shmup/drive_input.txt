@@ -1,0 +1,3 @@
+0 39 right a
+40 79 left up
+80 119 left

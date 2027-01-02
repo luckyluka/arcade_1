@@ -111,7 +111,7 @@ For the warning pass (the guest build enables no `-W` flags):
 ```sh
 riscv64-unknown-elf-gcc -march=rv32im -mabi=ilp32 -Os -ffreestanding \
   -nostdlib -nostartfiles -msmall-data-limit=0 -Wall -Wextra -Wpedantic \
-  -fsyntax-only -Iarchive/programs game.c
+  -fsyntax-only -Isrc/sdk game.c
 ```
 
 ## 3. The API in one screen
@@ -203,10 +203,7 @@ Use `--strict` to fail on bad draw addresses/colour truncation, and
   golden-file option.
 - `docs/SPEC.md` — memory map, devices, instruction cap, determinism.
 - Existing code to read: `games/flyover/flyover.c` and
-  `games/bggen_demo/bggen_demo.c`. The older
-  `archive/programs/example_pong.c`, `example_snake.c`, and
-  `example_color.c` are also useful read-only references; the archived
-  `tests/` / `make check` suite is not run in this repository.
+  `games/bggen_demo/bggen_demo.c`.
 
 For larger art, keep generated asset headers beside the game source and
 `#include` them (see `games/flyover/gen_bg_tiles.py` and

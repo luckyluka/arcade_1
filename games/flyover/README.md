@@ -310,7 +310,7 @@ builds a <=15-colour palette), then:
 
 ```sh
 .venv/bin/python3 games/flyover/prep_art.py
-python3 archive/tools/arc1_assetc.py \
+python3 tools/arc1_assetc.py \
     --assets games/flyover/assets.json --out-dir games/flyover --report
 ```
 

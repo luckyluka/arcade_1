@@ -2610,12 +2610,12 @@ static int cmd_build(int argc, char **argv)
     static char *const sdk_names[] = {
         (char *)"crt0.S", (char *)"link.ld", (char *)"arcade1.h",
         (char *)"gfx.h", (char *)"arcade1_map.h", (char *)"asset.h",
-        (char *)"text.h", (char *)"project.h", (char *)"memory.h", (char *)"store.h"
+        (char *)"text.h", (char *)"project.h"
     };
     static char *const sdk_bodies[] = {
         (char *)sdk_crt0_S, (char *)sdk_link_ld, (char *)sdk_arcade1_h,
         (char *)sdk_gfx_h, (char *)sdk_arcade1_map_h, (char *)sdk_asset_h,
-        (char *)sdk_text_h, (char *)sdk_project_h, (char *)sdk_memory_h, (char *)sdk_store_h
+        (char *)sdk_text_h, (char *)sdk_project_h
     };
     const size_t nsdk = sizeof sdk_names / sizeof sdk_names[0];
 

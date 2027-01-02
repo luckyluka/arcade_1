@@ -1,5 +1,5 @@
-/* Guest ABI for the Project Store: MMIO registers at 0x400.
- * Guest mirror: archive/programs/project.h. */
+/* Host-side Project Store device ABI: MMIO registers at 0x400.
+ * Guest API: src/sdk/project.h. */
 #ifndef ARCADE1_PROJECT_H
 #define ARCADE1_PROJECT_H
 

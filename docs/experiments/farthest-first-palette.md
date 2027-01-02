@@ -53,7 +53,7 @@ draws **pure black with no warning, no STRAY, no OOB** — the first
 flyover build had black enemy ships and a black explosion while the
 player (bank 0, the power-on default) looked perfect.
 
-Fix, once at start-up (the same shape `archive/programs/shmup.c` uses):
+Fix, once at start-up:
 
 ```c
 gfx_pal_upload(0 * 16, player_palette, 16);
@@ -69,7 +69,7 @@ blaming the art.**
 
 ```sh
 .venv/bin/python3 games/flyover/prep_art.py          # palettes
-python3 archive/tools/arc1_assetc.py \
+python3 tools/arc1_assetc.py \
     --assets games/flyover/assets.json --out-dir games/flyover --report
 # QUANT player maxerr=758   (was 15534 under median cut)
 ```

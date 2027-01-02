@@ -8,7 +8,7 @@ drain performed by `PRESENT` — that is, at composite/present time, before
 There are two distinct kinds of snapshotting in the compositor:
 
 1. **Registers are snapshotted at command issue.** The guest helper
-   `gfx_sprite_rgba_batch()` (`archive/programs/gfx.h:330-339`) writes
+  `gfx_sprite_rgba_batch()` (`src/sdk/gfx.h`) writes
    `ADDR = table`, `X = count`, `Y = stride`, then issues command `0xD`.
    In compositor mode a write to `CMD` is not executed inline: it is pushed
    by `video_fifo_push()` (`src/arcade1/video.c:1298-1323`), which copies the

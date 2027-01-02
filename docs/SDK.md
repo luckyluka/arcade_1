@@ -4,6 +4,8 @@ The developer-facing front door to the reference VM, for humans and AI agents
 alike. Everything here drives `src/arcade1/` (the machine) directly — no
 Libretro, no RetroArch, no GPU, no host input devices — so it runs identically
 in a terminal, in CI, and inside an AI agent's sandbox.
+The guest runtime and public headers live in `src/sdk/` and are embedded into
+the CLI by `make cli`.
 
 This document covers the **foundation** landed in M28 step 1: the headless
 runner `arcade1 run`, plus **named game variables** (step 2),

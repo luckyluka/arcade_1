@@ -83,7 +83,7 @@ machine's v0.4 compositor (`7125573`) and 32-bit palette (`aee63e3`).
   no wall-clock, no unseeded randomness. The LCG is seeded but unused —
   the game calls `arcade1_rand()` nowhere. The demo must still run to
   completion.
-- **Art** only via `prep_art.py` + `archive/tools/arc1_assetc.py` into the
+- **Art** only via `prep_art.py` + `tools/arc1_assetc.py` into the
   generated `assets.h` (never hand-edit `assets.h`). Banks are **shared**
   since `fa3d2bf`: 0 player, 1/2 foes, 3 bolt+needle, 4 the seven GST
   ground parts, 5/6 explosions, 7–10 sentry/dart/tank/ace, 11 the three

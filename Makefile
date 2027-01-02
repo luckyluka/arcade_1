@@ -1,9 +1,7 @@
 # ARCADE-1 — build the Libretro core, the Android cores, and the games.
 #
-# Scope (AGENTS.md): we make games in games/. The old suite — tests/,
-# tools/, programs/ — is retired into archive/ (gitignored, except the
-# minimal CLI/SDK toolchain files in archive/ that .gitignore keeps
-# tracked so a fresh clone can run `make cli` and build games).
+# Scope (AGENTS.md): the active game SDK lives in src/sdk/, the CLI in
+# src/cli/, and the asset compiler in tools/.
 #
 #   make                     -> arcade1_libretro.so (desktop core)
 #   make android             -> both Android cores
@@ -41,8 +39,8 @@ TESTDIR := build
 # Play window (`arcade1 run --live`): SDL3 is OPTIONAL — pkg-config
 # decides. With SDL3 the CLI grows the window; without it the build is
 # byte-for-byte the same surface minus --live, which then exits 3 with a
-# clean message. archive/tools/arcade1.c compiles both shapes from one
-# source (ARCADE1_HAVE_SDL3 selects the real window or the stubs).
+# clean message. src/cli/arcade1.c compiles both shapes from one source
+# (ARCADE1_HAVE_SDL3 selects the real window or the stubs).
 SDL3_CFLAGS := $(shell pkg-config --cflags sdl3 2>/dev/null)
 SDL3_LIBS   := $(shell pkg-config --libs sdl3 2>/dev/null)
 PLAY_CFLAGS := $(if $(strip $(SDL3_LIBS)),-DARCADE1_HAVE_SDL3 $(SDL3_CFLAGS))
@@ -100,10 +98,8 @@ $(TESTDIR):
 # The headless front end: `build/arcade1 build|run|test|capture|inspect|info`.
 # It links ONLY src/arcade1 (no Libretro, no RetroArch, no GPU), so it runs
 # identically everywhere. The guest SDK (crt0.S, link.ld and the headers) is
-# compiled into it as string literals in the generated $(SDK_DATA), which is
-# why `arcade1 build` needs no checkout of programs/ beside it — but the
-# GENERATOR does, and programs/ is archived: archive/programs/ is its source
-# now.
+# compiled into it as string literals in generated $(SDK_DATA), sourced
+# from src/sdk/.
 CLI_BIN    := $(TESTDIR)/arcade1
 CLI_SRC    := src/cli/arcade1.c src/arcade1/machine.c \
               src/arcade1/memory.c src/arcade1/cpu.c src/arcade1/exec.c \
@@ -112,16 +108,16 @@ CLI_SRC    := src/cli/arcade1.c src/arcade1/machine.c \
               src/arcade1/store_file.c src/cli/project_cmd.c \
               arcforge/c/sha256.c
 
-SDK_FILES  := crt0.S link.ld arcade1.h gfx.h arcade1_map.h asset.h text.h project.h memory.h store.h
+SDK_FILES  := crt0.S link.ld arcade1.h gfx.h arcade1_map.h asset.h text.h project.h
 SDK_DATA   := $(TESTDIR)/sdk_data.c
 
-$(SDK_DATA): $(addprefix src/arcade1/,$(SDK_FILES)) \
+$(SDK_DATA): $(addprefix src/sdk/,$(SDK_FILES)) \
         src/arcade1/gen_sdk_data.awk src/arcade1/sdk_data.h | $(TESTDIR)
-	@{ echo "/* GENERATED from archive/programs by gen_sdk_data.awk — do not edit. */"; \
+	@{ echo "/* GENERATED from src/sdk by gen_sdk_data.awk - do not edit. */"; \
 	   echo '#include "sdk_data.h"'; \
 	   for f in $(SDK_FILES); do \
 	     echo "const char sdk_$$(printf '%s' $$f | tr . _ )[] ="; \
-	     awk -f src/arcade1/gen_sdk_data.awk src/arcade1/$$f; \
+	     awk -f src/arcade1/gen_sdk_data.awk src/sdk/$$f; \
 	     echo '    ;'; \
 	   done; \
 	   echo '/* The embedded set, in embed order — `arcade1 info` lists it. */'; \
@@ -149,7 +145,7 @@ bggen-demo: cli build/packarc1
 	cd spritegen && .venv/bin/python -m bggen.cli pack stages/stage1.yaml --out build/
 	cp spritegen/build/stage1_layers.h games/bggen_demo/stage1_layers.h
 	$(GUEST_CC) $(GUEST_CFLAGS) -fsyntax-only \
-	    -Isrc/arcade1 -Ispritegen/build -Igames/bggen_demo \
+	    -Isrc/sdk -Ispritegen/build -Igames/bggen_demo \
 	    games/bggen_demo/bggen_demo.c
 	build/arcade1 build games/bggen_demo/bggen_demo.c \
 	    games/bggen_demo/bggen_demo.arc1
@@ -240,7 +236,7 @@ play: stage
 verify: $(CLI_BIN)
 	@if [ -f $(GAME_DIR)/level_lint.py ]; then python3 $(GAME_DIR)/level_lint.py $(GAME_DIR)/level.h; fi
 	@if [ -f $(GAME_DIR)/gen_attract.py ]; then python3 $(GAME_DIR)/gen_attract.py --check; fi
-	$(GUEST_CC) $(GUEST_CFLAGS) -fsyntax-only -Isrc/arcade1 \
+	$(GUEST_CC) $(GUEST_CFLAGS) -fsyntax-only -Isrc/sdk \
 	    -I$(GAME_DIR) $(GAME_SRC)
 	$(CLI_BIN) build $(GAME_SRC) $(GAME_ARC)
 	$(CLI_BIN) test $(GAME_ARC) > $(TESTDIR)/$(G).smoke
@@ -271,10 +267,13 @@ test-project: $(TESTDIR)/test_store $(TESTDIR)/libretro_host $(CLI_BIN) $(TARGET
 	$(TESTDIR)/test_store
 	sh tests/project/roundtrip.sh
 
-# Removes the build outputs. `make cli` restores the CLI from archive/.
+test-editor: $(CLI_BIN)
+	sh tests/editor/input_chords.sh
+
+# Removes the build outputs. `make cli` rebuilds the developer CLI.
 clean:
 	rm -f $(TARGET) $(A64_TARGET) $(A32_TARGET)
 	rm -rf $(TESTDIR)
 
-.PHONY: all clean cli cli-v04 cli-v05 game smoke live stage w0 play verify test-project \
+.PHONY: all clean cli cli-v04 cli-v05 game smoke live stage w0 play verify test-project test-editor \
         android android-arm64 android-arm

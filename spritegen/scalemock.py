@@ -6,7 +6,7 @@ Composites a 960x540 scene from the game assets as committed at HEAD:
     scroll maths (bg_tiles_assets.h);
   * the current half-size RGBA ships (ship8_half_rgba.h);
   * the 8-bpp bolt/needle/orb effect frames and palettes;
-  * the HUD bar and 5x7 font from flyover.c / archive/programs/text.h.
+    * the HUD bar and 5x7 font from flyover.c / src/sdk/text.h.
 
 The same scene is written three times with the player sprite at 24, 36 and
 48 px wide.  Every other sprite (enemies, bullets, pickups) is scaled from
@@ -173,7 +173,7 @@ def parse_indexed_sprite(text, frame_name, pal_name, w=64, h=64):
 
 
 def load_font():
-    text = git_show("archive/programs/text.h")
+    text = git_show("src/sdk/text.h")
     m = re.search(
         r"static const unsigned char arcade1_text_font\[64 \* 8\] = \{(.*?)\};",
         text, re.S,

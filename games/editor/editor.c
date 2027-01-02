@@ -1,16 +1,6 @@
 #include "arcade1.h"
 #include "project.h"
-
-#define PREG(base) (*(volatile unsigned int *)(ARCADE1_MMIO_BASE + 0x400u + (base)))
-#define PREG_VERSION 0x00u
-#define PREG_CMD     0x04u
-#define PREG_STATUS  0x08u
-#define PREG_ID      0x0Cu
-#define PREG_ADDR    0x10u
-#define PREG_LEN     0x14u
-#define PREG_NAME    0x18u
-#define PREG_TYPE    0x1Cu
-#define PREG_RESULT  0x20u
+#include "text.h"
 
 #define SCREEN_W 960
 #define SCREEN_H 540
@@ -37,7 +27,7 @@
 
 #define PROJECT_NAME    "main"
 #define PROJECT_TYPE    2
-#define PROJECT_VERSION 1
+#define PROJECT_VERSION 2
 
 static uint32_t project_id;
 static int project_ready;
@@ -59,7 +49,7 @@ static int project_missing;
 /* Editor state                                                               */
 /* ------------------------------------------------------------------------- */
 
-static unsigned level[GRID_ROWS][GRID_COLS];
+static uint8_t level[GRID_ROWS][GRID_COLS];
 
 static int sel_x = 0;
 static int sel_y = 0;
@@ -70,64 +60,96 @@ static int sel_h = 4;
 static int active_tile = 0;
 
 static unsigned previous_pad = 0;
+static int a_direction_seen;
+static int b_start_seen;
+
+static const char *status_text = "LOAD EMPTY";
+static int status_ok = 1;
 
 static unsigned tile_colours[TILE_COUNT];
 
+static void set_status(const char *text, int ok)
+{
+    status_text = text;
+    status_ok = ok;
+}
+
 static void load_project(void)
 {
-    static const char name[] = PROJECT_NAME;
-    uint32_t addr = (uint32_t)(uintptr_t)name;
+    uint32_t status;
+    arcade1_project_info_t info;
 
     memset(level, 0, sizeof(level));
-
-    PREG(PREG_NAME) = addr;
-    PREG(PREG_CMD) = ARCADE1_PROJECT_FIND;
-    if (PREG(PREG_STATUS) != ARCADE1_STORE_OK) {
-        if (PREG(PREG_STATUS) == ARCADE1_STORE_NOT_FOUND) {
+    status = arcade1_project_find(PROJECT_NAME, &project_id);
+    if (status != A1P_OK) {
+        if (status == A1P_NOT_FOUND) {
             project_missing = 1;
             project_ready = 0;
+            set_status("LOAD EMPTY", 1);
+        } else {
+            set_status("LOAD FAIL", 0);
         }
         return;
     }
-    project_id = PREG(PREG_ID);
 
-    PREG(PREG_ID) = project_id;
-    PREG(PREG_ADDR) = (uint32_t)(uintptr_t)level;
-    PREG(PREG_LEN) = sizeof(level);
-    PREG(PREG_CMD) = ARCADE1_PROJECT_READ;
-    if (PREG(PREG_STATUS) != ARCADE1_STORE_OK ||
-        PREG(PREG_RESULT) != sizeof(level)) {
-        memset(level, 0, sizeof(level));
+    status = arcade1_project_read(project_id, level, sizeof(level), &info);
+    if (status == A1P_OK && info.type == PROJECT_TYPE &&
+        info.version == PROJECT_VERSION && info.size == sizeof(level)) {
+        project_ready = 1;
+        project_missing = 0;
+        set_status("LOAD OK", 1);
         return;
     }
-    project_ready = 1;
+
+    if (status == A1P_BUFFER_TOO_SMALL && info.type == PROJECT_TYPE &&
+        info.version == 1 &&
+        info.size == sizeof(uint32_t) * GRID_ROWS * GRID_COLS) {
+        uint32_t old_level[GRID_ROWS][GRID_COLS];
+        int x;
+        int y;
+
+        status = arcade1_project_read(project_id, old_level,
+                                      sizeof(old_level), &info);
+        if (status == A1P_OK && info.type == PROJECT_TYPE &&
+            info.version == 1 && info.size == sizeof(old_level)) {
+            for (y = 0; y < GRID_ROWS; y++) {
+                for (x = 0; x < GRID_COLS; x++) {
+                    uint32_t tile = old_level[y][x];
+                    level[y][x] = tile <= TILE_COUNT ? (uint8_t)tile : 0;
+                }
+            }
+            project_ready = 1;
+            project_missing = 0;
+            set_status("LOAD OLD", 1);
+            return;
+        }
+    }
+
+    memset(level, 0, sizeof(level));
+    project_ready = 0;
     project_missing = 0;
+    set_status("LOAD FAIL", 0);
 }
 
 static void save_project(void)
 {
-    if (project_ready) {
-        PREG(PREG_ID) = project_id;
-        PREG(PREG_TYPE) = PROJECT_TYPE | (PROJECT_VERSION << 16);
-        PREG(PREG_ADDR) = (uint32_t)(uintptr_t)level;
-        PREG(PREG_LEN) = sizeof(level);
-        PREG(PREG_CMD) = ARCADE1_PROJECT_UPDATE;
-        return;
-    }
+    uint32_t status = A1P_UNAVAILABLE;
 
-    if (project_missing) {
-        static const char name[] = PROJECT_NAME;
-        PREG(PREG_NAME) = (uint32_t)(uintptr_t)name;
-        PREG(PREG_TYPE) = PROJECT_TYPE | (PROJECT_VERSION << 16);
-        PREG(PREG_ADDR) = (uint32_t)(uintptr_t)level;
-        PREG(PREG_LEN) = sizeof(level);
-        PREG(PREG_CMD) = ARCADE1_PROJECT_CREATE;
-        if (PREG(PREG_STATUS) == ARCADE1_STORE_OK) {
-            project_id = PREG(PREG_ID);
+    if (project_ready) {
+        status = arcade1_project_update(project_id, PROJECT_TYPE,
+                                        PROJECT_VERSION, level, sizeof(level));
+    } else if (project_missing) {
+        status = arcade1_project_create(PROJECT_NAME, PROJECT_TYPE,
+                                        PROJECT_VERSION, level, sizeof(level),
+                                        &project_id);
+        if (status == A1P_OK) {
             project_ready = 1;
             project_missing = 0;
         }
     }
+
+    set_status(status == A1P_OK ? "SAVE OK" : "SAVE FAIL",
+               status == A1P_OK);
 }
 
 static void init_tile_colours(void)
@@ -318,6 +340,11 @@ static void draw_bottom_toolbar(void)
         1,
         COL_GRID
     );
+
+    arcade1_cam(0, 0);
+    text_draw(168, TOP_H + GRID_H + 10, status_text,
+              status_ok ? arcade1_rgb(130, 220, 145) :
+                          arcade1_rgb(255, 120, 110));
 }
 
 /* ------------------------------------------------------------------------- */
@@ -543,6 +570,17 @@ static void handle_input(void)
 
     int down_pressed =
         (pad & BTN_DOWN) && !(previous_pad & BTN_DOWN);
+    int start_pressed =
+        (pad & BTN_START) && !(previous_pad & BTN_START);
+    int a_released = !(pad & BTN_A) && (previous_pad & BTN_A);
+    int b_released = !(pad & BTN_B) && (previous_pad & BTN_B);
+    int direction_pressed = left_pressed || right_pressed ||
+                            up_pressed || down_pressed;
+
+    if (a_pressed)
+        a_direction_seen = 0;
+    if (b_pressed)
+        b_start_seen = 0;
 
     /*
      * A + direction = resize.
@@ -550,6 +588,9 @@ static void handle_input(void)
      * A must already be held when the direction is pressed.
      */
     if (pad & BTN_A) {
+
+        if (direction_pressed)
+            a_direction_seen = 1;
 
         if (left_pressed)
             resize_left();
@@ -581,50 +622,26 @@ static void handle_input(void)
             move_down();
     }
 
-    /*
-     * A without a direction = paint.
-     *
-     * Only do this if A was pressed and no direction was pressed
-     * during this input event.
-     */
-    if (a_pressed &&
-        !left_pressed &&
-        !right_pressed &&
-        !up_pressed &&
-        !down_pressed) {
-
-        fill_selection();
+    if (a_released) {
+        if (!a_direction_seen)
+            fill_selection();
+        a_direction_seen = 0;
     }
 
-    /*
-     * B + START = save.
-     */
-    int save_pressed =
-        (pad & BTN_B) &&
-        (pad & BTN_START) &&
-        (!(previous_pad & BTN_B) ||
-         !(previous_pad & BTN_START));
-
-    if (save_pressed) {
-         active_tile = TILE_COUNT - 1;
+    if ((pad & BTN_B) && start_pressed) {
+        b_start_seen = 1;
         save_project();
-    } else {
-        /*
-         * B = erase.
-         */
-        if (b_pressed)
-            erase_selection();
-
-        /*
-         * START = next tile.
-         */
-        if ((pad & BTN_START) && !(previous_pad & BTN_START)) {
-
+    } else if (start_pressed) {
         active_tile++;
 
-            if (active_tile >= TILE_COUNT)
-                active_tile = 0;
-        }
+        if (active_tile >= TILE_COUNT)
+            active_tile = 0;
+    }
+
+    if (b_released) {
+        if (!b_start_seen)
+            erase_selection();
+        b_start_seen = 0;
     }
 
     /*
