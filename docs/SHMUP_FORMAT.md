@@ -725,12 +725,17 @@ tile or places the selected enemy group, and B erases/removes. A plus a D-pad
 direction resizes the tile selection without painting. On a tile layer,
 Select plus left/right changes the tile ID. On the enemy layer, Select plus
 up/down changes group count and Select plus left/right changes horizontal
-spacing.
+spacing. D-pad actions occur once on press, wait 15 frames, then repeat every
+4 frames. Select cycles layers on release unless it is combined with a
+direction. A and B paint/place or erase/remove on release; using a direction
+or Start while either is held cancels that action.
 
-Start saves all edited tile chunks and the SMLV manifest in one guest frame.
-B+Start reloads the Project Store level. A+Start begins a test run at the
-cursor's map row and horizontal position; the row is converted through the
-loaded scroll profile to the corresponding frame/world-distance trigger.
+Releasing Start saves all edited tile chunks and the SMLV manifest in one
+guest frame. B+Start reloads the Project Store level; if there are unsaved
+changes, confirm with A or cancel with B. A+Start begins a test run at the
+cursor's map row and horizontal position, even if the buttons are pressed in
+either order; the row is converted through the loaded scroll profile to the
+corresponding frame/world-distance trigger.
 Start during test play returns to the editor at the same cursor position.
 Saving copies the original manifest header and opaque override records, so
 fields the editor cannot edit are preserved byte-for-byte.

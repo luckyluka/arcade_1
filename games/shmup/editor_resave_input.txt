@@ -1,0 +1,7 @@
+0 0 none
+1 1 down
+2 2 none
+3 3 start
+4 4 none
+5 5 start
+6 6 none

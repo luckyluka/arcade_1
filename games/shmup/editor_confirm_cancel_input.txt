@@ -1,0 +1,11 @@
+0 0 none
+1 1 down
+2 2 none
+3 3 start
+4 4 b
+5 5 none
+6 8 b
+9 9 b start
+10 10 none
+11 11 b
+12 12 none

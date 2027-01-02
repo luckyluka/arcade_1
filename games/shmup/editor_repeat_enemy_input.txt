@@ -1,0 +1,16 @@
+0 0 none
+1 1 down
+2 2 none
+3 3 start
+4 4 select
+5 5 none
+6 6 select
+7 7 none
+8 8 select
+9 9 none
+10 10 select
+11 27 select up
+28 28 none
+29 29 select
+30 50 select right
+51 51 none

@@ -80,6 +80,9 @@ int editor_save_count;
 int editor_reload_count;
 int editor_test_count;
 int editor_return_count;
+int editor_dirty;
+int editor_reload_confirmation;
+int editor_tile_choice_count;
 int editor_test_cursor_x;
 int editor_test_cursor_row;
 int editor_probe_tile;
@@ -152,6 +155,27 @@ static int editor_test_active;
 static uint32_t editor_enemy_asset_id;
 static int editor_tile_id = 0x21;
 static int editor_status;
+static uint8_t editor_repeat_held[3][4];
+static uint8_t editor_repeat_timer[3][4];
+static int editor_a_held;
+static int editor_a_cancelled;
+static int editor_b_held;
+static int editor_b_cancelled;
+static int editor_select_held;
+static int editor_select_cancelled;
+static int editor_start_pending;
+static int editor_test_chord_handled;
+static int editor_reload_chord_handled;
+
+enum {
+    EDIT_REPEAT_MOVE,
+    EDIT_REPEAT_RESIZE,
+    EDIT_REPEAT_OPTIONS
+};
+
+static const unsigned editor_directions[4] = {
+    BTN_UP, BTN_DOWN, BTN_LEFT, BTN_RIGHT
+};
 
 static int score_chain_window;
 static int score_mult_max = 1;
@@ -1126,6 +1150,7 @@ static int encode_tile_chunk(int chunk_index, uint8_t *out, uint32_t *bytes)
         descriptor[1] = 1;
         write_u32(descriptor + 4, row_offsets);
         write_u32(descriptor + 8, data_offset);
+        memset(out + row_end, 0, data_offset - row_end);
         write_u16(out + row_offsets, 0);
         for (row = 0; row < rows; row++) {
             const uint8_t *cells =
@@ -1968,6 +1993,7 @@ static void editor_paint_selection(int erase)
 {
     int row;
     int col;
+    int value = erase ? 0 : editor_tile_id;
 
     for (row = editor_cursor_row;
          row < editor_cursor_row + editor_selection_h && row < map_rows;
@@ -1975,8 +2001,11 @@ static void editor_paint_selection(int erase)
         for (col = editor_cursor_x;
              col < editor_cursor_x + editor_selection_w && col < MAP_COLS;
              col++) {
-            map_cells[editor_layer][row * MAP_COLS + col] =
-                erase ? 0 : (uint8_t)editor_tile_id;
+            uint8_t *cell =
+                &map_cells[editor_layer][row * MAP_COLS + col];
+            if (*cell != (uint8_t)value)
+                editor_dirty = 1;
+            *cell = (uint8_t)value;
             editor_paint_count++;
         }
     }
@@ -2016,6 +2045,7 @@ static int editor_insert_enemy(void)
     write_u16(event + 16, (uint16_t)editor_enemy_spacing);
     level_event_count++;
     editor_enemy_place_count++;
+    editor_dirty = 1;
     return 1;
 }
 
@@ -2046,6 +2076,7 @@ static int editor_remove_enemy(void)
             }
             level_event_count--;
             editor_enemy_remove_count++;
+            editor_dirty = 1;
             return 1;
         }
     }
@@ -2065,12 +2096,66 @@ static void editor_next_tile(int direction)
             next = 1;
         if (tile_addr[next] != 0u) {
             editor_tile_id = next;
+            editor_tile_choice_count++;
             return;
         }
     }
 }
 
-static void editor_enter(void)
+static void editor_reset_repeaters(void)
+{
+    memset(editor_repeat_held, 0, sizeof editor_repeat_held);
+    memset(editor_repeat_timer, 0, sizeof editor_repeat_timer);
+}
+
+static unsigned editor_repeat(unsigned pad, int context, int enabled)
+{
+    unsigned pressed = 0;
+    int direction;
+
+    for (direction = 0; direction < 4; direction++) {
+        unsigned button = editor_directions[direction];
+        uint8_t *held = &editor_repeat_held[context][direction];
+        uint8_t *timer = &editor_repeat_timer[context][direction];
+
+        if (!enabled || !(pad & button)) {
+            *held = 0;
+            *timer = 0;
+        } else if (!*held) {
+            *held = 1;
+            *timer = 15;
+            pressed |= button;
+        } else if (*timer > 0) {
+            (*timer)--;
+        } else {
+            *timer = 3;
+            pressed |= button;
+        }
+    }
+    return pressed;
+}
+
+static void editor_track_button(unsigned pad, unsigned button,
+                                unsigned cancel_mask, int *held,
+                                int *cancelled, int *released)
+{
+    if (pad & button) {
+        if (!*held) {
+            *held = 1;
+            *cancelled = 0;
+        }
+        if (pad & cancel_mask)
+            *cancelled = 1;
+    } else if (*held) {
+        if (prev_pad & cancel_mask)
+            *cancelled = 1;
+        *released = !*cancelled;
+        *held = 0;
+        *cancelled = 0;
+    }
+}
+
+static void editor_enter(unsigned pad)
 {
     state = STATE_EDITOR;
     editor_cursor_x = MAP_COLS / 2;
@@ -2079,6 +2164,19 @@ static void editor_enter(void)
     editor_selection_w = 1;
     editor_selection_h = 1;
     editor_scroll_px = 0;
+    editor_dirty = 0;
+    editor_reload_confirmation = 0;
+    editor_status = 0;
+    editor_start_pending = 0;
+    editor_test_chord_handled = 0;
+    editor_reload_chord_handled = 0;
+    editor_a_held = (pad & BTN_A) != 0;
+    editor_a_cancelled = editor_a_held;
+    editor_b_held = (pad & BTN_B) != 0;
+    editor_b_cancelled = editor_b_held;
+    editor_select_held = (pad & BTN_SELECT) != 0;
+    editor_select_cancelled = editor_select_held;
+    editor_reset_repeaters();
     if (tile_addr[editor_tile_id] == 0u) {
         int tile;
         for (tile = 1; tile < 256; tile++)
@@ -2093,6 +2191,14 @@ static void editor_return_from_test(void)
 {
     state = STATE_EDITOR;
     editor_test_active = 0;
+    editor_a_held = 1;
+    editor_a_cancelled = 1;
+    editor_b_held = 1;
+    editor_b_cancelled = 1;
+    editor_select_held = 1;
+    editor_select_cancelled = 1;
+    editor_start_pending = 0;
+    editor_reset_repeaters();
     editor_cursor_x = editor_test_cursor_x;
     editor_cursor_row = editor_test_cursor_row;
     editor_return_count++;
@@ -2119,6 +2225,8 @@ static void editor_start_test(void)
         level_event_cursor++;
     state = STATE_TEST_PLAY;
     editor_test_active = 1;
+    editor_start_pending = 0;
+    editor_reset_repeaters();
     editor_test_count++;
 }
 
@@ -2137,85 +2245,150 @@ static int editor_reload_level(void)
     if (editor_cursor_x >= MAP_COLS)
         editor_cursor_x = MAP_COLS - 1;
     editor_keep_cursor_visible();
+    editor_dirty = 0;
+    editor_reload_confirmation = 0;
+    editor_reset_repeaters();
     editor_reload_count++;
     editor_status = 2;
+    editor_update_probe();
     return 1;
 }
 
 static void update_editor(unsigned pad)
 {
     unsigned directions = pad & (BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT);
-    int select_chord = (pad & BTN_SELECT) && directions;
-    int resize_chord = editor_layer < MAP_LAYERS &&
-                       (pad & BTN_A) && directions && !select_chord;
+    unsigned move_pressed;
+    unsigned resize_pressed;
+    unsigned option_pressed;
+    int action_a = 0;
+    int action_b = 0;
+    int select_release = 0;
+    int select_chord;
+    int resize_chord;
     int start_edge = (pad & BTN_START) && !(prev_pad & BTN_START);
-    int select_edge = (pad & BTN_SELECT) && !(prev_pad & BTN_SELECT);
+    int start_release = !(pad & BTN_START) && (prev_pad & BTN_START);
 
-    if (start_edge && (pad & BTN_B)) {
-        (void)editor_reload_level();
+    editor_track_button(pad, BTN_A,
+                        BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT | BTN_START,
+                        &editor_a_held, &editor_a_cancelled, &action_a);
+    editor_track_button(pad, BTN_B,
+                        BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT | BTN_START,
+                        &editor_b_held, &editor_b_cancelled, &action_b);
+    editor_track_button(pad, BTN_SELECT,
+                        BTN_UP | BTN_DOWN | BTN_LEFT | BTN_RIGHT,
+                        &editor_select_held, &editor_select_cancelled,
+                        &select_release);
+    if ((pad & (BTN_A | BTN_B)) == (BTN_A | BTN_B)) {
+        editor_a_cancelled = 1;
+        editor_b_cancelled = 1;
+        action_a = 0;
+        action_b = 0;
+    }
+
+    select_chord = (pad & BTN_SELECT) && directions;
+    resize_chord = editor_layer < MAP_LAYERS &&
+                   (pad & BTN_A) && directions && !select_chord;
+    if (!(pad & BTN_A) || !(pad & BTN_START))
+        editor_test_chord_handled = 0;
+    if (!(pad & BTN_B) || !(pad & BTN_START))
+        editor_reload_chord_handled = 0;
+
+    if (editor_reload_confirmation) {
+        if (action_a) {
+            (void)editor_reload_level();
+        } else if (action_b) {
+            editor_reload_confirmation = 0;
+            editor_status = 8;
+        }
         return;
     }
-    if (start_edge && (pad & BTN_A)) {
+    if ((pad & (BTN_A | BTN_START)) == (BTN_A | BTN_START) &&
+        !editor_test_chord_handled) {
+        editor_test_chord_handled = 1;
+        editor_a_cancelled = 1;
+        editor_start_pending = 0;
         editor_start_test();
         return;
     }
-    if (start_edge) {
+    if ((pad & (BTN_B | BTN_START)) == (BTN_B | BTN_START) &&
+        !editor_reload_chord_handled) {
+        editor_reload_chord_handled = 1;
+        editor_b_cancelled = 1;
+        editor_start_pending = 0;
+        if (editor_dirty) {
+            editor_reload_confirmation = 1;
+            editor_status = 7;
+        } else {
+            (void)editor_reload_level();
+        }
+        return;
+    }
+    if (start_edge)
+        editor_start_pending = 1;
+    if (start_release && editor_start_pending) {
+        editor_start_pending = 0;
         if (save_level_project()) {
+            editor_dirty = 0;
             editor_status = 1;
         } else {
             editor_status = 6;
         }
         return;
     }
-    if (select_chord) {
+    move_pressed = editor_repeat(pad, EDIT_REPEAT_MOVE,
+                                 directions && !select_chord &&
+                                 !resize_chord);
+    resize_pressed = editor_repeat(pad, EDIT_REPEAT_RESIZE, resize_chord);
+    option_pressed = editor_repeat(pad, EDIT_REPEAT_OPTIONS, select_chord);
+
+    if (select_release) {
+        editor_layer = (editor_layer + 1) % (MAP_LAYERS + 1);
+        editor_status = 0;
+    }
+    if (select_chord && option_pressed) {
         if (editor_layer == 3) {
-            if (pad & BTN_UP) {
+            if (option_pressed & BTN_UP) {
                 if (editor_enemy_count < 16)
                     editor_enemy_count++;
-            } else if (pad & BTN_DOWN) {
+            } else if (option_pressed & BTN_DOWN) {
                 if (editor_enemy_count > 1)
                     editor_enemy_count--;
-            } else if (pad & BTN_RIGHT) {
+            } else if (option_pressed & BTN_RIGHT) {
                 if (editor_enemy_spacing < 256)
                     editor_enemy_spacing += 8;
-            } else if (pad & BTN_LEFT) {
+            } else if (option_pressed & BTN_LEFT) {
                 if (editor_enemy_spacing > 0)
                     editor_enemy_spacing -= 8;
             }
-        } else if (pad & BTN_RIGHT) {
+        } else if (option_pressed & BTN_RIGHT) {
             editor_next_tile(1);
-        } else if (pad & BTN_LEFT) {
+        } else if (option_pressed & BTN_LEFT) {
             editor_next_tile(-1);
         }
         return;
     }
-    if (select_edge) {
-        editor_layer = (editor_layer + 1) % (MAP_LAYERS + 1);
-        editor_status = 0;
-        return;
-    }
     if (resize_chord) {
-        if ((pad & BTN_RIGHT) && editor_selection_w < MAP_COLS -
+        if ((resize_pressed & BTN_RIGHT) && editor_selection_w < MAP_COLS -
                                                      editor_cursor_x)
             editor_selection_w++;
-        else if ((pad & BTN_LEFT) && editor_selection_w > 1)
+        else if ((resize_pressed & BTN_LEFT) && editor_selection_w > 1)
             editor_selection_w--;
-        else if ((pad & BTN_DOWN) && editor_selection_h < map_rows -
+        else if ((resize_pressed & BTN_DOWN) && editor_selection_h < map_rows -
                                                         editor_cursor_row)
             editor_selection_h++;
-        else if ((pad & BTN_UP) && editor_selection_h > 1)
+        else if ((resize_pressed & BTN_UP) && editor_selection_h > 1)
             editor_selection_h--;
         return;
     }
-    if (directions) {
-        if ((pad & BTN_LEFT) && editor_cursor_x > 0)
+    if (move_pressed) {
+        if ((move_pressed & BTN_LEFT) && editor_cursor_x > 0)
             editor_cursor_x--;
-        if ((pad & BTN_RIGHT) && editor_cursor_x + 1 < MAP_COLS)
+        if ((move_pressed & BTN_RIGHT) && editor_cursor_x + 1 < MAP_COLS)
             editor_cursor_x++;
-        if ((pad & BTN_UP) && editor_cursor_row > 0)
-            editor_cursor_row--;
-        if ((pad & BTN_DOWN) && editor_cursor_row + 1 < map_rows)
+        if ((move_pressed & BTN_UP) && editor_cursor_row + 1 < map_rows)
             editor_cursor_row++;
+        if ((move_pressed & BTN_DOWN) && editor_cursor_row > 0)
+            editor_cursor_row--;
         if (editor_selection_w > MAP_COLS - editor_cursor_x)
             editor_selection_w = MAP_COLS - editor_cursor_x;
         if (editor_selection_h > map_rows - editor_cursor_row)
@@ -2223,19 +2396,17 @@ static void update_editor(unsigned pad)
         editor_keep_cursor_visible();
     }
     if (editor_layer == MAP_LAYERS) {
-        if ((pad & BTN_A) && !directions) {
+        if (action_a) {
             if (editor_insert_enemy())
                 editor_status = 3;
-        } else if ((pad & BTN_B) && !(pad & BTN_START)) {
+        } else if (action_b) {
             if (editor_remove_enemy())
                 editor_status = 4;
         }
-    } else if (pad & BTN_A) {
-        if (!directions) {
-            editor_paint_selection(0);
-            editor_status = 5;
-        }
-    } else if ((pad & BTN_B) && !(pad & BTN_START)) {
+    } else if (action_a) {
+        editor_paint_selection(0);
+        editor_status = 5;
+    } else if (action_b) {
         editor_paint_selection(1);
         editor_status = 5;
     }
@@ -2357,8 +2528,9 @@ static void draw_editor(void)
     text_draw(504, 8, "X", muted);
     text_u32(520, 8, (unsigned)editor_cursor_x, 2, white);
     text_draw(8, 32, "ARROWS MOVE  SELECT LAYER / OPTIONS", muted);
-    text_draw(344, 32, "A PAINT/PLACE  B ERASE/REMOVE", muted);
-    text_draw(8, 468, "START SAVE  A+START TEST  B+START RELOAD", white);
+    text_draw(344, 32, "A/B ACTION ON RELEASE", muted);
+    text_draw(8, 468, "START RELEASE=SAVE  A+START TEST  B+START RELOAD",
+              white);
     if (editor_layer < MAP_LAYERS)
         text_draw(8, 492, "A+D-PAD RESIZE  SELECT+LEFT/RIGHT TILE ID",
                   muted);
@@ -2378,6 +2550,11 @@ static void draw_editor(void)
     else if (editor_status == 6)
         text_draw(8, 520, "SAVE/LOAD ERROR - PROJECT STORE",
                   arcade1_rgb(255, 96, 80));
+    else if (editor_reload_confirmation)
+        text_draw(8, 520, "UNSAVED CHANGES: A RELOAD  B CANCEL",
+                  arcade1_rgb(255, 208, 112));
+    else if (editor_status == 8)
+        text_draw(8, 520, "RELOAD CANCELLED", muted);
 }
 
 static void draw_title(void)
@@ -2540,7 +2717,7 @@ int main(void)
                 if (title_choice == 0)
                     reset_flight();
                 else
-                    editor_enter();
+                    editor_enter(pad);
             }
             frame_no++;
         } else if (state == STATE_EDITOR) {

@@ -1,0 +1,13 @@
+0 0 none
+1 1 down
+2 2 none
+3 3 start
+4 7 a
+8 8 none
+9 12 b
+13 13 none
+14 14 b
+15 15 b right
+16 16 none
+17 19 a
+20 20 a start

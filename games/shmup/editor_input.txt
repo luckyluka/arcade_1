@@ -1,39 +1,36 @@
-# Enter Edit; resize and paint two tiles; place, save, reload, and test at row 30.
+# Enter Edit; repeat UP to row 30, resize and paint, place an enemy group,
+# save, reload, test from the cursor, and return.
 0 0 none
 1 1 down
 2 2 none
 3 3 start
-4 4 select
-5 5 none
-6 6 a right
-7 7 none
-8 8 a
-9 9 none
-10 10 select
-11 11 none
-12 12 select
-13 13 none
-14 14 select up
-15 15 none
-16 16 select right
-17 17 none
-18 47 down
-48 48 none
-49 49 a
-50 50 none
-51 51 start
-52 52 none
-53 53 b start
-54 54 none
-55 55 select
-56 56 none
-57 57 select
-58 58 none
-59 88 up
-89 89 none
-90 119 down
-120 120 none
-121 121 a start
-122 122 none
-123 123 start
-124 124 none
+4 132 up
+133 133 none
+134 134 a right
+135 135 none
+136 136 a
+137 137 none
+138 138 select
+139 139 none
+140 140 select
+141 141 none
+142 142 select
+143 143 none
+144 144 select
+145 145 select up
+146 146 none
+147 147 select
+148 148 select right
+149 149 none
+150 150 a
+151 151 none
+152 152 start
+153 153 none
+154 154 none
+155 155 b start
+156 156 none
+157 157 a
+158 158 a start
+159 159 none
+160 160 start
+161 161 none

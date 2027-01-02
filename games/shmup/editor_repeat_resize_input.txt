@@ -1,0 +1,7 @@
+0 0 none
+1 1 down
+2 2 none
+3 3 start
+4 8 a
+9 38 a right
+39 39 none
