@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and validate the tiny Shmup v1 example using Python's stdlib."""
+"""Build and validate the tiny and test Shmup v1 fixtures (stdlib only)."""
 
 import argparse
 import re
@@ -15,8 +15,15 @@ PACK_ID = 0x445241474F4E0001
 BAT_ID = 0x01000001
 PLAYER_ID = 0x01000010
 BOLT_ID = 0x02000001
+ENEMY_SHOT_ID = 0x02000002
 TILE_ID = 0x03000021
+TILE_WATER_ID = 0x03000022
+TILE_SAND_ID = 0x03000023
+TILE_STONE_ID = 0x03000024
 TILE_KEY = 33
+TILE_WATER_KEY = 34
+TILE_SAND_KEY = 35
+TILE_STONE_KEY = 36
 SHIP_PROFILE = 0x00001001
 BAT_PROFILE = 0x00001002
 WEAPON_PROFILE = 0x00002001
@@ -62,19 +69,67 @@ def solid_rgba(width, height, rgba):
     return bytes(rgba) * (width * height)
 
 
+def pattern_rgba(width, height, color_a, color_b, predicate):
+    pixels = bytearray()
+    for y in range(height):
+        for x in range(width):
+            pixels.extend(color_a if predicate(x, y) else color_b)
+    return bytes(pixels)
+
+
+def enemy_shot_rgba():
+    rows = (
+        "....RR....",
+        "...RrrR...",
+        "..RrCCrR..",
+        ".RrCCCCrR.",
+        "RrCCCCCCrR",
+        "RrCCCCCCrR",
+        ".RrCCCCrR.",
+        "..RrCCrR..",
+        "...RrrR...",
+        "....RR....",
+    )
+    palette = {
+        ".": (0, 0, 0, 0),
+        "R": (215, 45, 40, 255),
+        "r": (255, 120, 55, 255),
+        "C": (255, 210, 120, 255),
+    }
+    out = bytearray()
+    for row in rows:
+        require(len(row) == 10, "enemy shot row width")
+        for cell in row:
+            out.extend(palette[cell])
+    return bytes(out)
+
+
 def build_aset():
-    strings = b"bat\0player\0bolt\0ground\0"
-    string_offsets = {"bat": 0, "player": 4, "bolt": 11, "ground": 16}
+    water = pattern_rgba(
+        32, 32, (36, 96, 200, 255), (80, 150, 235, 255),
+        lambda x, y: ((y // 4) + (x // 8)) % 2 == 0)
+    sand = pattern_rgba(
+        32, 32, (205, 175, 105, 255), (170, 140, 80, 255),
+        lambda x, y: ((x + y) // 4) % 2 == 0)
+    stone = pattern_rgba(
+        32, 32, (85, 92, 105, 255), (120, 128, 140, 255),
+        lambda x, y: ((x // 8) + (y // 8)) % 2 == 0)
     assets = [
         (BAT_ID, 2, 0, 1, BAT_PROFILE, BAT_ANIMATION, "bat", 16, 16,
-         (220, 80, 72, 255)),
+         solid_rgba(16, 16, (220, 80, 72, 255))),
         (PLAYER_ID, 1, 0, 1, 0, 0, "player", 24, 24,
-         (90, 160, 235, 255)),
+         solid_rgba(24, 24, (90, 160, 235, 255))),
         (BOLT_ID, 3, 0, 1, 0, 0, "bolt", 4, 12,
-         (255, 235, 110, 255)),
-        (TILE_ID, 4, 33, 1, 0, 0, "ground", 32, 32,
-         (56, 120, 78, 255)),
+         solid_rgba(4, 12, (255, 235, 110, 255))),
+        (ENEMY_SHOT_ID, 3, 0, 1, 0, 0, "enemy_shot", 10, 10,
+         enemy_shot_rgba()),
+        (TILE_ID, 4, TILE_KEY, 1, 0, 0, "ground", 32, 32,
+         solid_rgba(32, 32, (56, 120, 78, 255))),
+        (TILE_WATER_ID, 4, TILE_WATER_KEY, 1, 0, 0, "water", 32, 32, water),
+        (TILE_SAND_ID, 4, TILE_SAND_KEY, 1, 0, 0, "sand", 32, 32, sand),
+        (TILE_STONE_ID, 4, TILE_STONE_KEY, 1, 0, 0, "stone", 32, 32, stone),
     ]
+    assets.sort(key=lambda row: row[0])
     blocks = [
         (SHIP_PROFILE, 5, struct.pack("<IHHHH", PLAYER_ID, 3, 768, 12, 12)),
         (BAT_PROFILE, 1, struct.pack("<BBHIIIHH", 1, 0, 100, BAT_MOTION,
@@ -83,7 +138,7 @@ def build_aset():
         (BAT_MOTION, 2, motion_block(1, 256, 256, 32, 928)),
         (SCORE_PROFILE, 7, struct.pack("<HBB8H", 120, 1, 1, 0, 0, 0, 0,
                                        0, 0, 0, 0)),
-        (BAT_FIRE, 3, fire_block(1, 45, BOLT_ID, 768, hitbox_w=4,
+        (BAT_FIRE, 3, fire_block(1, 45, ENEMY_SHOT_ID, 768, hitbox_w=4,
                      hitbox_h=10)),
         (PLAYER_FIRE, 3, fire_block(1, 9, BOLT_ID, -1792, hitbox_w=4,
                         hitbox_h=12)),
@@ -95,8 +150,14 @@ def build_aset():
                  struct.pack("<BBBBHBBBBHI", 0, 0, 1, 0, 1, 0, 0, 0, 0,
                              0, 20) + struct.pack("<H", 0))
     blocks.append((BAT_ANIMATION, 9, animation))
-    assets.sort(key=lambda row: row[0])
     blocks.sort(key=lambda row: row[0])
+
+    strings = bytearray()
+    string_offsets = {}
+    for asset in assets:
+        name = asset[6]
+        string_offsets[name] = len(strings)
+        strings.extend(name.encode("utf-8") + b"\0")
 
     asset_offset = 48
     behavior_offset = asset_offset + 32 * len(assets)
@@ -104,22 +165,21 @@ def build_aset():
     block_cursor = align4(string_offset + len(strings))
     behavior_rows = []
     block_data = bytearray()
+    data_start = align4(string_offset + len(strings))
     for behavior_id, kind, payload in blocks:
         block_cursor = align4(block_cursor)
         behavior_rows.append((behavior_id, kind, len(payload), block_cursor))
-        block_data.extend(bytes(block_cursor - align4(string_offset +
-                                   len(strings)) -
-                    len(block_data)))
+        block_data.extend(bytes(block_cursor - data_start - len(block_data)))
         block_data.extend(payload)
         block_cursor += len(payload)
 
     pixel_cursor = align4(block_cursor)
     pixel_offsets = {}
     pixel_data = {}
-    for asset_id, _, _, _, _, _, _, width, height, color in assets:
+    for asset_id, _, _, _, _, _, _, _, _, pixels in assets:
         pixel_offsets[asset_id] = pixel_cursor
-        pixel_data[asset_id] = solid_rgba(width, height, color)
-        pixel_cursor += len(pixel_data[asset_id])
+        pixel_data[asset_id] = pixels
+        pixel_cursor += len(pixels)
     total_bytes = align4(pixel_cursor)
     result = bytearray(total_bytes)
     struct.pack_into("<4sHHIIQ", result, 0, b"SMAP", 1, 48, total_bytes, 0,
@@ -142,39 +202,115 @@ def build_aset():
         struct.pack_into("<IBBHI", result, behavior_offset + index * 12,
                          behavior_id, kind, 1, size, offset)
     result[string_offset:string_offset + len(strings)] = strings
-    result[align4(string_offset + len(strings)):block_cursor] = block_data
+    result[data_start:block_cursor] = block_data
     struct.pack_into("<I", result, 12, zlib.crc32(result[48:]))
     return bytes(result)
 
 
-def build_chunk():
+def build_chunk(layer_rows, first_row=0):
+    rows = len(layer_rows[0])
+    require(len(layer_rows) == 3 and rows >= 1 and rows <= 90,
+            "SMTC layer row layout")
     result = bytearray(64)
     result[:4] = b"SMTC"
-    struct.pack_into("<HHHHBBH", result, 4, 1, 64, 0, 1, 30, 3, 0)
-    layers = ((0, [TILE_KEY] * 30), (1, [0] * 30), (2, [0] * 30))
-    for index, (layer_id, cells) in enumerate(layers):
+    struct.pack_into("<HHHHBBH", result, 4, 1, 64, first_row, rows, 30, 3, 0)
+    for index, cells_rows in enumerate(layer_rows):
+        require(len(cells_rows) == rows, "SMTC layer row count")
+        offsets = [0]
+        tokens = bytearray()
+        for cells in cells_rows:
+            require(len(cells) == 30, "SMTC row width")
+            start = 0
+            for cell_index in range(1, len(cells) + 1):
+                if cell_index == len(cells) or cells[cell_index] != cells[start]:
+                    tokens.extend((cell_index - start, cells[start]))
+                    start = cell_index
+            offsets.append(len(tokens))
         while len(result) % 4:
             result.append(0)
         row_offset = len(result)
-        tokens = bytearray()
-        start = 0
-        for cell_index in range(1, len(cells) + 1):
-            if cell_index == len(cells) or cells[cell_index] != cells[start]:
-                tokens.extend((cell_index - start, cells[start]))
-                start = cell_index
-        result.extend(struct.pack("<HH", 0, len(tokens)))
+        for offset in offsets:
+            result.extend(struct.pack("<H", offset))
         while len(result) % 4:
             result.append(0)
         data_offset = len(result)
         result.extend(tokens)
         while len(result) % 4:
             result.append(0)
-        struct.pack_into("<BBHIII", result, 16 + index * 16, layer_id, 1,
+        struct.pack_into("<BBHIII", result, 16 + index * 16, index, 1,
                          0, row_offset, data_offset, len(tokens))
     return bytes(result)
 
 
-def build_level():
+def build_events():
+    waves = [
+        (0, 1, 480, 80, 0, 0),
+        (200, 3, 330, 100, 150, 0),
+        (380, 1, 200, 80, 0, 0),
+        (560, 4, 285, 100, 130, 0),
+        (760, 1, 760, 80, 0, 0),
+        (940, 5, 240, 100, 120, 0),
+        (1120, 1, 390, 120, 0, 0),
+        (1300, 3, 360, 80, 120, 0),
+        (1500, 1, 600, 100, 0, 0),
+        (1680, 4, 255, 120, 150, 0),
+        (1860, 1, 480, 60, 0, 0),
+        (2060, 5, 260, 100, 110, 0),
+        (2240, 1, 120, 100, 0, 0),
+        (2420, 3, 240, 120, 240, 0),
+        (2620, 1, 840, 100, 0, 0),
+        (2800, 4, 300, 90, 120, 0),
+        (2980, 1, 480, 120, 0, 0),
+        (3180, 5, 220, 80, 130, 0),
+        (3360, 1, 680, 100, 0, 0),
+        (3520, 3, 300, 120, 180, 0),
+    ]
+    events = bytearray()
+    triggers = []
+    for frame, count, x, y, spacing_x, spacing_y in waves:
+        trigger = frame * 2
+        require(not triggers or trigger >= triggers[-1], "event order")
+        triggers.append(trigger)
+        events.extend(struct.pack("<IBBBBIhhhhI", trigger, 1, 0, count, 0,
+                                  BAT_ID, x, y, spacing_x, spacing_y, 0))
+    trigger = 7200
+    require(trigger >= triggers[-1], "WAIT_CLEAR order")
+    events.extend(struct.pack("<IBBBBIhhhhI", trigger, 2, 0, 0, 0, 0,
+                              0, 0, 0, 0, 0))
+    return bytes(events)
+
+
+def build_level(tile_rows, events, overrides, chunk_ids, timeline=2):
+    total_bytes = 80 + len(events) + len(overrides) + len(chunk_ids)
+    result = bytearray(80)
+    result[:4] = b"SMLV"
+    struct.pack_into("<HHIIQ", result, 4, 1, 80, total_bytes, 0, PACK_ID)
+    struct.pack_into("<IIIII", result, 24, 0x12345678, SHIP_PROFILE,
+                     WEAPON_PROFILE, 0, SCORE_PROFILE)
+    struct.pack_into("<I", result, 44, SCROLL_PROFILE)
+    event_count = len(events) // 24
+    override_count = len(overrides) // 48
+    chunk_count = len(chunk_ids) // 4
+    events_offset = 80
+    overrides_offset = events_offset + len(events)
+    chunks_offset = overrides_offset + len(overrides)
+    struct.pack_into("<HHHHBBHIIIQ", result, 48, tile_rows, event_count,
+                     override_count, chunk_count, timeline, 0, 30,
+                     events_offset, overrides_offset, chunks_offset, 0)
+    result.extend(events + overrides + chunk_ids)
+    struct.pack_into("<I", result, 12, zlib.crc32(result[80:]))
+    return bytes(result)
+
+
+def build_tiny_chunk():
+    return build_chunk([
+        [[TILE_KEY] * 30],
+        [[0] * 30],
+        [[0] * 30],
+    ])
+
+
+def build_tiny_level():
     events = (
         struct.pack("<IBBBBIhhhhI", 0, 1, 0, 1, 0, BAT_ID,
                     480, 120, 0, 0, 0) +
@@ -182,23 +318,48 @@ def build_level():
                     0, 0, 0, 0, 0)
     )
     motion = motion_block(1, 256, 256, 32, 928)
-    fire = fire_block(3, 30, BOLT_ID, 768, spread=256, hitbox_w=4,
+    fire = fire_block(3, 30, ENEMY_SHOT_ID, 768, spread=256, hitbox_w=4,
                       hitbox_h=10)
     override = struct.pack("<IHH", BAT_ID, 7, 2) + motion + fire
     require(len(override) == 48, "override must be 48 bytes")
-    chunk_ids = struct.pack("<I", 1)
-    total_bytes = 80 + len(events) + len(override) + len(chunk_ids)
-    result = bytearray(80)
-    result[:4] = b"SMLV"
-    struct.pack_into("<HHIIQ", result, 4, 1, 80, total_bytes, 0, PACK_ID)
-    struct.pack_into("<IIIII", result, 24, 0x12345678, SHIP_PROFILE,
-                     WEAPON_PROFILE, 0, SCORE_PROFILE)
-    struct.pack_into("<I", result, 44, SCROLL_PROFILE)
-    struct.pack_into("<HHHHBBHIIIQ", result, 48, 1, 2, 1, 1, 2, 0, 30,
-                     80, 128, 176, 0)
-    result.extend(events + override + chunk_ids)
-    struct.pack_into("<I", result, 12, zlib.crc32(result[80:]))
-    return bytes(result)
+    return build_level(1, events, override, struct.pack("<I", 1))
+
+
+def test_map_layers():
+    layers = [[[0] * 30 for _ in range(90)] for _ in range(3)]
+    for row in range(90):
+        for col in range(30):
+            band = (row // 10) % 4
+            if band == 0:
+                tile = TILE_SAND_KEY if (col + row) % 11 == 0 else TILE_KEY
+            elif band == 1:
+                tile = (TILE_WATER_KEY if (col + row // 2) % 9 < 4
+                        else TILE_KEY)
+            elif band == 2:
+                tile = (TILE_SAND_KEY if (col // 2 + row // 3) % 2 == 0
+                        else TILE_KEY)
+            else:
+                tile = (TILE_STONE_KEY if (col // 3 + row // 4) % 2 == 0
+                        else TILE_SAND_KEY)
+            layers[0][row][col] = tile
+            if row % 9 == 0:
+                layers[1][row][col] = (TILE_STONE_KEY
+                                       if col % 4 != 3 else 0)
+            elif row % 9 == 4 and col in (3, 4, 15, 16, 24, 25):
+                layers[1][row][col] = TILE_SAND_KEY
+            if row % 15 == 7 and col % 6 == 2:
+                layers[2][row][col] = TILE_WATER_KEY
+            elif row % 15 == 14 and 10 <= col <= 19 and col % 2 == 0:
+                layers[2][row][col] = TILE_KEY
+    return layers
+
+
+def build_test_chunk():
+    return build_chunk(test_map_layers())
+
+
+def build_test_level():
+    return build_level(90, build_events(), b"", struct.pack("<I", 1))
 
 
 def build_arc1(aset):
@@ -210,6 +371,8 @@ def build_arc1(aset):
     header = struct.pack("<4sBBHII", b"ARC1", 2, 0, 2,
                          zlib.crc32(entries), 0)
     return header + entries + rom + aset
+
+
 def validate_arc1(image, expected_aset):
     require(len(image) >= 56 and image[:4] == b"ARC1" and image[4] == 2,
             "ARC1 v2 header")
@@ -267,9 +430,13 @@ def validate_aset(aset):
     require(zlib.crc32(aset[48:]) == checksum, "SMAP CRC")
     asset_off, asset_count, asset_stride, behavior_off, behavior_count, behavior_stride, string_off, string_size = struct.unpack_from(
         "<IHHIHHII", aset, 24)
+    expected_asset_count = 8
+    expected_behavior_count = 9
+    expected_behavior_off = 48 + expected_asset_count * 32
     require((asset_off, asset_count, asset_stride, behavior_off,
-             behavior_count, behavior_stride) == (48, 4, 32, 176, 9, 12),
-            "SMAP directories")
+             behavior_count, behavior_stride) ==
+            (48, expected_asset_count, 32, expected_behavior_off,
+             expected_behavior_count, 12), "SMAP directories")
     require(string_off == behavior_off + behavior_count * behavior_stride,
             "SMAP string offset")
     require(string_size > 0 and string_off + string_size <= len(aset),
@@ -313,6 +480,13 @@ def validate_aset(aset):
                     "frames": frames, "name": name,
                     "dimensions": (width, height)}
         pixel_ranges.append((pixel_off, pixel_off + pixel_bytes))
+
+    require(tile_ids == {TILE_KEY, TILE_WATER_KEY, TILE_SAND_KEY,
+                         TILE_STONE_KEY}, "tile key set")
+    require(assets[ENEMY_SHOT_ID]["dimensions"] == (10, 10),
+            "enemy shot dimensions")
+    require(assets[BOLT_ID]["dimensions"] == (4, 12),
+            "player bolt dimensions")
 
     behaviors = {}
     behavior_ranges = []
@@ -469,37 +643,101 @@ def validate_aset(aset):
             require(all(regions[index][1] <= regions[index + 1][0]
                 for index in range(len(regions) - 1)),
                 "SMAP regions overlap")
+    bat_fire = behaviors[BAT_FIRE]["payload"]
+    require(struct.unpack_from("<I", bat_fire, 8)[0] == ENEMY_SHOT_ID,
+            "bat fire uses enemy shot asset")
+    player_fire = behaviors[PLAYER_FIRE]["payload"]
+    require(struct.unpack_from("<I", player_fire, 8)[0] == BOLT_ID,
+            "player fire uses player bolt asset")
     return assets, behaviors, tile_ids
 
 
-def validate_chunk(chunk, tile_ids):
+def validate_chunk(chunk, tile_ids, expected_rows=1, expected_first_row=0):
     require(chunk[:4] == b"SMTC", "SMTC magic")
     version, header_size, first_row, rows, columns, layers, flags = struct.unpack_from(
         "<HHHHBBH", chunk, 4)
     require((version, header_size, first_row, rows, columns, layers, flags) ==
-            (1, 64, 0, 1, 30, 3, 0), "SMTC header")
+            (1, 64, expected_first_row, expected_rows, 30, 3, 0),
+            "SMTC header")
     for layer_index in range(3):
         descriptor = struct.unpack_from("<BBHIII", chunk, 16 + 16 * layer_index)
         layer_id, encoding, reserved, row_offset, data_offset, data_bytes = descriptor
         require(layer_id == layer_index and encoding == 1 and reserved == 0,
                 "SMTC layer descriptor")
         require(row_offset % 4 == 0 and data_offset % 4 == 0 and
-                row_offset >= 64 and data_offset >= align4(row_offset + 4) and
-                data_bytes <= 5400 and data_offset + align4(data_bytes) <= len(chunk),
+                row_offset >= 64 and
+                data_offset >= align4(row_offset + 2 * (rows + 1)) and
+                data_bytes <= 5400 and
+                data_offset + align4(data_bytes) <= len(chunk),
                 "SMTC layer bounds/alignment")
-        start, end = struct.unpack_from("<HH", chunk, row_offset)
-        require(start == 0 and end == data_bytes, "SMTC row offsets")
-        stream = chunk[data_offset:data_offset + data_bytes]
-        cells = []
-        cursor = 0
-        while cursor < len(stream):
-            run, tile_id = stream[cursor], stream[cursor + 1]
-            require(1 <= run <= 30, "RLE run length")
-            require(tile_id == 0 or tile_id in tile_ids, "RLE stable tile ID")
-            cells.extend([tile_id] * run)
-            cursor += 2
-        require(len(cells) == 30, "RLE row width")
+        offsets = struct.unpack_from("<" + "H" * (rows + 1), chunk, row_offset)
+        require(offsets[0] == 0 and offsets[-1] == data_bytes and
+                all(offsets[i] <= offsets[i + 1] for i in range(rows)),
+                "SMTC row offsets")
+        for row in range(rows):
+            stream = chunk[data_offset + offsets[row]:
+                           data_offset + offsets[row + 1]]
+            cells = []
+            cursor = 0
+            while cursor < len(stream):
+                require(cursor + 2 <= len(stream), "RLE token bounds")
+                run, tile_id = stream[cursor], stream[cursor + 1]
+                require(1 <= run <= 30, "RLE run length")
+                require(tile_id == 0 or tile_id in tile_ids,
+                        "RLE stable tile ID")
+                cells.extend([tile_id] * run)
+                cursor += 2
+            require(len(cells) == 30, "RLE row width")
     require(len(chunk) % 4 == 0, "SMTC total alignment")
+
+
+def validate_level_common(level, assets):
+    require(len(level) >= 80 and level[:4] == b"SMLV", "SMLV magic")
+    version, header_size, total_bytes, checksum, pack_id = struct.unpack_from(
+        "<HHIIQ", level, 4)
+    require((version, header_size, total_bytes, pack_id) ==
+            (1, 80, len(level), PACK_ID), "SMLV header")
+    require(zlib.crc32(level[80:]) == checksum, "SMLV CRC")
+    tile_rows, event_count, override_count, chunk_count = struct.unpack_from(
+        "<HHHH", level, 48)
+    timeline, flags, columns = struct.unpack_from("<BBH", level, 56)
+    events_offset, overrides_offset, chunks_offset = struct.unpack_from(
+        "<III", level, 60)
+    require(1 <= tile_rows <= 600 and event_count <= 512 and
+            override_count <= 128 and
+            chunk_count == (tile_rows + 89) // 90, "SMLV counts")
+    require(timeline in (1, 2) and flags == 0 and columns == 30,
+            "SMLV clock/flags/columns")
+    require(struct.unpack_from("<Q", level, 72)[0] == 0, "SMLV reserved")
+    require(events_offset == 80 and
+            overrides_offset == 80 + 24 * event_count and
+            chunks_offset == overrides_offset + 48 * override_count and
+            chunks_offset + 4 * chunk_count == total_bytes and
+            total_bytes <= 32768, "SMLV offsets/size")
+    previous_trigger = 0
+    for index in range(event_count):
+        event = struct.unpack_from("<IBBBBIhhhhI", level,
+                                   events_offset + 24 * index)
+        trigger, opcode, ev_flags, count, reserved8, actor, x, y, sx, sy, reserved32 = event
+        require(ev_flags == 0 and reserved8 == 0 and reserved32 == 0,
+                "SMLV event flags/reserved")
+        require(index == 0 or trigger >= previous_trigger, "SMLV event order")
+        previous_trigger = trigger
+        if opcode == 1:
+            require(1 <= count <= 16 and actor in assets and
+                    assets[actor]["kind"] == 2, "SPAWN event")
+        elif opcode == 2:
+            require(count == 0 and actor == 0 and x == 0 and y == 0 and
+                    sx == 0 and sy == 0, "WAIT_CLEAR event")
+        else:
+            raise ValueError("unknown SMLV opcode")
+    return {
+        "tile_rows": tile_rows,
+        "event_count": event_count,
+        "override_count": override_count,
+        "chunk_count": chunk_count,
+        "timeline": timeline,
+    }
 
 
 def documented_hex():
@@ -517,10 +755,38 @@ def documented_hex():
     return tuple(payloads)
 
 
+def c_array(name, payload):
+    lines = [f"static const uint8_t {name}[] = {{"]
+    for start in range(0, len(payload), 12):
+        chunk = payload[start:start + 12]
+        suffix = "," if start + 12 < len(payload) else ""
+        lines.append("    " + ", ".join(f"0x{value:02X}" for value in chunk) +
+                     suffix)
+    lines.append("};")
+    return "\n".join(lines)
+
+
+def build_header(tiny_chunk, tiny_level, test_chunk, test_level):
+    return (
+        "/* GENERATED by tools/validate_shmup_example.py --write-header\n"
+        " * games/shmup/shmup_levels.h - do not edit. */\n"
+        "#ifndef SHMUP_LEVELS_H\n"
+        "#define SHMUP_LEVELS_H\n"
+        "#include <stdint.h>\n\n" +
+        c_array("tiny_chunk", tiny_chunk) + "\n\n" +
+        c_array("tiny_level", tiny_level) + "\n\n" +
+        c_array("test_chunk", test_chunk) + "\n\n" +
+        c_array("test_level", test_level) + "\n\n"
+        "#endif\n"
+    ).encode("utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write-aset", type=Path,
                         help="write the validated raw SMAP bytes to this path")
+    parser.add_argument("--write-header", type=Path,
+                        help="write the generated C header of level payloads")
     options = parser.parse_args()
     size90 = worst_chunk_bytes(90)
     size60 = worst_chunk_bytes(60)
@@ -534,12 +800,13 @@ def main():
     aset = build_aset()
     assets, behaviors, tile_ids = validate_aset(aset)
     require(assets[TILE_ID]["dimensions"] == (32, 32), "32x32 tile asset")
-    chunk = build_chunk()
-    validate_chunk(chunk, tile_ids)
-    level = build_level()
+    chunk = build_tiny_chunk()
+    validate_chunk(chunk, tile_ids, 1, 0)
+    level = build_tiny_level()
     require(level[:4] == b"SMLV" and len(level) == 180, "SMLV size/magic")
-    require(zlib.crc32(level[80:]) == struct.unpack_from("<I", level, 12)[0],
-            "SMLV CRC")
+    tiny_info = validate_level_common(level, assets)
+    require(tiny_info["tile_rows"] == 1 and tiny_info["event_count"] == 2 and
+            tiny_info["override_count"] == 1, "tiny SMLV counts")
     require(struct.unpack_from("<Q", level, 16)[0] == PACK_ID,
             "SMLV pack reference")
     require(struct.unpack_from("<IIII", level, 28) ==
@@ -572,26 +839,85 @@ def main():
     validate_fire(fire, assets)
     require(fire[0] == 3 and struct.unpack_from("<H", fire, 2)[0] == 30,
             "TRIPLE override and editable cooldown")
+    require(struct.unpack_from("<I", fire, 8)[0] == ENEMY_SHOT_ID,
+            "enemy fire override uses enemy shot asset")
     require(struct.unpack_from("<I", level, 176)[0] == 1,
             "tile chunk store ID")
     store_usage = 40 + 56 * 2 + align4(len(level)) + align4(len(chunk))
     require(len(level) <= 32768 and len(chunk) <= 32768 and
             store_usage <= 65536 and 2 <= 64, "Project Store limits")
+
+    test_chunk = build_test_chunk()
+    validate_chunk(test_chunk, tile_ids, 90, 0)
+    test_level = build_test_level()
+    test_info = validate_level_common(test_level, assets)
+    require(test_info["tile_rows"] == 90 and
+            test_info["chunk_count"] == 1 and
+            test_info["event_count"] == 21 and
+            test_info["override_count"] == 0, "test SMLV counts")
+    require(test_level[:4] == b"SMLV" and len(test_level) <= 32768,
+            "test SMLV size")
+    require(struct.unpack_from("<I", test_level, 44)[0] == SCROLL_PROFILE,
+            "test scroll reference")
+    last_event_offset = 80 + 24 * (test_info["event_count"] - 1)
+    last_event = struct.unpack_from("<IBBBBIhhhhI", test_level,
+                                    last_event_offset)
+    require(last_event == (7200, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+            "test level ends with WAIT_CLEAR at 60 s")
+    waves = [
+        struct.unpack_from("<IBBBBIhhhhI", test_level,
+                           80 + 24 * index)
+        for index in range(test_info["event_count"] - 1)
+    ]
+    require(len(waves) == 20 and waves[0][0] == 0 and
+            waves[-1][0] == 7040 and
+            all(wave[0] < wave_next[0]
+                for wave, wave_next in zip(waves, waves[1:])),
+            "test level 60 s wave timing")
+    counts = [wave[3] for wave in waves]
+    require(1 in counts and any(count in (3, 4, 5) for count in counts),
+            "test level single and row bat waves")
+    visible_tiles = {
+        tile
+        for layer in test_map_layers()
+        for row in layer
+        for tile in row
+        if tile
+    }
+    require(visible_tiles == {TILE_KEY, TILE_WATER_KEY, TILE_SAND_KEY,
+                              TILE_STONE_KEY},
+            "test level visible tile variation")
+    test_store_usage = (40 + 56 * 2 + align4(len(test_level)) +
+                        align4(len(test_chunk)))
+    require(len(test_chunk) <= 32768 and test_store_usage <= 65536,
+            "test level store limits")
+
     arc1 = build_arc1(aset)
     validate_arc1(arc1, aset)
     require(documented_hex() == (level, chunk),
             "documented hex differs from generated payloads")
+    header = build_header(chunk, level, test_chunk, test_level)
+    if options.write_header:
+        options.write_header.parent.mkdir(parents=True, exist_ok=True)
+        options.write_header.write_bytes(header)
+    else:
+        header_path = ROOT / "games" / "shmup" / "shmup_levels.h"
+        require(header_path.exists() and header_path.read_bytes() == header,
+                "games/shmup/shmup_levels.h is stale; run with --write-header")
     if options.write_aset:
         options.write_aset.parent.mkdir(parents=True, exist_ok=True)
         options.write_aset.write_bytes(aset)
     print(f"ARC1 v2: {len(arc1)} bytes; ROM 1 byte; ASET {len(aset)} bytes; section CRCs OK")
     print(f"SMAP: {len(aset)} bytes; {len(assets)} stable assets, {len(behaviors)} behavior blocks; CRC OK")
-    print(f"SMLV: {len(level)} bytes; CRC32 0x{struct.unpack_from('<I', level, 12)[0]:08X}; 2 events, 1 complete override")
-    print(f"SMTC: {len(chunk)} bytes; 30x1x3 RLE; Project Store CRC32 0x{zlib.crc32(chunk):08X}")
-    print(f"Project Store: 2 records, {store_usage}/65536 bytes; per-record limits OK")
+    print(f"SMLV tiny: {len(level)} bytes; CRC32 0x{struct.unpack_from('<I', level, 12)[0]:08X}; 2 events, 1 complete override")
+    print(f"SMTC tiny: {len(chunk)} bytes; 30x1x3 RLE; Project Store CRC32 0x{zlib.crc32(chunk):08X}")
+    print(f"SMLV test: {len(test_level)} bytes; CRC32 0x{struct.unpack_from('<I', test_level, 12)[0]:08X}; 21 events, 90 rows")
+    print(f"SMTC test: {len(test_chunk)} bytes; 30x90x3 RLE; Project Store CRC32 0x{zlib.crc32(test_chunk):08X}")
+    print(f"Project Store: tiny {store_usage}/65536, test {test_store_usage}/65536 bytes; per-record limits OK")
     print(f"Tile budget: 90-row chunk {size90} bytes; 600-row average-run slot {average600_slot}/65536 bytes")
     print("Documented hex: matches generated SMLV and SMTC")
-    print("PASS: tiny Shmup v1 fixture rules")
+    print("Generated levels header: matches games/shmup/shmup_levels.h")
+    print("PASS: tiny and test Shmup v1 fixtures")
 
 
 if __name__ == "__main__":

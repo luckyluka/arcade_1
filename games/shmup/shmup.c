@@ -1,5 +1,6 @@
 #include "arcade1.h"
 #include "text.h"
+#include "shmup_levels.h"
 
 #include <stdint.h>
 
@@ -14,32 +15,54 @@
 #define ENEMY_SHOT_MAX 64
 #define ASSET_BASE 0x60000000u
 
-int state = 1;
+#define STATE_PLAY 1
+#define STATE_WIN 2
+#define STATE_LOSE 3
+#define STATE_ERROR 4
+#define START_X 468
+#define START_Y 500
+#define LIVES_START 3
+#define INITIAL_INVULN 90
+#define HIT_INVULN 60
+#define RESPAWN_INVULN 150
+#define RAM_DAMAGE 2
+
+int state = STATE_PLAY;
 int frame_no;
 int map_rows = 1;
 int map_loaded;
 int asset_loaded;
 int level_loaded;
 int scroll_px;
-int px = 468;
-int py = 500;
+int px = START_X;
+int py = START_Y;
+int px_fp = START_X << 8;
+int py_fp = START_Y << 8;
 int world_distance;
 int shots_fired;
 int player_speed_q8_8;
 int player_hull = 3;
+int player_max_hull = 3;
+int lives = LIVES_START;
+int invuln = INITIAL_INVULN;
 int fire_cooldown;
 int score;
 int kills;
 int enemies_alive;
 int enemy_shots_alive;
+int prev_pad;
 
 static uint8_t map_cells[MAP_LAYERS][MAP_COLS * MAP_MAX_ROWS];
 static const uint8_t *player_asset;
 static const uint8_t *projectile_asset;
 static int player_width;
 static int player_height;
+static int player_hitbox_width;
+static int player_hitbox_height;
 static int projectile_width;
 static int projectile_height;
+static int projectile_hitbox_width;
+static int projectile_hitbox_height;
 static int projectile_vy_q8_8;
 static int projectile_damage;
 static int primary_cooldown;
@@ -84,6 +107,8 @@ struct fire_cfg {
     const uint8_t *projectile_asset;
     int proj_width;
     int proj_height;
+    int proj_hitbox_width;
+    int proj_hitbox_height;
     int speed_y_q8;
     int speed_x_q8;
     int spread_q8;
@@ -122,36 +147,14 @@ struct enemy_shot {
     int32_t vy_q8;
     int width;
     int height;
+    int hitbox_width;
+    int hitbox_height;
     int damage;
 };
 
 static struct player_shot player_shots[PLAYER_SHOT_MAX];
 static struct enemy enemies[ENEMY_MAX];
 static struct enemy_shot enemy_shots[ENEMY_SHOT_MAX];
-
-static const uint8_t tiny_chunk[] = {
-    0x53,0x4D,0x54,0x43,0x01,0x00,0x40,0x00,0x00,0x00,0x01,0x00,0x1E,0x03,0x00,0x00,
-    0x00,0x01,0x00,0x00,0x40,0x00,0x00,0x00,0x44,0x00,0x00,0x00,0x02,0x00,0x00,0x00,
-    0x01,0x01,0x00,0x00,0x48,0x00,0x00,0x00,0x4C,0x00,0x00,0x00,0x02,0x00,0x00,0x00,
-    0x02,0x01,0x00,0x00,0x50,0x00,0x00,0x00,0x54,0x00,0x00,0x00,0x02,0x00,0x00,0x00,
-    0x00,0x00,0x02,0x00,0x1E,0x21,0x00,0x00,0x00,0x00,0x02,0x00,0x1E,0x00,0x00,0x00,
-    0x00,0x00,0x02,0x00,0x1E,0x00,0x00,0x00
-};
-
-static const uint8_t tiny_level[] = {
-    0x53,0x4D,0x4C,0x56,0x01,0x00,0x50,0x00,0xB4,0x00,0x00,0x00,0x44,0x48,0x8D,0x64,
-    0x01,0x00,0x4E,0x4F,0x47,0x41,0x52,0x44,0x78,0x56,0x34,0x12,0x01,0x10,0x00,0x00,
-    0x01,0x20,0x00,0x00,0x00,0x00,0x00,0x00,0x01,0x30,0x00,0x00,0x01,0x40,0x00,0x00,
-    0x01,0x00,0x02,0x00,0x01,0x00,0x01,0x00,0x02,0x00,0x1E,0x00,0x50,0x00,0x00,0x00,
-    0x80,0x00,0x00,0x00,0xB0,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-    0x00,0x00,0x00,0x00,0x01,0x00,0x01,0x00,0x01,0x00,0x00,0x01,0xE0,0x01,0x78,0x00,
-    0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x58,0x02,0x00,0x00,0x02,0x00,0x00,0x00,
-    0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,
-    0x01,0x00,0x00,0x01,0x07,0x00,0x02,0x00,0x01,0x00,0x00,0x00,0x00,0x01,0x00,0x01,
-    0x20,0x00,0xA0,0x03,0x00,0x00,0x00,0x00,0x03,0x00,0x1E,0x00,0x00,0x00,0x00,0x00,
-    0x01,0x00,0x00,0x02,0x00,0x03,0x00,0x00,0x00,0x01,0x01,0x04,0x0A,0x00,0x00,0x00,
-    0x01,0x00,0x00,0x00
-};
 
 static uint16_t read_u16(const uint8_t *p)
 {
@@ -312,9 +315,12 @@ static int load_fire_cfg(uint32_t fire_id, struct fire_cfg *cfg)
     if (!projectile || projectile[4] != 3)
         return 0;
     cfg->projectile_asset = projectile;
-    cfg->proj_width = fire[19] ? fire[19] : read_u16(projectile + 24);
-    cfg->proj_height = fire[20] ? fire[20] : read_u16(projectile + 26);
-    if (cfg->proj_width <= 0 || cfg->proj_height <= 0)
+    cfg->proj_width = read_u16(projectile + 24);
+    cfg->proj_height = read_u16(projectile + 26);
+    cfg->proj_hitbox_width = fire[19] ? fire[19] : cfg->proj_width;
+    cfg->proj_hitbox_height = fire[20] ? fire[20] : cfg->proj_height;
+    if (cfg->proj_width <= 0 || cfg->proj_height <= 0 ||
+        cfg->proj_hitbox_width <= 0 || cfg->proj_hitbox_height <= 0)
         return 0;
     cfg->speed_y_q8 = read_s16(fire + 12);
     cfg->speed_x_q8 = read_s16(fire + 14);
@@ -399,7 +405,10 @@ static int load_player_profiles(uint32_t ship_id, uint32_t weapon_id)
         return 0;
     player_width = read_u16(player_asset + 24);
     player_height = read_u16(player_asset + 26);
-    player_hull = read_u16(ship + 4);
+    player_hitbox_width = read_u16(ship + 8);
+    player_hitbox_height = read_u16(ship + 10);
+    player_max_hull = read_u16(ship + 4);
+    player_hull = player_max_hull;
     player_speed_q8_8 = read_u16(ship + 6);
     auto_repeat = (read_u16(weapon + 6) & 1u) != 0;
 
@@ -410,14 +419,18 @@ static int load_player_profiles(uint32_t ship_id, uint32_t weapon_id)
     projectile_asset = find_asset_id(projectile_id);
     if (!projectile_asset || projectile_asset[4] != 3)
         return 0;
-    projectile_width = fire[19] ? fire[19] : read_u16(projectile_asset + 24);
-    projectile_height = fire[20] ? fire[20] : read_u16(projectile_asset + 26);
+    projectile_width = read_u16(projectile_asset + 24);
+    projectile_height = read_u16(projectile_asset + 26);
+    projectile_hitbox_width = fire[19] ? fire[19] : projectile_width;
+    projectile_hitbox_height = fire[20] ? fire[20] : projectile_height;
     projectile_vy_q8_8 = read_s16(fire + 12);
     projectile_damage = fire[18];
     primary_cooldown = read_u16(fire + 2);
     return player_width > 0 && player_height > 0 &&
-           player_speed_q8_8 > 0 && player_hull > 0 &&
+           player_hitbox_width > 0 && player_hitbox_height > 0 &&
+           player_speed_q8_8 > 0 && player_max_hull > 0 &&
            projectile_width > 0 && projectile_height > 0 &&
+           projectile_hitbox_width > 0 && projectile_hitbox_height > 0 &&
            projectile_vy_q8_8 < 0 && primary_cooldown > 0 &&
            projectile_damage > 0;
 }
@@ -868,6 +881,8 @@ static int spawn_enemy_shot(const struct fire_cfg *fire,
         shot->vy_q8 = vy_q8;
         shot->width = fire->proj_width;
         shot->height = fire->proj_height;
+        shot->hitbox_width = fire->proj_hitbox_width;
+        shot->hitbox_height = fire->proj_hitbox_height;
         shot->damage = fire->damage;
         enemy_shots_alive++;
         return 1;
@@ -945,6 +960,38 @@ static void update_enemies(int scroll_step)
     }
 }
 
+static void reset_flight(void)
+{
+    int index;
+
+    state = STATE_PLAY;
+    frame_no = 0;
+    world_distance = 0;
+    scroll_px = 0;
+    px_fp = START_X << 8;
+    py_fp = START_Y << 8;
+    px = START_X;
+    py = START_Y;
+    player_hull = player_max_hull;
+    lives = LIVES_START;
+    invuln = INITIAL_INVULN;
+    fire_cooldown = 0;
+    score = 0;
+    kills = 0;
+    shots_fired = 0;
+    enemies_alive = 0;
+    enemy_shots_alive = 0;
+    score_chain = 0;
+    score_chain_timer = 0;
+    level_event_cursor = 0;
+    for (index = 0; index < PLAYER_SHOT_MAX; index++)
+        player_shots[index].active = 0;
+    for (index = 0; index < ENEMY_MAX; index++)
+        enemies[index].active = 0;
+    for (index = 0; index < ENEMY_SHOT_MAX; index++)
+        enemy_shots[index].active = 0;
+}
+
 static void fire_primary(void)
 {
     int index;
@@ -964,27 +1011,29 @@ static void fire_primary(void)
 
 static void update_player(unsigned pad)
 {
-    int step = player_speed_q8_8;
-    int max_x = SCREEN_W - player_width;
-    int max_y = SCREEN_H - player_height;
+    int max_x_fp = (SCREEN_W - player_width) << 8;
+    int min_y_fp = 34 << 8;
+    int max_y_fp = (SCREEN_H - player_height) << 8;
     int index;
 
     if (pad & BTN_LEFT)
-        px -= (step + 255) >> 8;
+        px_fp -= player_speed_q8_8;
     if (pad & BTN_RIGHT)
-        px += (step + 255) >> 8;
+        px_fp += player_speed_q8_8;
     if (pad & BTN_UP)
-        py -= (step + 255) >> 8;
+        py_fp -= player_speed_q8_8;
     if (pad & BTN_DOWN)
-        py += (step + 255) >> 8;
-    if (px < 0)
-        px = 0;
-    if (px > max_x)
-        px = max_x;
-    if (py < 34)
-        py = 34;
-    if (py > max_y)
-        py = max_y;
+        py_fp += player_speed_q8_8;
+    if (px_fp < 0)
+        px_fp = 0;
+    else if (px_fp > max_x_fp)
+        px_fp = max_x_fp;
+    if (py_fp < min_y_fp)
+        py_fp = min_y_fp;
+    else if (py_fp > max_y_fp)
+        py_fp = max_y_fp;
+    px = px_fp >> 8;
+    py = py_fp >> 8;
 
     if (fire_cooldown > 0)
         fire_cooldown--;
@@ -1029,6 +1078,36 @@ static void update_enemy_shots(void)
     }
 }
 
+static void damage_player(int damage)
+{
+    if (state != STATE_PLAY || invuln > 0 || damage <= 0)
+        return;
+    player_hull -= damage;
+    if (player_hull > 0) {
+        invuln = HIT_INVULN;
+        score_chain /= 2;
+        if (score_chain == 0)
+            score_chain_timer = 0;
+        return;
+    }
+    score_chain = 0;
+    score_chain_timer = 0;
+    lives--;
+    if (lives <= 0) {
+        lives = 0;
+        player_hull = 0;
+        invuln = 0;
+        state = STATE_LOSE;
+        return;
+    }
+    player_hull = player_max_hull;
+    px_fp = START_X << 8;
+    py_fp = START_Y << 8;
+    px = START_X;
+    py = START_Y;
+    invuln = RESPAWN_INVULN;
+}
+
 static void collide_player_shots(void)
 {
     int shot_index;
@@ -1041,8 +1120,8 @@ static void collide_player_shots(void)
 
         if (!shot->active)
             continue;
-        sx = (shot->x_fp >> 8) - projectile_width / 2;
-        sy = (shot->y_fp >> 8) - projectile_height / 2;
+        sx = (shot->x_fp >> 8) - projectile_hitbox_width / 2;
+        sy = (shot->y_fp >> 8) - projectile_hitbox_height / 2;
         for (enemy_index = 0; enemy_index < ENEMY_MAX; enemy_index++) {
             struct enemy *e = &enemies[enemy_index];
             int ex;
@@ -1052,7 +1131,8 @@ static void collide_player_shots(void)
                 continue;
             ex = (e->x_fp >> 8) - e->hitbox_width / 2;
             ey = (e->y_fp >> 8) - e->hitbox_height / 2;
-            if (!overlaps(sx, sy, projectile_width, projectile_height,
+            if (!overlaps(sx, sy,
+                          projectile_hitbox_width, projectile_hitbox_height,
                           ex, ey, e->hitbox_width, e->hitbox_height))
                 continue;
             shot->active = 0;
@@ -1064,6 +1144,54 @@ static void collide_player_shots(void)
             }
             break;
         }
+    }
+}
+
+static void collide_player_damage(void)
+{
+    int plx;
+    int ply;
+    int index;
+
+    if (state != STATE_PLAY || invuln > 0)
+        return;
+    plx = px + (player_width - player_hitbox_width) / 2;
+    ply = py + (player_height - player_hitbox_height) / 2;
+
+    for (index = 0; index < ENEMY_SHOT_MAX; index++) {
+        struct enemy_shot *shot = &enemy_shots[index];
+        int sx;
+        int sy;
+
+        if (!shot->active)
+            continue;
+        sx = (shot->x_fp >> 8) - shot->hitbox_width / 2;
+        sy = (shot->y_fp >> 8) - shot->hitbox_height / 2;
+        if (!overlaps(sx, sy, shot->hitbox_width, shot->hitbox_height,
+                      plx, ply, player_hitbox_width, player_hitbox_height))
+            continue;
+        shot->active = 0;
+        enemy_shots_alive--;
+        damage_player(shot->damage);
+        return;
+    }
+
+    for (index = 0; index < ENEMY_MAX; index++) {
+        struct enemy *e = &enemies[index];
+        int ex;
+        int ey;
+
+        if (!e->active)
+            continue;
+        ex = (e->x_fp >> 8) - e->hitbox_width / 2;
+        ey = (e->y_fp >> 8) - e->hitbox_height / 2;
+        if (!overlaps(ex, ey, e->hitbox_width, e->hitbox_height,
+                      plx, ply, player_hitbox_width, player_hitbox_height))
+            continue;
+        e->active = 0;
+        enemies_alive--;
+        damage_player(RAM_DAMAGE);
+        return;
     }
 }
 
@@ -1081,9 +1209,10 @@ static void draw_player(void)
     uint32_t pixel_offset = read_u32(player_asset + 16);
     int index;
 
-    arcade1_sprite_rgba(px, py,
-        (const void *)(uintptr_t)(ASSET_BASE + pixel_offset),
-        player_width, player_height, 0);
+    if (invuln == 0 || ((invuln / 4) & 1) == 0)
+        arcade1_sprite_rgba(px, py,
+            (const void *)(uintptr_t)(ASSET_BASE + pixel_offset),
+            player_width, player_height, 0);
     for (index = 0; index < PLAYER_SHOT_MAX; index++) {
         const struct player_shot *shot = &player_shots[index];
         uint32_t shot_offset;
@@ -1131,37 +1260,69 @@ static void draw_hud(void)
 
     text_draw(8, 8, "SCORE", color);
     text_u32(56, 8, (unsigned)score, 6, color);
-    text_draw(120, 8, "HULL", color);
-    text_u32(168, 8, (unsigned)player_hull, 2, color);
-    text_draw(200, 8, "FOES", color);
-    text_u32(248, 8, (unsigned)enemies_alive, 2, color);
-    text_draw(280, 8, "SHOTS", color);
-    text_u32(336, 8, (unsigned)shots_fired, 3, color);
+    text_draw(112, 8, "LIVES", color);
+    text_u32(160, 8, (unsigned)lives, 1, color);
+    text_draw(184, 8, "HULL", color);
+    text_u32(232, 8, (unsigned)player_hull, 2, color);
+    text_draw(264, 8, "FOES", color);
+    text_u32(312, 8, (unsigned)enemies_alive, 2, color);
+    text_draw(344, 8, "SHOTS", color);
+    text_u32(400, 8, (unsigned)shots_fired, 3, color);
+}
+
+static void draw_end_screen(int win)
+{
+    unsigned title_color = win ? arcade1_rgb(120, 240, 150) :
+                                 arcade1_rgb(255, 90, 80);
+    unsigned text_color = arcade1_rgb(230, 238, 245);
+
+    arcade1_clear(win ? arcade1_rgb(8, 26, 38) :
+                       arcade1_rgb(34, 8, 14));
+    text_draw(win ? 436 : 444, 210, win ? "STAGE CLEAR" : "GAME OVER",
+              title_color);
+    text_draw(432, 260, "SCORE", text_color);
+    text_u32(480, 260, (unsigned)score, 6, text_color);
+    text_draw(436, 310, "PRESS START", arcade1_rgb(220, 220, 160));
 }
 
 int main(void)
 {
+#ifdef SHMUP_TINY_LEVEL
+    const int use_tiny_level = 1;
+#else
+    const int use_tiny_level = 0;
+#endif
+
     GFX_REG_VIDEO_MODE = GFX_MODE_COMPOSITOR | GFX_MODE_V05;
     arcade1_cam(0, 0);
     asset_loaded = validate_asset_pack();
-    map_loaded = asset_loaded && decode_chunk(tiny_chunk,
-                                               (uint32_t)sizeof tiny_chunk);
+    map_loaded = asset_loaded &&
+        decode_chunk(use_tiny_level ? tiny_chunk : test_chunk,
+                     use_tiny_level ? (uint32_t)sizeof tiny_chunk :
+                                      (uint32_t)sizeof test_chunk);
     if (map_loaded)
-        map_loaded = load_level_header(tiny_level,
-                                       (uint32_t)sizeof tiny_level);
+        map_loaded = load_level_header(
+            use_tiny_level ? tiny_level : test_level,
+            use_tiny_level ? (uint32_t)sizeof tiny_level :
+                             (uint32_t)sizeof test_level);
     if (map_loaded)
         map_loaded = load_player_profiles(level_ship_id, level_weapon_id) &&
                      load_score_profile(level_score_id) &&
                      load_scroll_profile(level_scroll_id);
     level_loaded = map_loaded;
-    state = level_loaded ? 1 : 3;
+    if (level_loaded)
+        reset_flight();
+    else
+        state = STATE_ERROR;
 
     for (;;) {
         unsigned pad = arcade1_pad();
         int scroll_step = 0;
 
-        frame_no++;
-        if (state == 1) {
+        if (state == STATE_PLAY) {
+            int invuln_at_start = invuln;
+
+            frame_no++;
             world_distance += 2;
             if (scroll_key_count > 0) {
                 scroll_step = scroll_step_at((uint32_t)world_distance);
@@ -1172,18 +1333,42 @@ int main(void)
             update_enemies(scroll_step);
             update_enemy_shots();
             collide_player_shots();
+            if (state == STATE_PLAY)
+                collide_player_damage();
             update_score_chain();
+            if (state == STATE_PLAY &&
+                level_event_cursor >= level_event_count &&
+                enemies_alive == 0)
+                state = STATE_WIN;
+            /* Collisions saw the value at the start of this tick, so a hit
+             * grants its full 60/150 invulnerable ticks from the next tick. */
+            if (invuln_at_start > 0)
+                invuln--;
+        } else if (state == STATE_WIN || state == STATE_LOSE) {
+            if ((pad & BTN_START) && !(prev_pad & BTN_START))
+                reset_flight();
+            else
+                frame_no++;
+        } else {
+            frame_no++;
         }
-        arcade1_clear(arcade1_rgb(7, 12, 24));
-        if (state == 1) {
+
+        if (state == STATE_PLAY) {
+            arcade1_clear(arcade1_rgb(7, 12, 24));
             draw_map();
             draw_enemies();
             draw_player();
             draw_hud();
+        } else if (state == STATE_WIN) {
+            draw_end_screen(1);
+        } else if (state == STATE_LOSE) {
+            draw_end_screen(0);
         } else {
+            arcade1_clear(arcade1_rgb(7, 12, 24));
             text_draw(8, 8, asset_loaded ? "LEVEL ERROR" : "ASET ERROR",
                       arcade1_rgb(255, 96, 80));
         }
+        prev_pad = pad;
         arcade1_present();
     }
 }

@@ -17,20 +17,36 @@ mkdir -p build
 make cli build/packarc1
 python3 tools/validate_shmup_example.py --write-aset build/shmup.aset
 
-if [ -n "$gcc_exec_prefix" ]; then
-    GCC_EXEC_PREFIX="$gcc_exec_prefix" riscv64-unknown-elf-gcc \
-        -march=rv32im -mabi=ilp32 -Os -ffreestanding -nostdlib \
-        -nostartfiles -msmall-data-limit=0 -Wall -Wextra -Wpedantic \
-        -fsyntax-only -Isrc/sdk games/shmup/shmup.c
-    GCC_EXEC_PREFIX="$gcc_exec_prefix" build/arcade1 build \
-        games/shmup/shmup.c build/shmup-v1.arc1
-else
-    riscv64-unknown-elf-gcc -march=rv32im -mabi=ilp32 -Os -ffreestanding \
-        -nostdlib -nostartfiles -msmall-data-limit=0 -Wall -Wextra -Wpedantic \
-        -fsyntax-only -Isrc/sdk games/shmup/shmup.c
-    build/arcade1 build games/shmup/shmup.c build/shmup-v1.arc1
-fi
+warn_check() {
+    src=$1
+    if [ -n "$gcc_exec_prefix" ]; then
+        GCC_EXEC_PREFIX="$gcc_exec_prefix" riscv64-unknown-elf-gcc \
+            -march=rv32im -mabi=ilp32 -Os -ffreestanding -nostdlib \
+            -nostartfiles -msmall-data-limit=0 -Wall -Wextra -Wpedantic \
+            -fsyntax-only -Isrc/sdk -Igames/shmup "$src"
+    else
+        riscv64-unknown-elf-gcc -march=rv32im -mabi=ilp32 -Os -ffreestanding \
+            -nostdlib -nostartfiles -msmall-data-limit=0 -Wall -Wextra -Wpedantic \
+            -fsyntax-only -Isrc/sdk -Igames/shmup "$src"
+    fi
+}
 
-dd if=build/shmup-v1.arc1 of=build/shmup.bin bs=1 skip=16 status=none
-build/packarc1 build/shmup.bin build/shmup.aset build/shmup.arc1 --zlib
-build/arcade1 test build/shmup.arc1
+build_rom() {
+    src=$1
+    stem=$2
+    if [ -n "$gcc_exec_prefix" ]; then
+        GCC_EXEC_PREFIX="$gcc_exec_prefix" build/arcade1 build \
+            "$src" "build/${stem}-v1.arc1"
+    else
+        build/arcade1 build "$src" "build/${stem}-v1.arc1"
+    fi
+    dd if="build/${stem}-v1.arc1" of="build/${stem}.bin" bs=1 skip=16 status=none
+    build/packarc1 "build/${stem}.bin" build/shmup.aset "build/${stem}.arc1" --zlib
+}
+
+warn_check games/shmup/shmup.c
+warn_check games/shmup/shmup_tiny.c
+build_rom games/shmup/shmup.c shmup
+build_rom games/shmup/shmup_tiny.c shmup_tiny
+build/arcade1 test build/shmup.arc1 >/dev/null
+build/arcade1 test build/shmup_tiny.arc1 >/dev/null

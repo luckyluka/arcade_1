@@ -1,8 +1,8 @@
 # Shmup Maker Format
 
-Status: format proposal only. No engine, editor, asset-pack, or FLYOVER code is
-changed by this document. DRAGON is the first planned asset pack; FLYOVER stays
-the behavior reference.
+Status: format specification and minimal v1 engine contract. `games/shmup`
+implements the v1 runtime described below. DRAGON is the first asset pack;
+FLYOVER remains the behavior reference.
 
 The behavior inventory below describes the normal FLYOVER build from
 `games/flyover/flyover.c` and `games/flyover/level.h`. Code paths behind
@@ -789,19 +789,81 @@ WAIT_CLEAR makes the clear condition explicit and deterministic.
 
 The engine applies these v1 rules even where the behavior reference differs:
 
-- Start with 3 lives. A nonfatal hit grants 60 invulnerable ticks; respawn
-  grants 150. A respawn restores the selected ship's full hull and start
-  position.
-- Player ramming a normal enemy kills it and costs the player 2 hull. A boss
+- Start with 3 lives, the ShipProfile's full hull, player top-left `(468,500)`,
+  and 90 initial invulnerable ticks. A nonfatal hit grants 60 invulnerable
+  ticks; losing a life restores full hull, recenters at `(468,500)`, and grants
+  150 invulnerable ticks.
+- Enemy shots apply FirePattern.damage and use the FirePattern projectile
+  hitbox (4x10 in the fixtures), separate from the projectile asset's frame
+  dimensions (the enemy projectile renders as a 10x10 red/orange/cream shape).
+  The player's collision box is the ShipProfile centered 12x12 hitbox inside
+  the 24x24 ship cell.
+- A nonfatal hit halves the score chain (rounding down); losing a life clears
+  the chain and its timer. Invulnerable ticks protect against both enemy shots
+  and ramming. Collision checks use the value at the start of the active PLAY
+  tick; the counter decrements at the end of that tick when it was positive at
+  the start. A hit therefore grants the full following 60 or 150 protected
+  ticks.
+- The player is rendered only when invulnerable ticks are zero or
+  `((invuln / 4) & 1) == 0` (4 ticks visible, 4 ticks hidden).
+- Player ramming a normal enemy kills it and costs the player 2 hull. It awards
+  no score, does not increment `kills`, and does not extend the chain. A boss
   is not killed or damaged by ramming; its BossProfile `contact_damage` is
   applied to the player instead.
-- The world-distance clock advances exactly 2 pixels per simulation tick.
+- Player movement uses sub-pixel Q8.8 `px_fp`/`py_fp` and adds or subtracts the
+  ShipProfile `move_speed_q8_8` per input direction. Clamping X and Y
+  separately, it stays within X 0..`960 - player_width` and Y 34..`540 -
+  player_height`. Observable integer top-left `px`/`py` are derived from the
+  fixed-point position (`px_fp >> 8`, `py_fp >> 8`); collision and drawing use
+  those integer positions, not a rounded replacement for the fixed point.
+- The world-distance clock advances exactly 2 pixels per active simulation
+  tick; win/lose screens freeze simulation and do not advance distance.
 - Rows beyond the finite tile map draw no map layers; the configured plain
   background remains visible.
 - FirePattern.damage is the sole source of projectile damage. WeaponProfile's
   damage word is reserved and must be zero.
 - There is one primary weapon and no secondary weapon; `secondary_weapon_id`
   must be zero.
+
+### V1 Runtime State and End Screens
+
+The game exposes these file-scope status values:
+
+| `state` | Meaning |
+|---:|---|
+| 1 | PLAY: simulation, playfield and HUD are drawn. |
+| 2 | WIN: event cursor exhausted and no enemy remains; STAGE CLEAR screen. |
+| 3 | LOSE: lives reached zero; GAME OVER screen. |
+| 4 | LOAD ERROR: ASET or level validation failed. |
+
+The level wins when its event cursor is exhausted and `enemies_alive == 0`; a
+final `WAIT_CLEAR` holds the cursor until the field is clear. Losing the last
+life sets `state=3` and `lives=0`/`player_hull=0`. WIN and LOSE draw a full
+screen with the title (`STAGE CLEAR` or `GAME OVER`), final score, and
+`PRESS START`. Simulation is frozen while either screen is shown.
+
+In WIN or LOSE, a fresh press of BTN_START (`start` in an input script, with
+the previous frame's pad released) calls the same reset path used at boot:
+state PLAY, frame/world distance/scroll zero, ship recentered with full hull,
+3 lives, 90 invulnerability ticks, cooldown zero, score/kills/shots/chains
+zero, event cursor zero, and all shot/enemy pools cleared. The map and loaded
+profiles stay resident; holding START does not continuously reset.
+
+`games/shmup` has two builds from the same source. The default build embeds the
+90-row test level: four visible tile IDs (ground `0x21`, water `0x22`, sand
+`0x23`, stone `0x24`), 20 bat waves alternating single bats and rows of 3-5 at
+distance triggers 0..7040, and a final `WAIT_CLEAR` at 7200 (frame 3600, 60 s).
+The tiny test build defines `SHMUP_TINY_LEVEL` (`games/shmup/shmup_tiny.c`) and
+embeds the annotated 1-row example below. `tools/validate_shmup_example.py`
+generates both fixtures, the shared ASET (including the distinct 10x10 enemy
+projectile), and `games/shmup/shmup_levels.h`.
+
+`make test` validates/builds both fixtures, checks `-Wall -Wextra -Wpedantic`,
+smoke-runs both, asserts scripted win/restart and loss states, and compares the
+golden hash files `games/shmup/golden_win.txt` (tiny fixture, 400 frames:
+win at 300, START restart at 350) and `games/shmup/golden_loss.txt` (test level,
+2560 frames: loss at 2546). The input scripts are
+`games/shmup/win_input.txt` and `games/shmup/loss_input.txt`.
 
 ## Determinism and Store Budget
 
@@ -863,11 +925,11 @@ They are keys, not indices.
 ### DRAGON Bat
 
 Pack ID `0x445241474F4E0001` identifies the DRAGON pack family. Bat asset ID
-`0x01000001` and projectile asset ID `0x02000001` are stable u32 keys. The bat
+`0x01000001` and enemy projectile asset ID `0x02000002` are stable u32 keys. The bat
 asset points to actor profile `0x00001002` and animation set `0x00009001`.
 Its profile sets HP 1, score 100, motion `0x00002002`, and fire `0x00003002`.
 That motion is BOUNCE_X at +1 px/tick horizontally and +1 px/tick vertically,
-bounded by X=32..928. Its STRAIGHT fire block emits projectile `0x02000001`
+bounded by X=32..928. Its STRAIGHT fire block emits projectile `0x02000002`
 downward at 3 px/tick every 45 ticks. IDLE loops; ATTACK, HIT, and DEATH may
 be present as one-shots. Reordering ASET directory rows does not alter either
 asset ID or the level reference.
@@ -905,12 +967,12 @@ cooldown, damage 1, and a 4x10 projectile hitbox. The tile chunk's ground row
 is all stable tile ID `0x21`; decor and overlay are empty. In an empty store,
 write the tile chunk first as Project Store record ID 1, then the manifest as
 record ID 2. The manifest refers to chunk record ID 1. Its payload is 180
-bytes; its CRC field is CRC-32 over bytes 0x50..0xB3 (`0x648D4844`).
+bytes; its CRC field is CRC-32 over bytes 0x50..0xB3 (`0xCB24058E`).
 
 SMLV manifest (offsets on the left are annotations, not stored bytes):
 
 ```text
-0000: 53 4D 4C 56 01 00 50 00 B4 00 00 00 44 48 8D 64
+0000: 53 4D 4C 56 01 00 50 00 B4 00 00 00 8E 05 24 CB
 0010: 01 00 4E 4F 47 41 52 44 78 56 34 12 01 10 00 00
 0020: 01 20 00 00 00 00 00 00 01 30 00 00 01 40 00 00
 0030: 01 00 02 00 01 00 01 00 02 00 1E 00 50 00 00 00
@@ -920,12 +982,12 @@ SMLV manifest (offsets on the left are annotations, not stored bytes):
 0070: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 0080: 01 00 00 01 07 00 02 00 01 00 00 00 00 01 00 01
 0090: 20 00 A0 03 00 00 00 00 03 00 1E 00 00 00 00 00
-00A0: 01 00 00 02 00 03 00 00 00 01 01 04 0A 00 00 00
+00A0: 02 00 00 02 00 03 00 00 00 01 01 04 0A 00 00 00
 00B0: 01 00 00 00
 ```
 
 Offsets 0x00..0x4F are the header: `SMLV`, v1, 80-byte header, 180 total
-bytes, CRC `0x648D4844`, pack ID, seed `0x12345678`, ship profile `0x1001`,
+bytes, CRC `0xCB24058E`, pack ID, seed `0x12345678`, ship profile `0x1001`,
 primary weapon `0x2001`, no secondary, score profile `0x3001`, scroll profile
 `0x4001`, one tile row, two events, one override, one tile chunk, distance
 clock, 30 columns, and offsets 0x50/0x80/0xB0. At 0x50, SPAWN uses stable bat
@@ -954,18 +1016,30 @@ not the tile's directory position. The SMLV and SMTC records together consume
 420 bytes in an otherwise empty Project Store slot, including its 40-byte
 header, two 56-byte directory entries, and 4-byte alignment.
 
+The ASET also carries the player bolt `0x02000001` (yellow 4x12) and a
+distinct enemy projectile `0x02000002` (red/orange/cream 10x10). The enemy
+projectile's FirePattern hitbox is 4x10; its 10x10 asset frame is only its
+rendered shape. The test level's tile IDs `0x21` through `0x24` are the same
+four keys resolved by this ASET.
+
 Run the standalone fixture builder/validator with
-`python3 tools/validate_shmup_example.py`. It checks the ASET/ARC1 tables and CRCs,
-behavior references, override blocks, level events, tile-layer RLE, Store
-limits, and the hex printed above against the generated bytes. Output:
+`python3 tools/validate_shmup_example.py` (add
+`--write-header games/shmup/shmup_levels.h --write-aset build/shmup.aset`
+to regenerate the embedded level header and ASET). It checks the ASET/ARC1
+tables and CRCs, behavior references, override blocks, level events, tile-layer
+RLE, Store limits, the tiny hex printed above, and the test-level header
+against the generated bytes. Output:
 
 ```text
-ARC1 v2: 8149 bytes; ROM 1 byte; ASET 8092 bytes; section CRCs OK
-SMAP: 8092 bytes; 4 stable assets, 9 behavior blocks; CRC OK
-SMLV: 180 bytes; CRC32 0x648D4844; 2 events, 1 complete override
-SMTC: 88 bytes; 30x1x3 RLE; Project Store CRC32 0x8BB4070B
-Project Store: 2 records, 420/65536 bytes; per-record limits OK
+ARC1 v2: 20993 bytes; ROM 1 byte; ASET 20936 bytes; section CRCs OK
+SMAP: 20936 bytes; 8 stable assets, 9 behavior blocks; CRC OK
+SMLV tiny: 180 bytes; CRC32 0xCB24058E; 2 events, 1 complete override
+SMTC tiny: 88 bytes; 30x1x3 RLE; Project Store CRC32 0x8BB4070B
+SMLV test: 588 bytes; CRC32 0xF322769E; 21 events, 90 rows
+SMTC test: 3292 bytes; 30x90x3 RLE; Project Store CRC32 0xD7EE0573
+Project Store: tiny 420/65536, test 4032/65536 bytes; per-record limits OK
 Tile budget: 90-row chunk 16816 bytes; 600-row average-run slot 58728/65536 bytes
 Documented hex: matches generated SMLV and SMTC
-PASS: tiny Shmup v1 fixture rules
+Generated levels header: matches games/shmup/shmup_levels.h
+PASS: tiny and test Shmup v1 fixtures
 ```

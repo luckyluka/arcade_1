@@ -253,6 +253,42 @@ verify: $(CLI_BIN)
 	    python3 $(GAME_DIR)/struct_smoke.py; \
 	fi
 
+# Shmup v1: validate/build both fixtures, check warnings and smoke runs, assert
+# the scripted win/loss/restart states, and compare both golden hash files.
+SHMUP_DIR := games/shmup
+SHMUP_ARC := build/shmup.arc1
+SHMUP_TINY_ARC := build/shmup_tiny.arc1
+SHMUP_TINY_SYMS := build/shmup_tiny-v1.syms
+SHMUP_VARS := state,lives,player_hull,invuln,score,kills,enemies_alive,frame_no
+
+test: test-shmup
+
+test-shmup: $(CLI_BIN) build/packarc1
+	sh $(SHMUP_DIR)/build.sh
+	$(CLI_BIN) test $(SHMUP_TINY_ARC) --input $(SHMUP_DIR)/win_input.txt \
+	    --frames 400 --strict --golden $(SHMUP_DIR)/golden_win.txt
+	$(CLI_BIN) test $(SHMUP_ARC) --input $(SHMUP_DIR)/loss_input.txt \
+	    --frames 2560 --strict --golden $(SHMUP_DIR)/golden_loss.txt
+	@$(CLI_BIN) run $(SHMUP_TINY_ARC) --input $(SHMUP_DIR)/win_input.txt \
+	    --frames 310 --strict --quiet --syms $(SHMUP_TINY_SYMS) \
+	    --vars $(SHMUP_VARS) > $(TESTDIR)/shmup.win.vars
+	@grep -qx 'var state = 2' $(TESTDIR)/shmup.win.vars
+	@$(CLI_BIN) run $(SHMUP_TINY_ARC) --input $(SHMUP_DIR)/win_input.txt \
+	    --frames 400 --strict --quiet --syms $(SHMUP_TINY_SYMS) \
+	    --vars $(SHMUP_VARS) > $(TESTDIR)/shmup.restart.vars
+	@grep -qx 'var state = 1' $(TESTDIR)/shmup.restart.vars
+	@grep -qx 'var lives = 3' $(TESTDIR)/shmup.restart.vars
+	@grep -qx 'var player_hull = 3' $(TESTDIR)/shmup.restart.vars
+	@grep -qx 'var score = 0' $(TESTDIR)/shmup.restart.vars
+	@grep -qx 'var kills = 0' $(TESTDIR)/shmup.restart.vars
+	@$(CLI_BIN) run $(SHMUP_ARC) --input $(SHMUP_DIR)/loss_input.txt \
+	    --frames 2560 --strict --quiet --syms build/shmup-v1.syms \
+	    --vars $(SHMUP_VARS) > $(TESTDIR)/shmup.loss.vars
+	@grep -qx 'var state = 3' $(TESTDIR)/shmup.loss.vars
+	@grep -qx 'var lives = 0' $(TESTDIR)/shmup.loss.vars
+	@grep -qx 'var player_hull = 0' $(TESTDIR)/shmup.loss.vars
+	@echo "shmup: win/loss/restart golden tests OK"
+
 # Project Store: host unit tests, then the guest -> save -> pack round trip.
 $(TESTDIR)/test_store: tests/project/test_store.c src/arcade1/store.c \
         src/arcade1/store.h src/arcade1/project.c src/arcade1/project.h \
@@ -275,5 +311,5 @@ clean:
 	rm -f $(TARGET) $(A64_TARGET) $(A32_TARGET)
 	rm -rf $(TESTDIR)
 
-.PHONY: all clean cli cli-v04 cli-v05 game smoke live stage w0 play verify test-project test-editor \
+.PHONY: all clean cli cli-v04 cli-v05 game smoke live stage w0 play verify test test-shmup test-project test-editor \
         android android-arm64 android-arm

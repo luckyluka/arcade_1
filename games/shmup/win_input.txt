@@ -1,0 +1,6 @@
+# M4 win + restart: dodge the tiny fixture's bat while firing until it dies,
+# wait for the WAIT_CLEAR event at frame 300, then press START to restart.
+0 39 right a
+40 79 left up
+80 119 left
+350 351 start
