@@ -13,6 +13,7 @@ spritegen/ref/
 # Python bytecode left by running tools/*.py in tests
 __pycache__/
 *.pyc
+/archive
 
 # Output of composer/composer.py (the local visual editor). It writes
 # only here, never into the library.
