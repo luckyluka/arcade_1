@@ -53,13 +53,14 @@ def command(args):
     return proc.stdout
 
 
-def final_hashes(output):
-    match = re.search(
-        r"final state hash=(0x[0-9A-Fa-f]+)  fb hash=(0x[0-9A-Fa-f]+)",
-        output)
-    if not match:
-        fail("run output has no final state/framebuffer hashes")
-    return match.groups()
+def frame_hashes(output, expected_frames):
+    lines = [line for line in output.splitlines()
+             if re.match(r"^frame\s+\d+ hash=0x[0-9A-Fa-f]+ "
+                         r"fb=0x[0-9A-Fa-f]+$", line)]
+    if len(lines) != expected_frames:
+        fail("run emitted %d frame hashes, expected %d" %
+             (len(lines), expected_frames))
+    return lines
 
 
 def make_bad_level_save(source, destination):
@@ -112,11 +113,16 @@ def check_project_level():
             fail("built-in level did not load without a save")
 
         saved = run("shmup.arc1", [
-            "--project", save, "--frames", "3800", "--quiet",
+            "--project", save, "--frames", "3800",
         ])
-        embedded = run(packed, ["--frames", "3800", "--quiet"])
-        if final_hashes(saved) != final_hashes(embedded):
-            fail("Project Store and packed levels have different frame hashes")
+        embedded = run(packed, ["--frames", "3800"])
+        saved_frames = frame_hashes(saved, 3800)
+        packed_frames = frame_hashes(embedded, 3800)
+        if saved_frames != packed_frames:
+            mismatch = next(index for index, (left, right) in
+                            enumerate(zip(saved_frames, packed_frames))
+                            if left != right)
+            fail("Project Store and packed frame %d hashes differ" % mismatch)
 
         make_bad_level_save(save, bad_save)
         invalid = run("shmup.arc1", [
