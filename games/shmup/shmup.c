@@ -10,6 +10,7 @@
 #define MAP_COLS 30
 #define MAP_MAX_ROWS 600
 #define MAP_LAYERS 3
+#define MAP_VIS_ROWS 18
 #define PLAYER_SHOT_MAX 32
 #define ENEMY_MAX 64
 #define ENEMY_SHOT_MAX 64
@@ -53,8 +54,32 @@ int enemy_shots_alive;
 int prev_pad;
 
 static uint8_t map_cells[MAP_LAYERS][MAP_COLS * MAP_MAX_ROWS];
+
+/* SPRITE_RGBA_BATCH instance record: the 16-byte layout pinned in SPEC.md
+ * 5.6 / src/arcade1/video.c.  One persistent table per map layer because
+ * the command FIFO executes at PRESENT, after all layers were queued. */
+struct rgba_inst {
+    int16_t x;
+    int16_t y;
+    uint32_t addr;
+    uint8_t w;
+    uint8_t h;
+    uint8_t bank;
+    uint8_t flags;
+    uint8_t alpha;
+    uint8_t reserved[3];
+};
+typedef char rgba_inst_size_check[(sizeof(struct rgba_inst) == 16) ? 1 : -1];
+
+static struct rgba_inst map_inst[MAP_LAYERS][MAP_VIS_ROWS * MAP_COLS];
+static uint32_t tile_addr[256];
+static uint8_t tile_w[256];
+static uint8_t tile_h[256];
+
 static const uint8_t *player_asset;
 static const uint8_t *projectile_asset;
+static uint32_t player_pixel_addr;
+static uint32_t projectile_pixel_addr;
 static int player_width;
 static int player_height;
 static int player_hitbox_width;
@@ -105,6 +130,7 @@ struct fire_cfg {
     int first_delay;
     int tell;
     const uint8_t *projectile_asset;
+    uint32_t proj_pixel_addr;
     int proj_width;
     int proj_height;
     int proj_hitbox_width;
@@ -124,6 +150,7 @@ struct player_shot {
 struct enemy {
     int active;
     const uint8_t *asset;
+    uint32_t pixel_addr;
     int width;
     int height;
     int hitbox_width;
@@ -141,6 +168,7 @@ struct enemy {
 struct enemy_shot {
     int active;
     const uint8_t *asset;
+    uint32_t pixel_addr;
     int32_t x_fp;
     int32_t y_fp;
     int32_t vx_q8;
@@ -172,17 +200,32 @@ static uint32_t read_u32(const uint8_t *p)
            (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
 }
 
+static uint32_t crc32_table[256];
+static int crc32_table_ready;
+
+static void crc32_init_table(void)
+{
+    uint32_t index;
+
+    for (index = 0; index < 256u; index++) {
+        uint32_t value = index;
+        int bit;
+        for (bit = 0; bit < 8; bit++)
+            value = (value >> 1) ^ (0xEDB88320u & (0u - (value & 1u)));
+        crc32_table[index] = value;
+    }
+    crc32_table_ready = 1;
+}
+
 static uint32_t crc32_bytes(const uint8_t *data, uint32_t size)
 {
     uint32_t crc = 0xFFFFFFFFu;
     uint32_t index;
-    int bit;
 
-    for (index = 0; index < size; index++) {
-        crc ^= data[index];
-        for (bit = 0; bit < 8; bit++)
-            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
-    }
+    if (!crc32_table_ready)
+        crc32_init_table();
+    for (index = 0; index < size; index++)
+        crc = crc32_table[(crc ^ data[index]) & 0xFFu] ^ (crc >> 8);
     return ~crc;
 }
 
@@ -276,19 +319,30 @@ static int validate_asset_pack(void)
     return 1;
 }
 
-static const uint8_t *find_tile_asset(uint8_t tile_key)
+static void load_tile_lookup(void)
 {
     const uint8_t *pack = asset_data();
     uint32_t asset_offset = read_u32(pack + 24);
     uint16_t asset_count = read_u16(pack + 28);
     uint16_t index;
+    int key;
 
+    for (key = 0; key < 256; key++) {
+        tile_addr[key] = 0u;
+        tile_w[key] = 0u;
+        tile_h[key] = 0u;
+    }
     for (index = 0; index < asset_count; index++) {
         const uint8_t *entry = pack + asset_offset + (uint32_t)index * 32u;
-        if (entry[4] == 4 && entry[6] == tile_key)
-            return entry;
+        if (entry[4] != 4)
+            continue;
+        key = entry[6];
+        if (key == 0)
+            continue;
+        tile_addr[key] = ASSET_BASE + read_u32(entry + 16);
+        tile_w[key] = (uint8_t)read_u16(entry + 24);
+        tile_h[key] = (uint8_t)read_u16(entry + 26);
     }
-    return 0;
 }
 
 static int load_fire_cfg(uint32_t fire_id, struct fire_cfg *cfg)
@@ -315,6 +369,7 @@ static int load_fire_cfg(uint32_t fire_id, struct fire_cfg *cfg)
     if (!projectile || projectile[4] != 3)
         return 0;
     cfg->projectile_asset = projectile;
+    cfg->proj_pixel_addr = ASSET_BASE + read_u32(projectile + 16);
     cfg->proj_width = read_u16(projectile + 24);
     cfg->proj_height = read_u16(projectile + 26);
     cfg->proj_hitbox_width = fire[19] ? fire[19] : cfg->proj_width;
@@ -403,6 +458,7 @@ static int load_player_profiles(uint32_t ship_id, uint32_t weapon_id)
     player_asset = find_asset_id(player_id);
     if (!player_asset || player_asset[4] != 1)
         return 0;
+    player_pixel_addr = ASSET_BASE + read_u32(player_asset + 16);
     player_width = read_u16(player_asset + 24);
     player_height = read_u16(player_asset + 26);
     player_hitbox_width = read_u16(ship + 8);
@@ -419,6 +475,7 @@ static int load_player_profiles(uint32_t ship_id, uint32_t weapon_id)
     projectile_asset = find_asset_id(projectile_id);
     if (!projectile_asset || projectile_asset[4] != 3)
         return 0;
+    projectile_pixel_addr = ASSET_BASE + read_u32(projectile_asset + 16);
     projectile_width = read_u16(projectile_asset + 24);
     projectile_height = read_u16(projectile_asset + 26);
     projectile_hitbox_width = fire[19] ? fire[19] : projectile_width;
@@ -648,35 +705,55 @@ static int decode_chunk(const uint8_t *chunk, uint32_t chunk_bytes)
 
 static void draw_map(void)
 {
+    int first_row = scroll_px / TILE_SIZE;
+    int last_row = (SCREEN_H - TILE_SIZE + scroll_px +
+                    TILE_SIZE - 1) / TILE_SIZE;
     int layer;
-    int row;
-    int col;
+
+    if (last_row >= map_rows)
+        last_row = map_rows - 1;
+    if (first_row < 0)
+        first_row = 0;
+    if (first_row > last_row)
+        return;
 
     for (layer = 0; layer < MAP_LAYERS; layer++) {
-        for (row = 0; row < map_rows; row++) {
-            int y = SCREEN_H - TILE_SIZE - row * TILE_SIZE + scroll_px;
-            if (y <= -TILE_SIZE || y >= SCREEN_H)
-                continue;
-            for (col = 0; col < MAP_COLS; col++) {
-                uint8_t tile = map_cells[layer][row * MAP_COLS + col];
-                const uint8_t *entry;
-                uint32_t pixel_offset;
-                int width;
-                int height;
+        struct rgba_inst *batch = map_inst[layer];
+        int count = 0;
+        int row;
+        int y = SCREEN_H - TILE_SIZE - first_row * TILE_SIZE + scroll_px;
+
+        for (row = first_row; row <= last_row; row++, y -= TILE_SIZE) {
+            const uint8_t *cells = &map_cells[layer][row * MAP_COLS];
+            int x = 0;
+            int col;
+
+            for (col = 0; col < MAP_COLS; col++, x += TILE_SIZE) {
+                uint8_t tile = cells[col];
+                uint32_t addr;
 
                 if (tile == 0)
                     continue;
-                entry = find_tile_asset(tile);
-                if (!entry)
+                addr = tile_addr[tile];
+                if (addr == 0u)
                     continue;
-                width = read_u16(entry + 24);
-                height = read_u16(entry + 26);
-                pixel_offset = read_u32(entry + 16);
-                arcade1_sprite_rgba(col * TILE_SIZE, y,
-                    (const void *)(uintptr_t)(ASSET_BASE + pixel_offset),
-                    width, height, 0);
+                batch[count].x = (int16_t)x;
+                batch[count].y = (int16_t)y;
+                batch[count].addr = addr;
+                batch[count].w = tile_w[tile];
+                batch[count].h = tile_h[tile];
+                batch[count].bank = 0u;
+                batch[count].flags = 0u;
+                batch[count].alpha = 255u;
+                batch[count].reserved[0] = 0u;
+                batch[count].reserved[1] = 0u;
+                batch[count].reserved[2] = 0u;
+                count++;
             }
         }
+        if (count > 0)
+            arcade1_sprite_rgba_batch(batch, count,
+                                      (int)sizeof(batch[0]));
     }
 }
 
@@ -753,6 +830,7 @@ static int spawn_enemy(uint32_t asset_id, int x, int y)
         hitbox_h = read_u16(asset + 26);
     e->active = 1;
     e->asset = asset;
+    e->pixel_addr = ASSET_BASE + read_u32(asset + 16);
     e->width = read_u16(asset + 24);
     e->height = read_u16(asset + 26);
     e->hitbox_width = hitbox_w;
@@ -875,6 +953,7 @@ static int spawn_enemy_shot(const struct fire_cfg *fire,
             continue;
         shot->active = 1;
         shot->asset = fire->projectile_asset;
+        shot->pixel_addr = fire->proj_pixel_addr;
         shot->x_fp = x_fp;
         shot->y_fp = y_fp;
         shot->vx_q8 = vx_q8;
@@ -1206,22 +1285,19 @@ static void update_score_chain(void)
 
 static void draw_player(void)
 {
-    uint32_t pixel_offset = read_u32(player_asset + 16);
     int index;
 
     if (invuln == 0 || ((invuln / 4) & 1) == 0)
         arcade1_sprite_rgba(px, py,
-            (const void *)(uintptr_t)(ASSET_BASE + pixel_offset),
+            (const void *)(uintptr_t)player_pixel_addr,
             player_width, player_height, 0);
     for (index = 0; index < PLAYER_SHOT_MAX; index++) {
         const struct player_shot *shot = &player_shots[index];
-        uint32_t shot_offset;
         if (!shot->active)
             continue;
-        shot_offset = read_u32(projectile_asset + 16);
         arcade1_sprite_rgba((shot->x_fp >> 8) - projectile_width / 2,
             (shot->y_fp >> 8) - projectile_height / 2,
-            (const void *)(uintptr_t)(ASSET_BASE + shot_offset),
+            (const void *)(uintptr_t)projectile_pixel_addr,
             projectile_width, projectile_height, 0);
     }
 }
@@ -1232,24 +1308,20 @@ static void draw_enemies(void)
 
     for (index = 0; index < ENEMY_MAX; index++) {
         const struct enemy *e = &enemies[index];
-        uint32_t pixel_offset;
         if (!e->active)
             continue;
-        pixel_offset = read_u32(e->asset + 16);
         arcade1_sprite_rgba((e->x_fp >> 8) - e->width / 2,
             (e->y_fp >> 8) - e->height / 2,
-            (const void *)(uintptr_t)(ASSET_BASE + pixel_offset),
+            (const void *)(uintptr_t)e->pixel_addr,
             e->width, e->height, 0);
     }
     for (index = 0; index < ENEMY_SHOT_MAX; index++) {
         const struct enemy_shot *shot = &enemy_shots[index];
-        uint32_t shot_offset;
         if (!shot->active)
             continue;
-        shot_offset = read_u32(shot->asset + 16);
         arcade1_sprite_rgba((shot->x_fp >> 8) - shot->width / 2,
             (shot->y_fp >> 8) - shot->height / 2,
-            (const void *)(uintptr_t)(ASSET_BASE + shot_offset),
+            (const void *)(uintptr_t)shot->pixel_addr,
             shot->width, shot->height, 0);
     }
 }
@@ -1285,6 +1357,103 @@ static void draw_end_screen(int win)
     text_draw(436, 310, "PRESS START", arcade1_rgb(220, 220, 160));
 }
 
+#ifdef SHMUP_STRESS_LEVEL
+/* Full-scene render fixture: every map cell in all three layers is filled,
+ * and every player-shot, enemy, and enemy-shot pool slot is active. The
+ * normal simulation is skipped in this build so the frame stays saturated. */
+static const uint8_t *stress_asset_kind(uint8_t kind, const uint8_t *skip)
+{
+    const uint8_t *pack = asset_data();
+    uint32_t asset_offset = read_u32(pack + 24);
+    uint16_t asset_count = read_u16(pack + 28);
+    uint16_t index;
+
+    for (index = 0; index < asset_count; index++) {
+        const uint8_t *entry = pack + asset_offset + (uint32_t)index * 32u;
+        if (entry[4] == kind && entry != skip)
+            return entry;
+    }
+    return 0;
+}
+
+static void stress_prepare_scene(void)
+{
+    static int map_filled;
+    const uint8_t *enemy_asset;
+    const uint8_t *enemy_shot_asset;
+    int enemy_w;
+    int enemy_h;
+    int shot_w;
+    int shot_h;
+    int layer;
+    int row;
+    int col;
+    int index;
+
+    if (!map_filled) {
+        for (layer = 0; layer < MAP_LAYERS; layer++) {
+            for (row = 0; row < map_rows; row++) {
+                for (col = 0; col < MAP_COLS; col++) {
+                    uint8_t tile = 0x21;
+                    if (layer < 2)
+                        tile = (uint8_t)(0x21 +
+                            (layer * 7 + row * 3 + col) % 4);
+                    map_cells[layer][row * MAP_COLS + col] = tile;
+                }
+            }
+        }
+        map_filled = 1;
+    }
+
+    enemy_asset = stress_asset_kind(2, 0);
+    enemy_shot_asset = stress_asset_kind(3, projectile_asset);
+    if (!enemy_asset || !enemy_shot_asset)
+        return;
+    enemy_w = read_u16(enemy_asset + 24);
+    enemy_h = read_u16(enemy_asset + 26);
+    shot_w = read_u16(enemy_shot_asset + 24);
+    shot_h = read_u16(enemy_shot_asset + 26);
+
+    state = STATE_PLAY;
+    frame_no = 1;
+    invuln = 0;
+    enemies_alive = ENEMY_MAX;
+    enemy_shots_alive = ENEMY_SHOT_MAX;
+    shots_fired = PLAYER_SHOT_MAX;
+
+    for (index = 0; index < PLAYER_SHOT_MAX; index++) {
+        struct player_shot *shot = &player_shots[index];
+        shot->active = 1;
+        shot->x_fp = (30 + (index % 16) * 60) << 8;
+        shot->y_fp = (420 + (index / 16) * 16) << 8;
+    }
+    for (index = 0; index < ENEMY_MAX; index++) {
+        struct enemy *e = &enemies[index];
+        e->active = 1;
+        e->asset = enemy_asset;
+        e->pixel_addr = ASSET_BASE + read_u32(enemy_asset + 16);
+        e->width = enemy_w;
+        e->height = enemy_h;
+        e->hitbox_width = enemy_w;
+        e->hitbox_height = enemy_h;
+        e->x_fp = (40 + (index % 8) * 110) << 8;
+        e->y_fp = (48 + (index / 8) * 48) << 8;
+    }
+    for (index = 0; index < ENEMY_SHOT_MAX; index++) {
+        struct enemy_shot *shot = &enemy_shots[index];
+        shot->active = 1;
+        shot->asset = enemy_shot_asset;
+        shot->pixel_addr = ASSET_BASE + read_u32(enemy_shot_asset + 16);
+        shot->width = shot_w;
+        shot->height = shot_h;
+        shot->hitbox_width = 4;
+        shot->hitbox_height = 10;
+        shot->x_fp = (30 + (index % 16) * 60) << 8;
+        shot->y_fp = (460 + (index / 16) * 18) << 8;
+    }
+}
+#endif
+
 int main(void)
 {
 #ifdef SHMUP_TINY_LEVEL
@@ -1296,6 +1465,8 @@ int main(void)
     GFX_REG_VIDEO_MODE = GFX_MODE_COMPOSITOR | GFX_MODE_V05;
     arcade1_cam(0, 0);
     asset_loaded = validate_asset_pack();
+    if (asset_loaded)
+        load_tile_lookup();
     map_loaded = asset_loaded &&
         decode_chunk(use_tiny_level ? tiny_chunk : test_chunk,
                      use_tiny_level ? (uint32_t)sizeof tiny_chunk :
@@ -1317,6 +1488,9 @@ int main(void)
 
     for (;;) {
         unsigned pad = arcade1_pad();
+#ifdef SHMUP_STRESS_LEVEL
+        stress_prepare_scene();
+#else
         int scroll_step = 0;
 
         if (state == STATE_PLAY) {
@@ -1352,6 +1526,7 @@ int main(void)
         } else {
             frame_no++;
         }
+#endif
 
         if (state == STATE_PLAY) {
             arcade1_clear(arcade1_rgb(7, 12, 24));

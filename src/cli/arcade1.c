@@ -1401,6 +1401,8 @@ static unsigned bench_rank(unsigned n, unsigned pct)
 typedef struct {
     unsigned long long px_total, px_max, px_last;
     unsigned long long inst_total, inst_max, inst_last;
+    unsigned long long cmd_total, cmd_max, cmd_last;
+    unsigned inst_max_frame, cmd_max_frame;
 } bench_work_t;
 
 static void bench_report(double *ms, unsigned n, const bench_work_t *w)
@@ -1430,14 +1432,24 @@ static void bench_report(double *ms, unsigned n, const bench_work_t *w)
         printf("WORK_PX_LAST n/a\n");
         printf("WORK_INST_AVG n/a\n");
         printf("WORK_INST_MAX n/a\n");
+        printf("WORK_INST_MAX_FRAME n/a\n");
         printf("WORK_INST_LAST n/a\n");
+        printf("WORK_CMD_AVG n/a\n");
+        printf("WORK_CMD_MAX n/a\n");
+        printf("WORK_CMD_MAX_FRAME n/a\n");
+        printf("WORK_CMD_LAST n/a\n");
     } else {
         printf("WORK_PX_AVG %.2f\n", (double)w->px_total / (double)n);
         printf("WORK_PX_MAX %llu\n", w->px_max);
         printf("WORK_PX_LAST %llu\n", w->px_last);
         printf("WORK_INST_AVG %.2f\n", (double)w->inst_total / (double)n);
         printf("WORK_INST_MAX %llu\n", w->inst_max);
+        printf("WORK_INST_MAX_FRAME %u\n", w->inst_max_frame);
         printf("WORK_INST_LAST %llu\n", w->inst_last);
+        printf("WORK_CMD_AVG %.2f\n", (double)w->cmd_total / (double)n);
+        printf("WORK_CMD_MAX %llu\n", w->cmd_max);
+        printf("WORK_CMD_MAX_FRAME %u\n", w->cmd_max_frame);
+        printf("WORK_CMD_LAST %llu\n", w->cmd_last);
     }
     printf("WORK_LABEL measured (exact over every frame, not sampled)\n");
     free(ms);
@@ -1578,10 +1590,11 @@ static int cmd_run(int argc, char **argv)
                 "  never printed (stdout and the hashes are untouched).\n"
                 "  --bench times only arcade1_run_frame, per frame, on a\n"
                 "  monotonic clock, and prints BENCH_MS_MEDIAN / _P95 /\n"
-                "  _MAX plus the host CPU model. It also prints WORK_PX_\n"
-                "  and WORK_INST_ (avg/max/last): the exact per-frame pixel\n"
-                "  and instruction counts, over every frame. Diagnostic:\n"
-                "  host timing and work counters never enter any hash.\n"
+                "  _MAX plus the host CPU model. It also prints WORK_PX_,\n"
+                "  WORK_INST_ and WORK_CMD_ (avg/max/max-frame/last): the exact\n"
+                "  per-frame pixel, instruction and non-PRESENT command\n"
+                "  counts, over every frame. Diagnostic: host timing and\n"
+                "  work counters never enter any hash.\n"
                 "  --live opens the play window (SDL3): arrows/WASD d-pad,\n"
                 "  Z -> A, X -> B, Enter -> START, --scale N sets the window\n"
                 "  size; R ends the session writing --record's script, ESC\n"
@@ -1866,13 +1879,22 @@ static int cmd_run(int argc, char **argv)
             arcade1_run_frame(&m);
 
             if (bench) {
+                const arcade1_video_stats_t *ft =
+                    arcade1_video_frame_totals(&m.video);
+
                 const unsigned long long px_here =
-                    (unsigned long long)
-                    arcade1_video_frame_totals(&m.video)->pixels_written;
+                    (unsigned long long)ft->pixels_written;
 
                 const unsigned long long inst_here =
                     (unsigned long long)m.cpu.instret -
                     prev_instret;
+
+                /* Commands queued in the frame FIFO (PRESENT is handled
+                 * outside it). If the FIFO ever overflows, the executed
+                 * count saturates at ARCADE1_VIDEO_FIFO_DEPTH, so a max of
+                 * 256 or more means the limit was reached. */
+                const unsigned long long cmd_here =
+                    (unsigned long long)(ft->commands - ft->cmds_present);
 
                 clock_gettime(CLOCK_MONOTONIC, &bench_t1);
 
@@ -1884,14 +1906,23 @@ static int cmd_run(int argc, char **argv)
 
                 work.px_last = px_here;
                 work.inst_last = inst_here;
+                work.cmd_last = cmd_here;
                 work.px_total += px_here;
                 work.inst_total += inst_here;
+                work.cmd_total += cmd_here;
 
                 if (px_here > work.px_max)
                     work.px_max = px_here;
 
-                if (inst_here > work.inst_max)
+                if (inst_here > work.inst_max) {
                     work.inst_max = inst_here;
+                    work.inst_max_frame = fr;
+                }
+
+                if (cmd_here > work.cmd_max) {
+                    work.cmd_max = cmd_here;
+                    work.cmd_max_frame = fr;
+                }
 
                 prev_instret =
                     (unsigned long long)m.cpu.instret;

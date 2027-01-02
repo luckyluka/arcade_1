@@ -287,6 +287,7 @@ test-shmup: $(CLI_BIN) build/packarc1
 	@grep -qx 'var state = 3' $(TESTDIR)/shmup.loss.vars
 	@grep -qx 'var lives = 0' $(TESTDIR)/shmup.loss.vars
 	@grep -qx 'var player_hull = 0' $(TESTDIR)/shmup.loss.vars
+	python3 tools/test_shmup_limits.py
 	@echo "shmup: win/loss/restart golden tests OK"
 
 # Project Store: host unit tests, then the guest -> save -> pack round trip.

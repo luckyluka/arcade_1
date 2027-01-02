@@ -46,7 +46,10 @@ build_rom() {
 
 warn_check games/shmup/shmup.c
 warn_check games/shmup/shmup_tiny.c
+warn_check games/shmup/shmup_stress.c
 build_rom games/shmup/shmup.c shmup
 build_rom games/shmup/shmup_tiny.c shmup_tiny
+build_rom games/shmup/shmup_stress.c shmup_stress
 build/arcade1 test build/shmup.arc1 >/dev/null
 build/arcade1 test build/shmup_tiny.arc1 >/dev/null
+build/arcade1 test build/shmup_stress.arc1 --frames 2 >/dev/null
